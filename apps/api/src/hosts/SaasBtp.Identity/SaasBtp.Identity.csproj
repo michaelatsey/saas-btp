@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The identity host (ADR-ARCH-042 decision 1): the only host that calls the Identity module
+    (ADR-ARCH-058). The build writes its OpenAPI document "v1" to
+    apps/api/openapi/identity-v1.json, where it is committed; CI fails when the build output
+    differs from the committed file (ADR-ARCH-018 decision 4, ADR-ARCH-057 decision 9).
+  -->
+  <PropertyGroup>
+    <OpenApiDocumentsDirectory>../../../openapi</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--file-name identity-v1</OpenApiGenerateDocumentsOptions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The Identity module through its Adapters project only, whose entry point Program.cs calls by
+       type (ADR-ARCH-034 §2). -->
+  <ItemGroup>
+    <ProjectReference Include="../../modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
+  </ItemGroup>
+
+</Project>

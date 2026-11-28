@@ -21,6 +21,15 @@ internal static class Rules
         "Microsoft.Extensions.DependencyInjection",
     ];
 
+    /// <summary>The API host, which calls every module but Identity (ADR-ARCH-034 §2, ADR-ARCH-058).</summary>
+    public const string ApiHost = "SaasBtp.Api";
+
+    /// <summary>The Identity context, whose module only the identity host calls (ADR-ARCH-042 decision 1, ADR-ARCH-058).</summary>
+    public const string IdentityContext = "Identity";
+
+    /// <summary>The identity host (ADR-ARCH-042 decision 1).</summary>
+    public const string IdentityHost = "SaasBtp.Identity";
+
     /// <summary>The ASP.NET Core shared framework, the form the web packages take in .NET 10.</summary>
     public const string AspNetCoreFramework = "Microsoft.AspNetCore.App";
 

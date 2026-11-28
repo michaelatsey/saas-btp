@@ -24,12 +24,16 @@
   <ItemGroup Label="Hosts">
     <ProjectReference Include="../../src/hosts/SaasBtp.Api/SaasBtp.Api.csproj" />
     <ProjectReference Include="../../src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj" />
+    <ProjectReference Include="../../src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" />
   </ItemGroup>
 
   <ItemGroup Label="Modules">
     <ProjectReference Include="../../src/modules/Access/SaasBtp.Access.Domain/SaasBtp.Access.Domain.csproj" />
     <ProjectReference Include="../../src/modules/Access/SaasBtp.Access.Features/SaasBtp.Access.Features.csproj" />
     <ProjectReference Include="../../src/modules/Access/SaasBtp.Access.Adapters/SaasBtp.Access.Adapters.csproj" />
+    <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
+    <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+    <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
   </ItemGroup>
 
   <ItemGroup>

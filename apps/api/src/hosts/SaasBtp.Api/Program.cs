@@ -27,8 +27,8 @@ builder.Services.AddHealthChecks()
 // (ADR-ARCH-038 decisions 1 to 4 and 6). It also gives each transaction its subject.
 builder.Services.AddAccessTokenAuthentication(builder.Configuration);
 
-// Every module under apps/api/src/modules/, through its entry point, called by type
-// (ADR-ARCH-034 §2).
+// Every module under apps/api/src/modules/ but Identity, which only the identity host calls
+// (ADR-ARCH-058), through its entry point, called by type (ADR-ARCH-034 §2).
 builder.Services.AddAccessModule(builder.Configuration);
 
 var app = builder.Build();

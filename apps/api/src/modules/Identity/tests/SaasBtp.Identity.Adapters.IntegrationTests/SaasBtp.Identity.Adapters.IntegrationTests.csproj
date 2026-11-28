@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Integration tests of the Identity module's adapters (ADR-ARCH-034 §6). The module has no
+    adapter yet: they hold the entry point's own test, that it registers and maps with no
+    configuration, which every later registration keeps (ADR-ARCH-018 decision 5). The tests
+    against PostgreSQL migrated by the runner come with the module's context (#259).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module's entry point, which registers its adapters. -->
+    <ProjectReference Include="../../SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

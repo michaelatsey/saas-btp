@@ -6,6 +6,7 @@
   <Folder Name="/apps/api/src/hosts/">
     <Project Path="apps/api/src/hosts/SaasBtp.Api/SaasBtp.Api.csproj" />
     <Project Path="apps/api/src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj" />
+    <Project Path="apps/api/src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" />
   </Folder>
   <Folder Name="/apps/api/src/modules/Access/">
     <Project Path="apps/api/src/modules/Access/SaasBtp.Access.Adapters/SaasBtp.Access.Adapters.csproj" />
@@ -17,6 +18,14 @@
     <Project Path="apps/api/src/modules/Access/tests/SaasBtp.Access.Domain.Tests/SaasBtp.Access.Domain.Tests.csproj" />
     <Project Path="apps/api/src/modules/Access/tests/SaasBtp.Access.Features.Tests/SaasBtp.Access.Features.Tests.csproj" />
   </Folder>
+  <Folder Name="/apps/api/src/modules/Identity/">
+    <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
+    <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
+    <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+  </Folder>
+  <Folder Name="/apps/api/src/modules/Identity/tests/">
+    <Project Path="apps/api/src/modules/Identity/tests/SaasBtp.Identity.Adapters.IntegrationTests/SaasBtp.Identity.Adapters.IntegrationTests.csproj" />
+  </Folder>
   <Folder Name="/apps/api/database/">
     <Project Path="apps/api/database/SaasBtp.Migrations/SaasBtp.Migrations.csproj" />
   </Folder>
@@ -24,6 +33,7 @@
     <Project Path="apps/api/tests/SaasBtp.Api.HealthProbe.Tests/SaasBtp.Api.HealthProbe.Tests.csproj" />
     <Project Path="apps/api/tests/SaasBtp.Api.IntegrationTests/SaasBtp.Api.IntegrationTests.csproj" />
     <Project Path="apps/api/tests/SaasBtp.Architecture.Tests/SaasBtp.Architecture.Tests.csproj" />
+    <Project Path="apps/api/tests/SaasBtp.Identity.IntegrationTests/SaasBtp.Identity.IntegrationTests.csproj" />
     <Project Path="apps/api/tests/SaasBtp.Migrations.IntegrationTests/SaasBtp.Migrations.IntegrationTests.csproj" />
     <Project Path="apps/api/tests/SaasBtp.Testing/SaasBtp.Testing.csproj" />
   </Folder>

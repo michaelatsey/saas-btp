@@ -21,6 +21,19 @@ internal static class ProjectFile
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(projectFile)!, include.Replace('\\', Path.DirectorySeparatorChar)));
 
     /// <summary>
+    /// The value of the property <paramref name="name"/> as an MSBuild file's <c>PropertyGroup</c>s
+    /// set it, the last one written winning, or <see langword="null"/> when none does. Names are
+    /// compared case-insensitively; conditions and imports are not evaluated.
+    /// </summary>
+    public static string? Property(string projectFile, string name) =>
+        XDocument.Load(projectFile)
+            .Descendants()
+            .Where(element => string.Equals(element.Name.LocalName, name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(element.Parent?.Name.LocalName, "PropertyGroup", StringComparison.OrdinalIgnoreCase))
+            .Select(element => element.Value.Trim())
+            .LastOrDefault();
+
+    /// <summary>
     /// Each item named <paramref name="itemName"/> in an MSBuild file's <c>ItemGroup</c>s, with its
     /// <c>Include</c>, its <c>Update</c> and its <c>Remove</c>, each split on <c>;</c>, and its
     /// metadata, read from attributes and from child elements alike, since MSBuild accepts both. Item
