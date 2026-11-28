@@ -83,12 +83,19 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Api -- --urls http://127.0.0.1:5
   health endpoints included, and the log names the setting. A local run points them at the
   staging project: a local http identity stack is not accepted.
 
-The identity host (ADR-ARCH-042 decision 1) starts with no setting; it has no dependency yet, so
-`/health/live` and `/health/ready` both answer 200:
+The identity host (ADR-ARCH-042 decision 1) starts with no setting. Its one dependency is the
+database its Identity context connects to, as `saasbtp_identity` (ADR-ARCH-053 decision 1), through
+`ConnectionStrings__SaasBtp`, read from its own Doppler project in a deployment: `/health/live`
+answers 200, and `/health/ready` answers 503 until that connection string points to a reachable
+database:
 
 ```bash
 dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- --urls http://127.0.0.1:5081
 ```
+
+- The compose database gives `saasbtp_identity` no password (`20-role-passwords.sh` sets the
+  other two): the role cannot log in locally, and a local run of the identity host answers
+  `/health/ready` with 503.
 
 ## Migrate
 
@@ -101,7 +108,10 @@ dotnet run --project apps/api/database/SaasBtp.Migrations -- --exclude 0004__acc
   Testcontainers run does, the auth-coupled scripts listed in
   `apps/api/tests/SaasBtp.Testing/AuthCoupledScripts.cs`; a deployment excludes none.
 - The runner connects as `saasbtp_migrator`, which owns the schema (ADR-ARCH-027). The scripts
-  grant to `saasbtp_api`, so they fail on a database without the roles of `roles.sql`.
+  grant to `saasbtp_api` and `saasbtp_identity`, so they fail on a database without the roles of
+  `roles.sql`. A compose volume created before `saasbtp_identity` was added to `roles.sql` lacks
+  that role, and the step fails at the first `identity` script: recreate the volume once
+  (`docker compose -f infra/docker/compose.dev.yml down --volumes`, then `up -d`).
 - The runner exits with a non-zero code on any failure, a missing connection string
   included. It never creates the database and never prints its connection string.
 - Scripts go in `apps/api/database/SaasBtp.Migrations/Scripts/`. Their naming, their order

@@ -1,0 +1,104 @@
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using OpenIddict.EntityFrameworkCore.Models;
+
+namespace SaasBtp.Identity.Adapters.Persistence;
+
+/// <summary>
+/// The names of the store tables in schema <c>identity</c>: those of
+/// <c>0005__identity__create_store_tables.sql</c>, in <c>sql.md</c>'s conventions. ASP.NET Core
+/// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
+/// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
+/// every column, key, foreign key and index name from it, so that a column the libraries add is
+/// named the same way and reported by <c>MappingMatchesMigratedSchema</c> when no script adds it.
+/// </summary>
+/// <remarks>
+/// Only names change: the types, lengths, nullability and keys stay as the libraries map them, which
+/// the scripts reproduce (ADR-ARCH-053 decision 2, Consequences). The passkey's data is an owned type
+/// stored as JSON: its container column is named <c>data</c>, and the property names inside the
+/// document stay as Identity sets them, since EF Core names no column for them.
+/// </remarks>
+internal static class StoreNames
+{
+    /// <summary>The Identity module's one schema (ADR-ARCH-042 decision 1, ADR-ARCH-053).</summary>
+    public const string Schema = "identity";
+
+    /// <summary>The passkey data's JSON column.</summary>
+    public const string PasskeyDataColumn = "data";
+
+    /// <summary>Each store entity's table.</summary>
+    private static readonly Dictionary<Type, string> Tables = new()
+    {
+        [typeof(AccountUser)] = "accounts",
+        [typeof(IdentityUserClaim<Guid>)] = "account_claims",
+        [typeof(IdentityUserLogin<Guid>)] = "account_logins",
+        [typeof(IdentityUserToken<Guid>)] = "account_tokens",
+        [typeof(IdentityUserPasskey<Guid>)] = "account_passkeys",
+        [typeof(OpenIddictEntityFrameworkCoreApplication<Guid>)] = "applications",
+        [typeof(OpenIddictEntityFrameworkCoreAuthorization<Guid>)] = "authorizations",
+        [typeof(OpenIddictEntityFrameworkCoreScope<Guid>)] = "scopes",
+        [typeof(OpenIddictEntityFrameworkCoreToken<Guid>)] = "tokens",
+    };
+
+    /// <summary>
+    /// Renames every entity the libraries mapped on <paramref name="builder"/>, and fails on one this
+    /// file does not name: a new store entity gets its table here and in a script.
+    /// </summary>
+    public static void Apply(ModelBuilder builder)
+    {
+        var entities = builder.Model.GetEntityTypes().ToList();
+
+        foreach (var entity in entities.Where(entity => !entity.IsMappedToJson()))
+        {
+            var table = Tables.TryGetValue(entity.ClrType, out var name)
+                ? name
+                : throw new InvalidOperationException($"The store entity {entity.ClrType} has no table in StoreNames.");
+            entity.SetTableName(table);
+            entity.SetSchema(Schema);
+
+            foreach (var property in entity.GetDeclaredProperties())
+            {
+                property.SetColumnName(SnakeCase(property.Name));
+            }
+
+            entity.FindPrimaryKey()?.SetName($"pk_{table}");
+
+            foreach (var foreignKey in entity.GetDeclaredForeignKeys().Where(key => !key.IsOwnership))
+            {
+                foreignKey.SetConstraintName($"fk_{table}__{Tables[foreignKey.PrincipalEntityType.ClrType]}");
+            }
+
+            foreach (var index in entity.GetDeclaredIndexes())
+            {
+                var columns = string.Join('_', index.Properties.Select(property => SnakeCase(property.Name)));
+                index.SetDatabaseName($"{(index.IsUnique ? "ux" : "ix")}_{table}__{columns}");
+            }
+        }
+
+        foreach (var document in entities.Where(entity => entity.IsMappedToJson() && entity.IsOwned()))
+        {
+            document.SetContainerColumnName(PasskeyDataColumn);
+        }
+    }
+
+    /// <summary><c>NormalizedUserName</c> as <c>normalized_user_name</c>.</summary>
+    private static string SnakeCase(string name)
+    {
+        var builder = new StringBuilder(name.Length + 8);
+        for (var i = 0; i < name.Length; i++)
+        {
+            var character = name[i];
+            if (char.IsUpper(character)
+                && i > 0
+                && (char.IsLower(name[i - 1]) || char.IsDigit(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]))))
+            {
+                builder.Append('_');
+            }
+
+            builder.Append(char.ToLowerInvariant(character));
+        }
+
+        return builder.ToString();
+    }
+}

@@ -33,6 +33,8 @@ public sealed class EmptyDatabaseRun : IAsyncLifetime
 
     internal IReadOnlyList<string> AccessSchemaAfterFirstRun { get; private set; } = [];
 
+    internal IReadOnlyList<string> IdentitySchemaAfterFirstRun { get; private set; } = [];
+
     /// <summary>The names the journal holds after the first run, as DbUp records them.</summary>
     internal IReadOnlyList<string> JournaledScriptsAfterFirstRun { get; private set; } = [];
 
@@ -54,6 +56,7 @@ public sealed class EmptyDatabaseRun : IAsyncLifetime
         FirstRun = await _database.MigrateAsync(cancellationToken);
         JournalSchemaAfterFirstRun = await ObjectsInSchemaAsync(connectionString, "dbup", cancellationToken);
         AccessSchemaAfterFirstRun = await ObjectsInSchemaAsync(connectionString, "access", cancellationToken);
+        IdentitySchemaAfterFirstRun = await ObjectsInSchemaAsync(connectionString, "identity", cancellationToken);
         if (!JournalSchemaAfterFirstRun.Contains(JournalTable))
         {
             // No journal to count: the tests fail on the properties left at their initial values.

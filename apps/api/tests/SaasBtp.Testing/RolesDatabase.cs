@@ -6,8 +6,9 @@ namespace SaasBtp.Testing;
 
 /// <summary>
 /// A PostgreSQL started from <see cref="PostgresImage"/>, on which <c>infra/supabase/roles.sql</c>
-/// ran as the maintainer runs it on a project: the roles <c>saasbtp_migrator</c> and
-/// <c>saasbtp_api</c> exist, with the attributes and grants of ADR-ARCH-027 and ADR-ARCH-028.
+/// ran as the maintainer runs it on a project: the roles <c>saasbtp_migrator</c>, <c>saasbtp_api</c>
+/// and <c>saasbtp_identity</c> exist, with the attributes and grants of ADR-ARCH-027, ADR-ARCH-028 and
+/// ADR-ARCH-053 decision 1.
 /// </summary>
 public sealed class RolesDatabase : IAsyncDisposable
 {
@@ -18,12 +19,13 @@ public sealed class RolesDatabase : IAsyncDisposable
 
     private readonly PostgreSqlContainer _container;
 
-    private RolesDatabase(PostgreSqlContainer container, string migratorPassword, string apiPassword)
+    private RolesDatabase(PostgreSqlContainer container, string migratorPassword, string apiPassword, string identityPassword)
     {
         _container = container;
         SuperuserConnectionString = container.GetConnectionString();
         MigratorConnectionString = As("saasbtp_migrator", migratorPassword);
         ApiConnectionString = As("saasbtp_api", apiPassword);
+        IdentityConnectionString = As("saasbtp_identity", identityPassword);
     }
 
     /// <summary>The container's superuser, which bypasses row level security: for setup and observation only.</summary>
@@ -34,6 +36,9 @@ public sealed class RolesDatabase : IAsyncDisposable
 
     /// <summary>The API's role, <c>saasbtp_api</c> (ADR-ARCH-028).</summary>
     public string ApiConnectionString { get; }
+
+    /// <summary>The identity host's role, <c>saasbtp_identity</c> (ADR-ARCH-053 decision 1).</summary>
+    public string IdentityConnectionString { get; }
 
     /// <summary>
     /// Starts the container, runs <c>roles.sql</c> with <c>psql</c> in one transaction that stops at
@@ -51,18 +56,20 @@ public sealed class RolesDatabase : IAsyncDisposable
 
             var migratorPassword = NewPassword();
             var apiPassword = NewPassword();
+            var identityPassword = NewPassword();
             await using (var connection = new NpgsqlConnection(container.GetConnectionString()))
             {
                 await connection.OpenAsync(cancellationToken);
 
                 // A password cannot be a parameter of ALTER ROLE; these are hexadecimal digits only.
                 await using var command = new NpgsqlCommand(
-                    $"alter role saasbtp_migrator password '{migratorPassword}'; alter role saasbtp_api password '{apiPassword}'",
+                    $"alter role saasbtp_migrator password '{migratorPassword}'; alter role saasbtp_api password '{apiPassword}'; "
+                    + $"alter role saasbtp_identity password '{identityPassword}'",
                     connection);
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            return new RolesDatabase(container, migratorPassword, apiPassword);
+            return new RolesDatabase(container, migratorPassword, apiPassword, identityPassword);
         }
         catch
         {

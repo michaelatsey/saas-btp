@@ -2,7 +2,9 @@
 
   <!--
     The identity host's tests (ADR-ARCH-034 §6, ADR-ARCH-057 decision 11): the host run as its own
-    process with no configuration (IsolatedHost), and its committed OpenAPI document.
+    process (IsolatedHost), with no configuration or with the connection string its readiness check
+    reads, and its committed OpenAPI document. The database its readiness reaches is PostgreSQL
+    migrated by the runner, through SaasBtp.Testing (ADR-ARCH-034 §6).
   -->
 
   <PropertyGroup>
@@ -15,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" />
+    <ProjectReference Include="../SaasBtp.Testing/SaasBtp.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

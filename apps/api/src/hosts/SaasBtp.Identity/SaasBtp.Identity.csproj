@@ -16,6 +16,12 @@
     <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- The readiness probe of the database reaches PostgreSQL itself (DatabaseHealthCheck.cs); a
+       direct reference wherever PostgreSQL is reached (Directory.Packages.props). -->
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
   <!-- The Identity module through its Adapters project only, whose entry point Program.cs calls by
        type (ADR-ARCH-034 §2). -->
   <ItemGroup>

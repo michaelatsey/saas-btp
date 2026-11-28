@@ -49,6 +49,25 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
             run.AccessSchemaAfterFirstRun.Where(name => name.StartsWith("function:", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// The Identity module's store tables and the session function the API reads (ADR-ARCH-053
+    /// decisions 2 and 5), in schema identity.
+    /// </summary>
+    [Fact]
+    public void TheFirstRunCreatesTheIdentityTablesAndFunction()
+    {
+        string[] tables =
+        [
+            "account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts",
+            "applications", "authorizations", "scopes", "tokens",
+        ];
+
+        Assert.All(tables, table => Assert.Contains($"relation:{table}", run.IdentitySchemaAfterFirstRun));
+        Assert.Equal(
+            ["function:session_is_active"],
+            run.IdentitySchemaAfterFirstRun.Where(name => name.StartsWith("function:", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void TheRunsCreateNothingInThePublicSchema()
     {

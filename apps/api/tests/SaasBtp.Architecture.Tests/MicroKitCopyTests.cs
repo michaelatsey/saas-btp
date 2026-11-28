@@ -27,10 +27,17 @@ public sealed class MicroKitCopyTests
     private static readonly string[] ProviderInterceptors =
     [
         "NoAutomaticTransactionInterceptor",
-        "SubjectTransactionInterceptor",
+        SubjectInterceptor,
         "UsedTransactionInterceptor",
         "TransactionRequiredCommandInterceptor",
     ];
+
+    /// <summary>
+    /// The interceptor that sets each transaction's subject first (ADR-ARCH-033 §4). The identity
+    /// host's contexts carry no subject: ADR-ARCH-053 decision 4 supersedes that rule for the identity
+    /// host only, and the provider's <c>UsePostgreSQLWithoutSubject</c> adds the other three.
+    /// </summary>
+    private const string SubjectInterceptor = "SubjectTransactionInterceptor";
 
     /// <summary>The packages of the VSTest platform ADR-ARCH-035 §7 removes from the copied tests (ADR-ARCH-021 §3).</summary>
     private static readonly string[] VsTestPackages = ["Microsoft.NET.Test.Sdk", "xunit.runner.visualstudio", "coverlet.collector"];
@@ -231,7 +238,10 @@ public sealed class MicroKitCopyTests
     /// registered through the copied provider when its options hold the MicroKit options extension
     /// and the provider's four interceptors, which only <c>UsePostgreSQL</c> adds together, and when
     /// the service collection configures it once, so that no other registration there overrides the
-    /// provider's. An abstract context is checked through the concrete contexts that derive from it.
+    /// provider's. The Identity module's contexts are the one exception, both ways: their options hold
+    /// the three interceptors of <c>UsePostgreSQLWithoutSubject</c> and must not hold the subject
+    /// interceptor, since the identity host's transactions carry no subject (ADR-ARCH-053 decision 4,
+    /// issue #259); every other module's contexts still need all four. An abstract context is checked through the concrete contexts that derive from it.
     /// A module with no <c>DbContext</c> type passes. What a context does in its own code, such as
     /// an <c>OnConfiguring</c> override, is not on the service collection and is not read. The unit
     /// of work is not checked: the rule's check (ADR-ARCH-035 §9) names the context only. Not
@@ -305,10 +315,17 @@ public sealed class MicroKitCopyTests
                     continue;
                 }
 
-                var missing = MissingProviderParts(options).ToList();
+                var withoutSubject = module.Context == IdentityContext;
+                var missing = MissingProviderParts(options, withoutSubject).ToList();
                 if (missing.Count > 0)
                 {
-                    breaches.Add($"Module {module.Context} registers {context.FullName} outside the copied provider's UsePostgreSQL: its options lack {string.Join(", ", missing)}");
+                    var registration = withoutSubject ? "UsePostgreSQLWithoutSubject" : "UsePostgreSQL";
+                    breaches.Add($"Module {module.Context} registers {context.FullName} outside the copied provider's {registration}: its options lack {string.Join(", ", missing)}");
+                }
+
+                if (withoutSubject && HasProviderInterceptor(options, SubjectInterceptor))
+                {
+                    breaches.Add($"Module {module.Context} registers {context.FullName} with the subject interceptor: the identity host's transactions carry no subject, so it registers through UsePostgreSQLWithoutSubject (ADR-ARCH-053 decision 4)");
                 }
 
                 // Every AddDbContext or ConfigureDbContext call adds one configuration, and EF Core
@@ -318,7 +335,7 @@ public sealed class MicroKitCopyTests
                     descriptor.ServiceType == typeof(IDbContextOptionsConfiguration<>).MakeGenericType(context));
                 if (configurations != 1)
                 {
-                    breaches.Add($"Module {module.Context} configures {context.FullName} {configurations} times: only the copied provider's UsePostgreSQL may configure it");
+                    breaches.Add($"Module {module.Context} configures {context.FullName} {configurations} times: only the copied provider's {(withoutSubject ? "UsePostgreSQLWithoutSubject" : "UsePostgreSQL")} may configure it");
                 }
             }
         }
@@ -368,18 +385,22 @@ public sealed class MicroKitCopyTests
             })
             .Build();
 
-    private static IEnumerable<string> MissingProviderParts(DbContextOptions options)
+    private static IEnumerable<string> MissingProviderParts(DbContextOptions options, bool withoutSubject)
     {
         if (!options.Extensions.Any(extension => extension.GetType().FullName == PersistenceOptionsExtension))
         {
             yield return PersistenceOptionsExtension;
         }
 
-        var interceptors = options.FindExtension<CoreOptionsExtension>()?.Interceptors ?? [];
-        foreach (var name in ProviderInterceptors.Where(name => !interceptors.Any(interceptor =>
-            interceptor.GetType().Name == name && interceptor.GetType().Assembly.GetName().Name == PostgreSqlProvider)))
+        foreach (var name in ProviderInterceptors
+            .Where(name => !(withoutSubject && name == SubjectInterceptor))
+            .Where(name => !HasProviderInterceptor(options, name)))
         {
             yield return $"{PostgreSqlProvider}'s {name}";
         }
     }
+
+    private static bool HasProviderInterceptor(DbContextOptions options, string name) =>
+        (options.FindExtension<CoreOptionsExtension>()?.Interceptors ?? []).Any(interceptor =>
+            interceptor.GetType().Name == name && interceptor.GetType().Assembly.GetName().Name == PostgreSqlProvider);
 }

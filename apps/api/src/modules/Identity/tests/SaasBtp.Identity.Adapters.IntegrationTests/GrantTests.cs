@@ -1,0 +1,356 @@
+using Npgsql;
+
+namespace SaasBtp.Identity.Adapters.IntegrationTests;
+
+/// <summary>
+/// What each role holds on schema <c>identity</c>, read from the catalogue of the migrated database
+/// and checked by behaviour (ADR-ARCH-053 decisions 1, 3 and 5, Consequences): row level security
+/// forced on every table; <c>saasbtp_identity</c> reads and writes them and holds nothing elsewhere;
+/// <c>saasbtp_api</c> reads three columns of its own subject's authorizations and executes the session
+/// function only; Supabase's roles hold nothing. Every table and function of <c>identity</c> is
+/// enumerated from the catalogue, so that one a later issue adds is checked when it lands.
+/// </summary>
+public sealed class GrantTests(IdentityDatabase database)
+{
+    /// <summary>The store tables of #259, which <c>saasbtp_identity</c> reads, writes, updates and deletes.</summary>
+    private static readonly string[] StoreTables =
+    [
+        "account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts",
+        "applications", "authorizations", "scopes", "tokens",
+    ];
+
+    /// <summary>The columns of the authorization table <c>saasbtp_api</c> may read (ADR-ARCH-053 decision 5).</summary>
+    private static readonly string[] ApiColumns = ["id", "status", "subject"];
+
+    /// <summary>
+    /// The tables of <c>identity</c> a decision makes append-only, which <c>saasbtp_identity</c>
+    /// reads, inserts and deletes but does not update, each with the decision. None is append-only
+    /// today; the records of ADR-ARCH-050 decision 3 ("No row is updated, and none is deleted except
+    /// by the retention") are added here, with that decision, by the sub-issue that creates them.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> AppendOnly = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The commands <c>saasbtp_identity</c> runs on every table of <c>identity</c>.</summary>
+    private static readonly string[] Commands = ["select", "insert", "update", "delete"];
+
+    /// <summary>
+    /// Every table of <c>identity</c>, enumerated from the catalogue, forces row level security, and
+    /// <c>saasbtp_identity</c> reads and writes it (ADR-ARCH-027 §3, ADR-ARCH-053 decisions 1 and 3):
+    /// for each of select, insert, update and delete, it holds the privilege and a permissive policy
+    /// for that command admits it by role, reading no <c>app.user_id</c>. A table <see cref="AppendOnly"/>
+    /// names, with its decision, is exempt from update, and from update only: a new table needs all
+    /// four until a decision says otherwise.
+    /// </summary>
+    [Fact]
+    public async Task EveryIdentityTableForcesRowLevelSecurityAndAdmitsTheIdentityRole()
+    {
+        var rows = await database.ReadAsSuperuserAsync("""
+            select c.relname || ':' || c.relrowsecurity || ':' || c.relforcerowsecurity
+                || (select string_agg(
+                        ':' || command || '=' || has_table_privilege('saasbtp_identity', c.oid, command)
+                            || '/' || exists (
+                                select 1 from pg_policy p
+                                where p.polrelid = c.oid and p.polpermissive
+                                  and p.polcmd::text in ('*', case command when 'select' then 'r' when 'insert' then 'a'
+                                                                           when 'update' then 'w' else 'd' end)
+                                  and 'saasbtp_identity'::regrole::oid = any(p.polroles)
+                                  and coalesce(pg_get_expr(p.polqual, p.polrelid), '') not like '%app.user_id%'
+                                  and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') not like '%app.user_id%'),
+                        '' order by ordinal)
+                    from unnest(@commands::text[]) with ordinality u(command, ordinal))
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity' and c.relkind in ('r', 'p')
+            order by c.relname
+            """,
+            ("commands", Commands));
+
+        var tables = rows.Select(row => row.Split(':')[0]).ToList();
+        Assert.Superset(StoreTables.ToHashSet(), tables.ToHashSet());
+        Assert.All(AppendOnly.Keys, table => Assert.Contains(table, tables));
+
+        var expected = tables.Select(table => table + ":true:true" + string.Concat(Commands.Select(command =>
+            command == "update" && AppendOnly.ContainsKey(table) ? ":update=false/false" : $":{command}=true/true")));
+        Assert.Equal(expected, rows);
+    }
+
+    /// <summary>
+    /// No policy of <c>identity</c> reads <c>app.user_id</c> but the one of <c>saasbtp_api</c> on the
+    /// authorizations, which admits that role alone (ADR-ARCH-053 decisions 3 and 5).
+    /// </summary>
+    [Fact]
+    public async Task OnlyTheApiPolicyReadsTheSubject()
+    {
+        var rows = await database.ReadAsSuperuserAsync("""
+            select c.relname || ':' || p.polname || ':' || p.polcmd::text || ':'
+                || (select string_agg(r.rolname, ',' order by r.rolname) from pg_roles r where r.oid = any(p.polroles))
+            from pg_policy p
+            join pg_class c on c.oid = p.polrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity'
+              and (coalesce(pg_get_expr(p.polqual, p.polrelid), '') like '%app.user_id%'
+                   or coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') like '%app.user_id%')
+            order by 1
+            """);
+
+        Assert.Equal(["authorizations:authorizations__api_select:r:saasbtp_api"], rows);
+    }
+
+    /// <summary>The store tables admit <c>saasbtp_identity</c> for every command, by privilege and by policy.</summary>
+    [Fact]
+    public async Task TheStoreTablesAdmitTheIdentityRoleForEveryCommand()
+    {
+        var rows = await database.ReadAsSuperuserAsync("""
+            select c.relname || ':'
+                || has_table_privilege('saasbtp_identity', c.oid, 'select') || ':'
+                || has_table_privilege('saasbtp_identity', c.oid, 'insert') || ':'
+                || has_table_privilege('saasbtp_identity', c.oid, 'update') || ':'
+                || has_table_privilege('saasbtp_identity', c.oid, 'delete') || ':'
+                || exists (
+                    select 1 from pg_policy p
+                    where p.polrelid = c.oid and p.polpermissive and p.polcmd = '*'
+                      and 'saasbtp_identity'::regrole::oid = any(p.polroles)
+                      and pg_get_expr(p.polqual, p.polrelid) = 'true'
+                      and pg_get_expr(p.polwithcheck, p.polrelid) = 'true')
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity' and c.relname = any(@tables)
+            order by c.relname
+            """,
+            ("tables", StoreTables));
+
+        Assert.Equal(StoreTables.Order(StringComparer.Ordinal).Select(table => $"{table}:true:true:true:true:true"), rows);
+    }
+
+    /// <summary>
+    /// <c>saasbtp_identity</c> holds nothing outside <c>identity</c> (ADR-ARCH-053 decision 1,
+    /// Consequences): no usage on any other schema, no privilege on their tables, columns, sequences or
+    /// functions, and no membership in any role. ADR-ARCH-054's sub-issue adds its one exception, the
+    /// read of <c>access.profiles(user_id)</c>, here.
+    /// </summary>
+    [Fact]
+    public async Task TheIdentityRoleHoldsNothingOutsideIdentity()
+    {
+        var schemas = await database.ReadAsSuperuserAsync("""
+            select n.nspname from pg_namespace n
+            where n.nspname <> 'identity' and n.nspname not like 'pg\_%' and n.nspname <> 'information_schema'
+            order by 1
+            """);
+        Assert.Superset(new HashSet<string> { "access", "dbup", "public" }, schemas.ToHashSet());
+
+        var held = await database.ReadAsSuperuserAsync("""
+            select 'usage on schema ' || n.nspname
+            from pg_namespace n
+            where n.nspname = any(@schemas) and has_schema_privilege('saasbtp_identity', n.oid, 'usage')
+            union all
+            select 'create on schema ' || n.nspname
+            from pg_namespace n
+            where n.nspname = any(@schemas) and has_schema_privilege('saasbtp_identity', n.oid, 'create')
+            union all
+            select privilege || ' on ' || n.nspname || '.' || c.relname
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) privilege
+            where n.nspname = any(@schemas) and c.relkind in ('r', 'p', 'v', 'm', 'f')
+              and has_table_privilege('saasbtp_identity', c.oid, privilege)
+            union all
+            select 'a column privilege on ' || n.nspname || '.' || c.relname || '.' || a.attname
+            from pg_attribute a
+            join pg_class c on c.oid = a.attrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = any(@schemas) and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
+              and case when c.relkind in ('r', 'p', 'v', 'm', 'f') then has_column_privilege('saasbtp_identity', c.oid, a.attnum, 'select, insert, update, references') else false end
+            union all
+            select 'usage on sequence ' || n.nspname || '.' || c.relname
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = any(@schemas)
+              and case when c.relkind = 'S' then has_sequence_privilege('saasbtp_identity', c.oid, 'usage, select, update') else false end
+            union all
+            select 'execute on ' || n.nspname || '.' || p.proname
+            from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = any(@schemas) and has_function_privilege('saasbtp_identity', p.oid, 'execute')
+            union all
+            select 'member of ' || r.rolname
+            from pg_auth_members m
+            join pg_roles r on r.oid = m.roleid
+            where m.member = 'saasbtp_identity'::regrole
+            order by 1
+            """,
+            ("schemas", schemas.ToArray()));
+
+        Assert.Empty(held);
+
+        var refusal = await Assert.ThrowsAsync<PostgresException>(() =>
+            IdentityDatabase.ExecuteAsync(database.Identity, "select user_id from access.profiles"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refusal.SqlState);
+    }
+
+    /// <summary>
+    /// <c>anon</c>, <c>authenticated</c> and <c>service_role</c> hold nothing on <c>identity</c>
+    /// (ADR-ARCH-028 §5, ADR-ARCH-053 decision 3): no usage, no privilege on a table, a column, a
+    /// sequence or a function of it, directly, through PUBLIC or through a role; and a read is refused.
+    /// </summary>
+    [Fact]
+    public async Task SupabaseRolesReadNothingOfIdentity()
+    {
+        var held = await database.ReadAsSuperuserAsync("""
+            select r.role || ': usage on schema identity'
+            from unnest(@roles) r(role)
+            where has_schema_privilege(r.role, 'identity', 'usage') or has_schema_privilege(r.role, 'identity', 'create')
+            union all
+            select r.role || ': ' || privilege || ' on ' || c.relname
+            from unnest(@roles) r(role)
+            cross join pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) privilege
+            where n.nspname = 'identity' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+              and has_table_privilege(r.role, c.oid, privilege)
+            union all
+            select r.role || ': a column privilege on ' || c.relname || '.' || a.attname
+            from unnest(@roles) r(role)
+            cross join pg_attribute a
+            join pg_class c on c.oid = a.attrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity' and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
+              and case when c.relkind in ('r', 'p', 'v', 'm', 'f') then has_column_privilege(r.role, c.oid, a.attnum, 'select, insert, update, references') else false end
+            union all
+            select r.role || ': a privilege on sequence ' || c.relname
+            from unnest(@roles) r(role)
+            cross join pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity'
+              and case when c.relkind = 'S' then has_sequence_privilege(r.role, c.oid, 'usage, select, update') else false end
+            union all
+            select r.role || ': execute on ' || p.proname
+            from unnest(@roles) r(role)
+            cross join pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'identity' and has_function_privilege(r.role, p.oid, 'execute')
+            order by 1
+            """,
+            ("roles", IdentityDatabase.SupabaseRoles.ToArray()));
+
+        Assert.Empty(held);
+
+        foreach (var role in IdentityDatabase.SupabaseRoles)
+        {
+            var refusal = await Assert.ThrowsAsync<PostgresException>(() => IdentityDatabase.ExecuteAsync(
+                database.Superuser,
+                $"begin; set local role {role}; select count(*) from identity.authorizations; commit;"));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refusal.SqlState);
+        }
+    }
+
+    /// <summary>
+    /// <c>saasbtp_api</c> reads the identifier, subject and status of the authorizations, and nothing
+    /// else of <c>identity</c>: no other column, no write, no other table or sequence (ADR-ARCH-053
+    /// decision 5). Its rows are tested by behaviour in <see cref="TheApiReadsOnlyItsOwnSubjectsAuthorizations"/>.
+    /// </summary>
+    [Fact]
+    public async Task TheApiReadsOnlyThreeColumnsOfTheAuthorizations()
+    {
+        var held = await database.ReadAsSuperuserAsync("""
+            select privilege || ' on ' || c.relname
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) privilege
+            where n.nspname = 'identity' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+              and has_table_privilege('saasbtp_api', c.oid, privilege)
+            union all
+            select privilege || ' on ' || c.relname || '.' || a.attname
+            from pg_attribute a
+            join pg_class c on c.oid = a.attrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            cross join unnest(array['select', 'insert', 'update', 'references']) privilege
+            where n.nspname = 'identity' and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
+              and case when c.relkind in ('r', 'p', 'v', 'm', 'f') then has_column_privilege('saasbtp_api', c.oid, a.attnum, privilege) else false end
+            union all
+            select 'a privilege on sequence ' || c.relname
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'identity'
+              and case when c.relkind = 'S' then has_sequence_privilege('saasbtp_api', c.oid, 'usage, select, update') else false end
+            order by 1
+            """);
+
+        Assert.Equal(ApiColumns.Select(column => $"select on authorizations.{column}"), held);
+    }
+
+    /// <summary>
+    /// As <c>saasbtp_api</c>, with its subject set first, the three columns of the authorizations read
+    /// that subject's rows only; another column, and another table, are refused (ADR-ARCH-053 decision 5).
+    /// </summary>
+    [Fact]
+    public async Task TheApiReadsOnlyItsOwnSubjectsAuthorizations()
+    {
+        var subject = Guid.CreateVersion7();
+        var other = Guid.CreateVersion7();
+        var own = await Authorizations.InsertAsync(database, subject, "valid");
+        var revoked = await Authorizations.InsertAsync(database, subject, "revoked");
+        await Authorizations.InsertAsync(database, other, "valid");
+
+        var read = await Authorizations.ReadAsApiAsync(database, subject, "select id from identity.authorizations");
+
+        Assert.Equal(new[] { own, revoked }.Order(), read.Order());
+        Assert.Empty(await Authorizations.ReadAsApiAsync(database, subject: null, "select id from identity.authorizations"));
+
+        foreach (var sql in new[]
+        {
+            "select concurrency_token from identity.authorizations",
+            "select id from identity.tokens",
+            "select id from identity.accounts",
+        })
+        {
+            var refusal = await Assert.ThrowsAsync<PostgresException>(() => Authorizations.ReadAsApiAsync(database, subject, sql));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refusal.SqlState);
+        }
+
+        // A write, in a transaction that is not read-only, so that only the privilege refuses it.
+        var write = await Assert.ThrowsAsync<PostgresException>(() => IdentityDatabase.ExecuteAsync(
+            database.Api,
+            "begin; select set_config('app.user_id', @sub, true); update identity.authorizations set status = 'valid' where id = @id; commit;",
+            ("sub", subject.ToString()),
+            ("id", revoked)));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, write.SqlState);
+    }
+
+    /// <summary>
+    /// <c>saasbtp_api</c> executes <c>identity.session_is_active</c> and no other function of
+    /// <c>identity</c>; PUBLIC executes none (ADR-ARCH-053 decision 5).
+    /// </summary>
+    [Fact]
+    public async Task TheApiExecutesOnlyTheSessionFunction()
+    {
+        var rows = await database.ReadAsSuperuserAsync("""
+            select p.proname || ':' || has_function_privilege('saasbtp_api', p.oid, 'execute') || ':'
+                || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                           where a.grantee = 0 and a.privilege_type = 'EXECUTE')
+            from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'identity'
+            order by p.proname
+            """);
+
+        Assert.Contains("session_is_active:true:false", rows);
+        Assert.All(rows.Where(row => !row.StartsWith("session_is_active:", StringComparison.Ordinal)),
+            row => Assert.EndsWith(":false:false", row, StringComparison.Ordinal));
+    }
+
+    /// <summary>No function of <c>identity</c> runs as <c>security definer</c> (ADR-ARCH-053 decision 3).</summary>
+    [Fact]
+    public async Task NoFunctionOfIdentityIsSecurityDefiner()
+    {
+        var rows = await database.ReadAsSuperuserAsync("""
+            select p.proname || ':' || p.prosecdef
+            from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'identity'
+            order by p.proname
+            """);
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.EndsWith(":false", row, StringComparison.Ordinal));
+    }
+}
