@@ -460,6 +460,114 @@ Tests, against the PostgreSQL of `apps/api/tests/PostgresImage.cs`:
 - No existing test file changes: `SubjectInterceptionTests`, `UnitOfWorkTransactionTests`,
   `UnitOfWorkSqlQueryTests` and the copied integration tests pass unchanged.
 
+### The shared lock and the session re-check (issue #257)
+
+A context registered by `UsePostgreSQL` can take, in every transaction right after the subject
+statement and before any statement of the module, a shared advisory lock on its subject's key and
+a re-check of its session, so that a unit of work whose session ended writes nothing
+(ADR-ARCH-054 decisions 4 and 5, ADR-ARCH-035 §8). It is off unless the host asks for it. In
+`src/MicroKit.Persistence.EntityFrameworkCore.PostgreSql/`:
+
+- `Transactions/AdvisoryLockKey.cs`, public: `AdvisoryLockKey.FromUuid(Guid)`, the one lock-key
+  function of ADR-ARCH-054 decision 5. The key is the first 8 bytes of the UUID in the order of its
+  text form (RFC 9562, big-endian; not .NET's mixed-endian `Guid.ToByteArray()` layout), read as a
+  big-endian signed 64-bit integer: the first 16 hexadecimal digits of the UUID's text as a two's
+  complement `bigint`. In SQL, `('x' || left(replace(uuid::text, '-', ''), 16))::bit(64)::bigint`
+  gives the same value; the key is always sent as a parameter. It lives in the provider because the
+  API host references it and the Identity module's adapters reference it for their own registration
+  (issue #259), so neither references the other; the interceptor computes the caller's key with it,
+  and a recovery's effect (issue #282) takes its exclusive lock with it.
+- `Transactions/SessionRecheckOptions.cs`, public: the option. Its `CheckSql` is the host's
+  statement, constant text whose only parameter is `@session` (a `uuid`) and which returns one
+  boolean. The library names no object of the Identity module; the API host will give
+  `select identity.session_is_active(@session)` (ADR-ARCH-053 decision 5) when it turns the option
+  on (issue #293).
+- `Transactions/IUnitOfWorkSession.cs`, public: the port that gives the session of the current unit
+  of work (the validated token's `sid`), resolved as `IUnitOfWorkSubject` is, with the same
+  singleton rule when the context is pooled. A null session with the option on fails the start with
+  `InvalidOperationException`, a 500 and not a 401: the request's own session check (ADR-ARCH-043
+  decision 2) has already answered 401 to a token without a `sid`, so a null here is a fault of the
+  host.
+- `Transactions/UnitOfWorkSessionEndedException.cs`, public: the refusal the host answers 401. It is
+  not a database error, so `EfUnitOfWork` does not wrap it in a `PersistenceException`, and a
+  retrying execution strategy does not retry it.
+- `Transactions/SubjectTransactionInterceptor.cs`: with the option, after the `set_config`, it sends
+  `select pg_advisory_xact_lock_shared(@key)` with the subject's key as a `bigint` parameter, then
+  the check with the session as a `uuid` parameter, each as its own command on the transaction's
+  connection. The lock waits while another transaction holds the exclusive lock on the key; the
+  check, a statement of its own sent once the lock is granted, sees under Read Committed every
+  transaction committed while it waited. True: the transaction starts. False: the transaction
+  is rolled back and disposed, which releases the lock, and the start fails with
+  `UnitOfWorkSessionEndedException`. A missing session, a check that returns no row, NULL or an
+  answer that is not a boolean (faults of the host, not of the caller: `identity.session_is_active`
+  answers false for an absent session, ADR-ARCH-053 decision 5), or a transaction begun with an
+  explicit isolation level above Read Committed (`RepeatableRead`,
+  `Serializable`, `Snapshot`: its snapshot would be taken at the `set_config`, before the lock wait,
+  and the check could miss a commit made during it) fail the start with `InvalidOperationException`;
+  a database error in either statement fails it with that error, which the unit of work wraps in a
+  `PersistenceException` (a 500, the "unreadable" of ADR-ARCH-043 decision 2). Every input is read
+  before any statement is sent. A transaction begun without an isolation level is accepted: Npgsql
+  begins it with an explicit `READ COMMITTED`, whatever the server's or the role's
+  `default_transaction_isolation`. Without the option, the interceptor sends what it sent before.
+- `DependencyInjection/PostgreSqlEfCoreBuilderExtensions.cs`: `UsePostgreSQL` gains a last optional
+  parameter, `SessionRecheckOptions? sessionRecheck = null`. The method's signature changes (a
+  caller compiled against the earlier one is not binary compatible); every existing call compiles
+  unchanged and, without the option, registers the same interceptors, in the same order, with the
+  same pooled check, and never resolves `IUnitOfWorkSession`. A `CheckSql` that is empty, or that does
+  not use the parameter `@session` (a statement answering for no session in particular would pass
+  ended ones), is refused with `ArgumentException` at registration. That guard is matched on the
+  text only: it does not tell the parameter from the same text in a comment or a string literal. The pooled check of the subject port now serves both ports;
+  its message for the subject port is unchanged. `UsePostgreSQLWithoutSubject` is unchanged: with no
+  subject there is no caller's key.
+
+Not in this change: turning the option on in the API host, its 401 answer, and the race tests of
+ADR-ARCH-054 decision 9 that need the Identity effect (issue #293); the effect's exclusive lock
+(issue #282). The new statements use the connection's command timeout, as the `set_config` does.
+
+Tests, against the PostgreSQL of `apps/api/tests/PostgresImage.cs`, the check being a function of
+the test's database reading a session table the test changes:
+
+- `tests/MicroKit.Persistence.EntityFrameworkCore.PostgreSql.IntegrationTests/SessionRecheckTests.cs`:
+  - `WithTheRecheckTheSubjectTheLockAndTheCheckRunBeforeTheModulesFirstStatement`, through
+    `BeginTransaction`, `BeginTransactionAsync`, `ExecuteAsync` and `TryExecuteAsync`: the commands
+    sent are the `set_config`, the shared lock with the subject's key as its parameter, the check
+    with the session as its parameter, then the module's (EF Core's savepoint and the insert), all on
+    one connection; while the module's statement runs, `pg_locks` shows one granted `ShareLock` on
+    the key, and none after the commit.
+  - `ASessionCheckAnsweringFalseRollsBackAndWritesNothing`, an ended session (false) and an absent
+    one (no row in the session table, so the test's function answers false), through the same four: `UnitOfWorkSessionEndedException`, the operation never
+    invoked, no current transaction, the three statements and nothing after them, no row, no lock.
+  - `WithRetriesOnFailureARefusalIsNotRetried`: with `ProviderOptions.Retry`, the refusal unwrapped,
+    one check sent, the operation never invoked.
+  - `TwoUnitsOfWorkHoldingTheSharedLockOnOneKeyDoNotWait`: two units of work of one subject, each
+    paused inside its operation, hold two granted `ShareLock`s on the key at once; both commit.
+  - `AHolderOfTheExclusiveLockMakesANewUnitOfWorkWaitUntilItCommits`: a connection holding
+    `pg_advisory_xact_lock` on the key; the unit of work's shared lock shows in `pg_locks` as not
+    granted and the unit of work is not done until the holder commits; then it commits its row, or,
+    when the holder ended the session before committing, is refused with
+    `UnitOfWorkSessionEndedException` and writes nothing.
+  - `WithoutTheRecheckTheRegistrationBehavesAsBefore`: no lock, no check, the session port (which
+    throws when read) never read.
+  - `ATransactionBegunWithoutAnIsolationLevelRunsAtReadCommittedWhateverTheServersDefault`: with
+    the database's `default_transaction_isolation` set to `serializable`, which a new unpooled
+    session reads, the transaction reads `read committed`.
+  - `WithTheRecheckAndNoSessionTheTransactionFailsToStart` (no port, a port answering null),
+    `ACheckThatFailsAtTheDatabaseIsADatabaseErrorNotARefusal`, `ACheckWhoseAnswerIsNotABooleanFailsToStart`,
+    `ACheckThatReturnsNoRowIsAFaultOfTheHostNotARefusal`, `ACheckThatAnswersNullIsAFaultOfTheHostNotARefusal`,
+    `ACheckThatDoesNotTakeTheSessionIsRefusedAtRegistration` (no parameter, `@sessionId`, blank),
+    `WithTheRecheckATransactionAboveReadCommittedIsRefused` (`RepeatableRead`, `Serializable`: no
+    command sent), `WithTheRecheckAnExplicitReadCommittedTransactionRuns` and
+    `WithAPoolSizeASessionPortThatIsNotASingletonIsRefused`.
+- `tests/MicroKit.Persistence.EntityFrameworkCore.PostgreSql.IntegrationTests/AdvisoryLockKeyTests.cs`:
+  `TheKeyIsTheFirstEightBytesOfTheUuidReadAsASignedInteger` on eight known UUIDs (0, 1, -1,
+  `long.MinValue`, `long.MaxValue`, `0x0123456789abcdef`, the last 8 bytes never counted), and
+  `PostgreSqlReadsTheSameKeyFromTheUuidsText`, the SQL reading above on the same UUIDs.
+- Against stubs (a key of 0, the option ignored), 41 of the first 43 failed; the two that passed
+  are the key of the all-zero UUID, in its unit and its SQL test. The six tests of the no-row
+  and NULL answers, the registration's `@session` check and the unspecified isolation level were
+  added with those changes, after the reviews, and were not run against the stubs.
+- No existing test file changes.
+
 ## Diagnostics
 
 The analyzer's rules, one section per diagnostic ID. The help link of each diagnostic opens its

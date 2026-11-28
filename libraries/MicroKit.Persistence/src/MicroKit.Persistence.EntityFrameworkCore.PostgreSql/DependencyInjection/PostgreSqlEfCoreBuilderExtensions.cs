@@ -1,11 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 
 namespace MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
 
 /// <summary>
 /// PostgreSQL (Npgsql) provider extension for <see cref="EfCoreBuilder"/>.
 /// </summary>
-public static class PostgreSqlEfCoreBuilderExtensions
+public static partial class PostgreSqlEfCoreBuilderExtensions
 {
     /// <summary>
     /// Registers <typeparamref name="TContext"/> as a scoped <see cref="DbContext"/>, with
@@ -37,6 +38,16 @@ public static class PostgreSqlEfCoreBuilderExtensions
     /// <see cref="IUnitOfWorkSubject"/> is resolved from the scope that resolves the context, or, with
     /// <see cref="ProviderOptions.PoolSize"/> set, once from the root provider: it must then be registered as a singleton.
     /// </para>
+    /// <para>
+    /// With <paramref name="sessionRecheck"/> set (issue #257, ADR-ARCH-054 decision 4), each transaction,
+    /// right after the subject statement and before any statement of the module, takes
+    /// <c>pg_advisory_xact_lock_shared</c> on <see cref="AdvisoryLockKey.FromUuid"/> of the subject, then
+    /// runs <see cref="SessionRecheckOptions.CheckSql"/> with the session of <see cref="IUnitOfWorkSession"/>;
+    /// a check answering false rolls the transaction back and fails its start with
+    /// <see cref="UnitOfWorkSessionEndedException"/>, which the host answers 401. The session port is
+    /// resolved as the subject port is, with the same singleton rule when pooled. Without it, nothing of
+    /// this runs and <see cref="IUnitOfWorkSession"/> is never resolved.
+    /// </para>
     /// </remarks>
     /// <typeparam name="TContext">The application <see cref="DbContext"/> type.</typeparam>
     /// <param name="builder">The EF Core builder.</param>
@@ -48,13 +59,21 @@ public static class PostgreSqlEfCoreBuilderExtensions
     /// <param name="options">
     ///   Opt-in transient-failure retry and context pooling; both are off when <see langword="null"/>.
     /// </param>
+    /// <param name="sessionRecheck">
+    ///   Opt-in shared advisory lock on the subject's key and session re-check in every transaction,
+    ///   right after the subject statement (ADR-ARCH-054 decision 4); off when <see langword="null"/>,
+    ///   and the registration is then as without this parameter.
+    /// </param>
     /// <returns><paramref name="builder"/> for fluent chaining.</returns>
     /// <exception cref="InvalidOperationException">
     ///   When the first context is resolved: <see cref="ProviderOptions.PoolSize"/> is set and
-    ///   <see cref="IUnitOfWorkSubject"/> is registered with a lifetime other than singleton.
+    ///   <see cref="IUnitOfWorkSubject"/> is registered with a lifetime other than singleton, or
+    ///   <paramref name="sessionRecheck"/> is set and <see cref="IUnitOfWorkSession"/> is.
     /// </exception>
     /// <exception cref="ArgumentException">
-    ///   <paramref name="connectionString"/> is empty or white space; or
+    ///   <paramref name="connectionString"/> is empty or white space; or <paramref name="sessionRecheck"/>
+    ///   is set and its <see cref="SessionRecheckOptions.CheckSql"/> is empty or white space, or does not use the
+    ///   parameter <c>@session</c>; or
     ///   <see cref="ProviderOptions.PoolSize"/> is set and <typeparamref name="TContext"/>'s only public
     ///   constructor does not take just <c>DbContextOptions</c> or <c>DbContextOptions&lt;TContext&gt;</c>.
     /// </exception>
@@ -62,9 +81,10 @@ public static class PostgreSqlEfCoreBuilderExtensions
         this EfCoreBuilder builder,
         string connectionString,
         Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions = null,
-        ProviderOptions? options = null)
+        ProviderOptions? options = null,
+        SessionRecheckOptions? sessionRecheck = null)
         where TContext : DbContext =>
-        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: true);
+        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: true, sessionRecheck);
 
     /// <summary>
     /// Registers <typeparamref name="TContext"/> as <see cref="UsePostgreSQL{TContext}"/> does, for a
@@ -115,22 +135,28 @@ public static class PostgreSqlEfCoreBuilderExtensions
         Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions = null,
         ProviderOptions? options = null)
         where TContext : DbContext =>
-        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: false);
+        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: false, sessionRecheck: null);
 
     // The one registration behind both methods. With a subject: the four interceptors of issues
     // #211 and #212, in that order, and the pooled check of a singleton subject port. Without: the
     // same minus SubjectTransactionInterceptor, the subject port never resolved nor checked, and the
-    // refusals' messages naming no subject (ADR-ARCH-053 decision 4, issue #256).
+    // refusals' messages naming no subject (ADR-ARCH-053 decision 4, issue #256). With a session
+    // re-check (subject only): the subject interceptor also takes the shared lock and re-checks the
+    // session, the session port is resolved as the subject port is, and checked alike when pooled
+    // (ADR-ARCH-054 decision 4, issue #257).
     private static EfCoreBuilder Register<TContext>(
         EfCoreBuilder builder,
         string connectionString,
         Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions,
         ProviderOptions? options,
-        bool withSubject)
+        bool withSubject,
+        SessionRecheckOptions? sessionRecheck)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        if (sessionRecheck is not null)
+            EnsureCheckTakesTheSession(sessionRecheck, nameof(sessionRecheck));
 
         var retry = options?.Retry;
         void Configure(IServiceProvider services, DbContextOptionsBuilder opts)
@@ -147,7 +173,12 @@ public static class PostgreSqlEfCoreBuilderExtensions
             {
                 opts.AddInterceptors(
                     NoAutomaticTransactionInterceptor.Instance,
-                    new SubjectTransactionInterceptor(services.GetService<IUnitOfWorkSubject>()),
+                    sessionRecheck is null
+                        ? new SubjectTransactionInterceptor(services.GetService<IUnitOfWorkSubject>())
+                        : new SubjectTransactionInterceptor(
+                            services.GetService<IUnitOfWorkSubject>(),
+                            sessionRecheck,
+                            services.GetService<IUnitOfWorkSession>()),
                     UsedTransactionInterceptor.WithSubject,
                     TransactionRequiredCommandInterceptor.WithSubject);
             }
@@ -168,7 +199,9 @@ public static class PostgreSqlEfCoreBuilderExtensions
                 (root, opts) =>
                 {
                     if (withSubject)
-                        EnsureSingletonSubject(registrations);
+                        EnsureSingletonPort<IUnitOfWorkSubject>(registrations, "subject");
+                    if (sessionRecheck is not null)
+                        EnsureSingletonPort<IUnitOfWorkSession>(registrations, "session");
                     Configure(root, opts);
                 },
                 poolSize);
@@ -182,20 +215,41 @@ public static class PostgreSqlEfCoreBuilderExtensions
         return builder;
     }
 
-    // With PoolSize set, the pool's options are built once, from the root provider, and its
-    // interceptors serve every lease: a scoped or transient subject port resolved there would be
-    // one captured instance giving every lease's transactions the same subject. Read when the
-    // options are first built, so that a port registered after UsePostgreSQL is checked too.
-    // Added in this repository (ADR-ARCH-035 §8).
-    private static void EnsureSingletonSubject(IServiceCollection services)
+    // The check must take the session as its parameter: a statement without @session would answer
+    // for no session in particular, and pass ended ones (issue #257). A guard against a statement
+    // that omits the parameter, matched on the text only: it does not tell a parameter from the same
+    // text in a comment or a string literal, so it does not prove the statement uses the session.
+    private static void EnsureCheckTakesTheSession(SessionRecheckOptions recheck, string paramName)
     {
-        var port = services.LastOrDefault(d => d.ServiceType == typeof(IUnitOfWorkSubject) && !d.IsKeyedService);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recheck.CheckSql, paramName);
+        if (!SessionParameter().IsMatch(recheck.CheckSql))
+        {
+            throw new ArgumentException(
+                $"SessionRecheckOptions.CheckSql does not take the session: it must use the parameter "
+                + $"@{SessionRecheckOptions.SessionParameterName}, which the provider sets from IUnitOfWorkSession "
+                + "(ADR-ARCH-054 decision 4).",
+                paramName);
+        }
+    }
+
+    [GeneratedRegex("@" + SessionRecheckOptions.SessionParameterName + "(?![A-Za-z0-9_])", RegexOptions.CultureInvariant)]
+    private static partial Regex SessionParameter();
+
+    // With PoolSize set, the pool's options are built once, from the root provider, and its
+    // interceptors serve every lease: a scoped or transient subject (or session) port resolved
+    // there would be one captured instance giving every lease's transactions the same subject (or
+    // session). Read when the options are first built, so that a port registered after
+    // UsePostgreSQL is checked too. Added in this repository (ADR-ARCH-035 §8); the session port
+    // by issue #257, with the same message for the subject port as before.
+    private static void EnsureSingletonPort<TPort>(IServiceCollection services, string what)
+    {
+        var port = services.LastOrDefault(d => d.ServiceType == typeof(TPort) && !d.IsKeyedService);
         if (port is not null && port.Lifetime != ServiceLifetime.Singleton)
         {
             throw new InvalidOperationException(
-                $"{nameof(IUnitOfWorkSubject)} is registered as {port.Lifetime}, and the context is pooled (PoolSize set): "
-                + "a pooled context resolves the subject port once from the root provider and shares it with every lease. "
-                + $"Register {nameof(IUnitOfWorkSubject)} as a singleton that reads the current unit of work at each call, "
+                $"{typeof(TPort).Name} is registered as {port.Lifetime}, and the context is pooled (PoolSize set): "
+                + $"a pooled context resolves the {what} port once from the root provider and shares it with every lease. "
+                + $"Register {typeof(TPort).Name} as a singleton that reads the current unit of work at each call, "
                 + "or remove PoolSize.");
         }
     }
