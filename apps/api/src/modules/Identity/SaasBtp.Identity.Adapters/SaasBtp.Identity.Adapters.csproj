@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The implementation of every port of the Identity module, one folder per adapter, and the
+    module's single public entry point, IdentityModule (ADR-ARCH-034 §1, §2). The identity host
+    references this project, and no other host does (ADR-ARCH-042 decision 1, ADR-ARCH-058).
+  -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
+    <ProjectReference Include="../SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+  </ItemGroup>
+
+  <!-- The persistence analyzer, referenced as an analyzer: it runs in the compiler and reaches
+       neither the host's output nor an image (ADR-ARCH-035 §3, §5). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../../../libraries/MicroKit.Persistence/src/MicroKit.Persistence.Analyzers/MicroKit.Persistence.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

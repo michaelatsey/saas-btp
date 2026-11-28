@@ -34,10 +34,16 @@ scripts/ci/test-api.sh --solution SaasBtp.slnx -c Release --no-build
   out, decided explicitly.
 - Never pass `--fail-skips` or `--explicit` on the command line: both are already set, and
   an option given twice stops the run with `Zero tests ran` and exit code 5.
+- `OnlyIdentityReferencesOpenIddictOrAspNetCoreIdentity` (`SaasBtp.Architecture.Tests`) reads the
+  build output of every project of the repository (ADR-ARCH-058): build the whole solution in the
+  configuration the tests run in before running that project alone. A missing output fails the
+  test; an output older than its sources is read as it stands.
 
 ## OpenAPI contract
 
-The build writes `apps/api/openapi/v1.json`; ADR-ARCH-018 sets the rules of the contract.
+The build writes `apps/api/openapi/v1.json`, the API host's document, and
+`apps/api/openapi/identity-v1.json`, the identity host's (ADR-ARCH-057 decision 9); ADR-ARCH-018
+sets the rules of the contract. CI checks both.
 
 - A build that has nothing to compile does not write the file again. After deleting it or
   editing it by mistake, rebuild with `--no-incremental`.
@@ -76,6 +82,13 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Api -- --urls http://127.0.0.1:5
   issuer or a JWKS address that is not an absolute https URI, every request is answered 500,
   health endpoints included, and the log names the setting. A local run points them at the
   staging project: a local http identity stack is not accepted.
+
+The identity host (ADR-ARCH-042 decision 1) starts with no setting; it has no dependency yet, so
+`/health/live` and `/health/ready` both answer 200:
+
+```bash
+dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- --urls http://127.0.0.1:5081
+```
 
 ## Migrate
 

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The identity host's tests (ADR-ARCH-034 §6, ADR-ARCH-057 decision 11): the host run as its own
+    process with no configuration (IsolatedHost), and its committed OpenAPI document.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="OpenApiDocumentPath" Value="$(MSBuildProjectDirectory)/../../openapi/identity-v1.json" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
