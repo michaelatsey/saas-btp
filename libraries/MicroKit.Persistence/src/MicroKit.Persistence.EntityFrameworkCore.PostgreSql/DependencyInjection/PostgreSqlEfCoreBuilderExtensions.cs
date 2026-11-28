@@ -63,25 +63,102 @@ public static class PostgreSqlEfCoreBuilderExtensions
         string connectionString,
         Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions = null,
         ProviderOptions? options = null)
+        where TContext : DbContext =>
+        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: true);
+
+    /// <summary>
+    /// Registers <typeparamref name="TContext"/> as <see cref="UsePostgreSQL{TContext}"/> does, for a
+    /// context whose transactions carry no subject: the identity host's (ADR-ARCH-053 decision 4).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every context registered here keeps the transaction rules of ADR-ARCH-033 §4 except the
+    /// subject (added in this repository, ADR-ARCH-035 §8, issue #256):
+    /// </para>
+    /// <list type="bullet">
+    ///   <item>EF Core's automatic transactions are disabled, so that <c>SaveChanges</c> never begins one;</item>
+    ///   <item>a command sent outside a transaction is refused with an error, before it reaches the database;</item>
+    ///   <item>a transaction passed with <c>Database.UseTransaction</c>, which the context did not begin, is
+    ///   refused with an error as soon as it is used;</item>
+    ///   <item>no subject is set: no transaction sends <c>set_config('app.user_id', ...)</c>, and
+    ///   <see cref="IUnitOfWorkSubject"/> is never resolved, so none needs to be registered, and with
+    ///   <see cref="ProviderOptions.PoolSize"/> set its lifetime is not checked.</item>
+    /// </list>
+    /// <para>
+    /// The unit of work runs every command in the one transaction it opened, and refuses a transaction
+    /// it did not open when it is called inside one (<c>EfUnitOfWork</c>, issue #212), as on a context
+    /// registered by <see cref="UsePostgreSQL{TContext}"/>. As there, a transaction begun directly on
+    /// the context, outside any unit of work, is not refused. <c>CommitAsync</c> and
+    /// <c>TryCommitAsync</c> called outside <c>ExecuteAsync</c> flush outside a transaction, so the save
+    /// is refused.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TContext">The application <see cref="DbContext"/> type.</typeparam>
+    /// <param name="builder">The EF Core builder.</param>
+    /// <param name="connectionString">The PostgreSQL connection string.</param>
+    /// <param name="npgsqlOptions">
+    ///   Optional delegate to further configure Npgsql-specific options such as command timeout or
+    ///   schema name. It runs after <paramref name="options"/> is applied, so it can override it.
+    /// </param>
+    /// <param name="options">
+    ///   Opt-in transient-failure retry and context pooling; both are off when <see langword="null"/>.
+    /// </param>
+    /// <returns><paramref name="builder"/> for fluent chaining.</returns>
+    /// <exception cref="ArgumentException">
+    ///   <paramref name="connectionString"/> is empty or white space; or
+    ///   <see cref="ProviderOptions.PoolSize"/> is set and <typeparamref name="TContext"/>'s only public
+    ///   constructor does not take just <c>DbContextOptions</c> or <c>DbContextOptions&lt;TContext&gt;</c>.
+    /// </exception>
+    public static EfCoreBuilder UsePostgreSQLWithoutSubject<TContext>(
+        this EfCoreBuilder builder,
+        string connectionString,
+        Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions = null,
+        ProviderOptions? options = null)
+        where TContext : DbContext =>
+        Register<TContext>(builder, connectionString, npgsqlOptions, options, withSubject: false);
+
+    // The one registration behind both methods. With a subject: the four interceptors of issues
+    // #211 and #212, in that order, and the pooled check of a singleton subject port. Without: the
+    // same minus SubjectTransactionInterceptor, the subject port never resolved nor checked, and the
+    // refusals' messages naming no subject (ADR-ARCH-053 decision 4, issue #256).
+    private static EfCoreBuilder Register<TContext>(
+        EfCoreBuilder builder,
+        string connectionString,
+        Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptions,
+        ProviderOptions? options,
+        bool withSubject)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         var retry = options?.Retry;
-        void Configure(IServiceProvider services, DbContextOptionsBuilder opts) =>
+        void Configure(IServiceProvider services, DbContextOptionsBuilder opts)
+        {
             opts.UseNpgsql(connectionString, npgsql =>
                 {
                     if (retry is not null)
                         npgsql.EnableRetryOnFailure(retry.MaxRetryCount, retry.MaxRetryDelay, errorCodesToAdd: null);
                     npgsqlOptions?.Invoke(npgsql);
                 })
-                .UseMicroKitPersistence(PostgreSqlFailureClassifier.Instance)
-                .AddInterceptors(
+                .UseMicroKitPersistence(PostgreSqlFailureClassifier.Instance);
+
+            if (withSubject)
+            {
+                opts.AddInterceptors(
                     NoAutomaticTransactionInterceptor.Instance,
                     new SubjectTransactionInterceptor(services.GetService<IUnitOfWorkSubject>()),
-                    UsedTransactionInterceptor.Instance,
-                    TransactionRequiredCommandInterceptor.Instance);
+                    UsedTransactionInterceptor.WithSubject,
+                    TransactionRequiredCommandInterceptor.WithSubject);
+            }
+            else
+            {
+                opts.AddInterceptors(
+                    NoAutomaticTransactionInterceptor.Instance,
+                    UsedTransactionInterceptor.WithoutSubject,
+                    TransactionRequiredCommandInterceptor.WithoutSubject);
+            }
+        }
 
         if (options?.PoolSize is { } poolSize)
         {
@@ -90,7 +167,8 @@ public static class PostgreSqlEfCoreBuilderExtensions
             builder.Services.AddDbContextPool<TContext>(
                 (root, opts) =>
                 {
-                    EnsureSingletonSubject(registrations);
+                    if (withSubject)
+                        EnsureSingletonSubject(registrations);
                     Configure(root, opts);
                 },
                 poolSize);

@@ -5,8 +5,8 @@ namespace MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
 
 /// <summary>
 /// Refuses a transaction passed to the context with <c>Database.UseTransaction</c>, as soon as it is
-/// used (ADR-ARCH-033 §4): the context did not begin it, so its subject was never set, and no unit of
-/// work opened it.
+/// used (ADR-ARCH-033 §4, ADR-ARCH-053 decision 4): the context did not begin it, and no unit of work
+/// opened it; on a context registered by <c>UsePostgreSQL</c>, its subject was never set either.
 /// </summary>
 /// <remarks>
 /// Added in this repository (ADR-ARCH-035 §8, issue #212). EF Core reports such a transaction as
@@ -16,15 +16,31 @@ namespace MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
 /// connection and the transaction are left as the caller had them, open, and are the caller's to end:
 /// the open EF Core counted while using the transaction is closed again before the refusal, so the
 /// caller's own <c>CloseConnection</c> still closes a connection the context opened.
-/// Stateless: one instance serves every context.
+/// <see cref="WithSubject"/> serves the contexts of <c>UsePostgreSQL</c> and
+/// <see cref="WithoutSubject"/> those of <c>UsePostgreSQLWithoutSubject</c> (issue #256): they refuse
+/// the same transactions, and only their messages differ. Stateless: each instance serves every
+/// context of its registration.
 /// </remarks>
 internal sealed class UsedTransactionInterceptor : DbTransactionInterceptor
 {
-    public static UsedTransactionInterceptor Instance { get; } = new();
+    private readonly string _refusal;
 
-    private UsedTransactionInterceptor()
+    private UsedTransactionInterceptor(string refusal)
     {
+        _refusal = refusal;
     }
+
+    /// <summary>Gets the instance of a context whose transactions set the subject first.</summary>
+    public static UsedTransactionInterceptor WithSubject { get; } = new(
+        "A transaction passed in with Database.UseTransaction was refused: the context did not begin it, so "
+        + "its subject was never set, and no unit of work opened it. Every command runs in the transaction "
+        + "of a unit of work, which sets its subject first (ADR-ARCH-033 §4).");
+
+    /// <summary>Gets the instance of a context whose transactions carry no subject (ADR-ARCH-053 decision 4).</summary>
+    public static UsedTransactionInterceptor WithoutSubject { get; } = new(
+        "A transaction passed in with Database.UseTransaction was refused: the context did not begin it, and "
+        + "no unit of work opened it. Every command runs in the transaction of a unit of work "
+        + "(ADR-ARCH-033 §4, ADR-ARCH-053 decision 4).");
 
     // EF Core opens the context's connection, counting the open, before it reports the transaction
     // as used; the refusal skips the close that would match it. Closing once here gives the count
@@ -45,9 +61,5 @@ internal sealed class UsedTransactionInterceptor : DbTransactionInterceptor
         throw Refusal();
     }
 
-    private static InvalidOperationException Refusal() =>
-        new(
-            "A transaction passed in with Database.UseTransaction was refused: the context did not begin it, so "
-            + "its subject was never set, and no unit of work opened it. Every command runs in the transaction "
-            + "of a unit of work, which sets its subject first (ADR-ARCH-033 §4).");
+    private InvalidOperationException Refusal() => new(_refusal);
 }
