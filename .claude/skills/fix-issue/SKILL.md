@@ -93,6 +93,12 @@ behaviour that changed as a side effect.
 
 ## 9. Push and open the pull request
 
+Before the push, fetch `origin/main`. If the branch does not contain it (`git merge-base
+--is-ancestor origin/main HEAD` fails), rebase the branch onto `origin/main`. If the rebase
+completes without conflict, run step 6 again (build and tests, output shown) before pushing. If
+the rebase stops on a conflict, abort it (`git rebase --abort`), push nothing, and stop for the
+maintainer with the conflicting files listed.
+
 Push the branch, then open the pull request into `main`. Its title is the commit
 subject. Its body follows `.github/pull_request_template.md`; "Verification" states
 only what was run or observed in this session, and carries the report of step 10, so
