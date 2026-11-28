@@ -112,7 +112,7 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
 - Photos: captured offline, uploaded independently on sync (Media); never block the
   parent record's sync.
 - Platform of the field client: an Android application on React Native and Expo, with PowerSync's
-  React Native SDK; one encrypted local database per person on the device (ADR-ARCH-058 decisions 2
+  React Native SDK; one encrypted local database per person on the device (ADR-ARCH-059 decisions 2
   and 10). Increment 1's field capture ships on Android; the web application is online only.
 
 ---
@@ -120,14 +120,14 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
 ## 6. Deployment topology
 
 - Coolify project `saas-btp`, with production and staging environments.
-- The surfaces and where each lives (ADR-ARCH-058 decision 1):
+- The surfaces and where each lives (ADR-ARCH-059 decision 1):
   - `apps/api` (.NET): the API host and the identity host, which also serves the sign-in pages and
     the operator console;
   - `apps/web`: the product's web application, Next.js on a Node.js server in a container, its
-    server the BFF of ADR-ARCH-058 decision 6;
+    server the BFF of ADR-ARCH-059 decision 6;
   - `apps/site`: the marketing site, a Next.js static export;
   - `apps/mobile`: the Android field application (Expo); its build and distribution are chosen when
-    it is scaffolded (ADR-ARCH-058 decision 2).
+    it is scaffolded (ADR-ARCH-059 decision 2).
 - Each surface deploys through its own pipeline.
 - Data: Supabase (Postgres + Auth + Storage). Infra config under `infra/`.
 
@@ -147,5 +147,5 @@ Reporting are NOT built in increment 1.
 |----------|-----|
 | Market entry = Safety first | ADR-PROD-001 (decided) |
 | CorrectiveActions as a separate context | removed ADR-ARCH-002 (tag `archive/pre-reset`), not re-decided |
-| Field client platform (Android on Expo, with PowerSync) | ADR-ARCH-058 (decided; the question of the removed ADR-ARCH-003, tag `archive/pre-reset`, is settled) |
+| Field client platform (Android on Expo, with PowerSync) | ADR-ARCH-059 (decided; the question of the removed ADR-ARCH-003, tag `archive/pre-reset`, is settled) |
 | Offline conflict-resolution strategy for safety data | future ADR (open) |

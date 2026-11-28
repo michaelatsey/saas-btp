@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-11-28
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-058, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -32,14 +32,14 @@ Parts of the applied ADRs that are history and not applied here:
   (superseded by ADR-ARCH-057 decision 10).
 - ADR-ARCH-042 decision 2, the sign-in exchange row (the custom contact-code grant), and ADR-ARCH-057
   decision 2, its bullet on the sign-in grant's scopes and its last bullet, the field client's
-  permissions (superseded by ADR-ARCH-058 decisions 4 and 5).
+  permissions (superseded by ADR-ARCH-059 decisions 4 and 5).
 - ADR-ARCH-044 decision 2, the authorization created by "the sign-in exchange"; ADR-ARCH-057
   decision 2's first bullet, for "the sign-in grant"; ADR-ARCH-057 decision 5, the sign-in's
-  placement (amended by ADR-ARCH-058 decision 4).
+  placement (amended by ADR-ARCH-059 decision 4).
 - ADR-ARCH-051 decision 4's rule, for another person using the genuine application (narrowed by
-  ADR-ARCH-058 decision 10, on the maintainer's explicit acceptance).
+  ADR-ARCH-059 decision 10, on the maintainer's explicit acceptance).
 - ADR-ARCH-055 decision 1, the field client's bullet: the sign-in page "loaded in a WebView" (amended
-  by ADR-ARCH-058 decision 7).
+  by ADR-ARCH-059 decision 7).
 
 ADR-ARCH-041 is not applied: it is superseded wholly by ADR-ARCH-043 from the deployment of the
 identity service, on which BP-002 runs (ADR-ARCH-042 decision 7).
@@ -67,9 +67,9 @@ to take, never routed around.
   shared lock and re-checks the session (ADR-ARCH-054 decision 4); modules read the caller through
   the port of ADR-ARCH-038 decision 5, from `sub` and `contact_confirmed` (ADR-ARCH-042 decision 6).
   The API host never references the Identity module.
-- **The clients** (the field application and the web application, ADR-ARCH-058 decision 1) and
-  **the identity host's sign-in pages** (ADR-ARCH-058 decision 4) hold what §8 lists, each part
-  carried as ADR-ARCH-058 decision 13 states.
+- **The clients** (the field application and the web application, ADR-ARCH-059 decision 1) and
+  **the identity host's sign-in pages** (ADR-ARCH-059 decision 4) hold what §8 lists, each part
+  carried as ADR-ARCH-059 decision 13 states.
 - **Third parties**: Twilio Programmable SMS and Resend behind Identity's one delivery port
   (ADR-ARCH-045); Cloudflare Turnstile (ADR-ARCH-055 decision 1). None of them is a guarantor of a
   rule: each rule is held by the identity service (ADR-ARCH-042 decision 3).
@@ -93,7 +93,7 @@ The facts the identity service keeps in schema `identity` (ADR-ARCH-053), not th
 | Code challenge, one per normalized contact | The live code's hash, when it was sent and expires, whether it was used; the request times for the interval and the hourly limit; the consecutive failures and the lock's end | ADR-ARCH-042 decision 2, ADR-ARCH-046, ADR-ARCH-047 decision 1 |
 | Stronger factor | The ten codes' salted hashes, which are used; the failure counts per session, per contact and account-wide | ADR-ARCH-048 decision 1, ADR-ARCH-047 decision 3 |
 | Factor proof | The session, the operation, its target, when it expires (5 minutes), whether it was used | ADR-ARCH-048 decision 6 |
-| Session | An OpenIddict authorization, created by the authorization endpoint's pass-through, and its tokens; the contact the session was signed in with | ADR-ARCH-044 decision 2, ADR-ARCH-058 decision 4 |
+| Session | An OpenIddict authorization, created by the authorization endpoint's pass-through, and its tokens; the contact the session was signed in with | ADR-ARCH-044 decision 2, ADR-ARCH-059 decision 4 |
 | Recovery | Its kind (self-service or assisted), the means it removes, its new contact, its requester's session and contact (self-service), when it was requested and becomes due, its outcome | ADR-ARCH-049, ADR-ARCH-056 |
 | Notice | Its account, contact, kind, the event and its time; for a pending recovery, its stop link's SHA-256, its stop codes (hashed), their interval and failure counts | ADR-ARCH-049 decisions 2 to 4, ADR-ARCH-055 decision 6 |
 | Recovery request waits | Per requesting contact (self-service) and per new contact (assisted) | ADR-ARCH-056 decision 1 |
@@ -129,16 +129,16 @@ operation requires a connection (BP002-R16). Properties an operation does not de
 | 429 | The interval, the hourly limit, the contact's lock, the per-IP limit or the ceiling (ADR-ARCH-046 decision 4, ADR-ARCH-047 decision 1, ADR-ARCH-055 decisions 4 and 5); `Retry-After`; nothing sent |
 | 400, 500 | Unreadable body; any other failure |
 
-**Sign in, or create the account — the sign-in pages, `GET /connect/authorize`** (TSK-2; ADR-ARCH-058
+**Sign in, or create the account — the sign-in pages, `GET /connect/authorize`** (TSK-2; ADR-ARCH-059
 decision 4). A client opens the identity host's authorization endpoint in a full browser (Custom Tabs
 for the field application, the person's browser for the web application), with `response_type=code`,
-its `client_id` (`saasbtp-field`, public, or `saasbtp-web`, confidential; ADR-ARCH-058 decisions 5
+its `client_id` (`saasbtp-field`, public, or `saasbtp-web`, confidential; ADR-ARCH-059 decisions 5
 and 6), its registered redirect URI, `scope` (`offline_access api identity`, and `sync` for the field
 application), `state` and a PKCE challenge with S256. A request OpenIddict refuses (an unknown client,
 a redirect URI not registered exactly, no PKCE challenge, a scope not permitted) never reaches the
 pages. The sign-in pages, in the authorization endpoint's pass-through, take the contact, the
 Turnstile widget and the code request (`POST /api/v1/sign-in/codes`), then the code; how they carry
-the request across their steps is the sign-in pages' sub-issue's (ADR-ARCH-058 decision 4). Their
+the request across their steps is the sign-in pages' sub-issue's (ADR-ARCH-059 decision 4). Their
 answers to a code:
 
 | Case | The pages | The code |
@@ -159,20 +159,20 @@ it performs (a sign-in, a creation, a stop): an answer that performs nothing doe
 correct code returns the contact's failure count to zero (ADR-ARCH-047 decision 1). That is how
 BP002-R1 and BP002-AC-14 are met: a code signs in, creates or stops once. A sign-in records the
 contact on the session (§2), whose authorization the pass-through creates before the authorization
-code is issued (ADR-ARCH-058 decision 4).
+code is issued (ADR-ARCH-059 decision 4).
 
 **The creation flow**, on the sign-in pages, before the redirect back to the client (BP002-D2,
-ADR-ARCH-058 decision 4): the second contact offered (§7), which the person may skip; the phone-only
+ADR-ARCH-059 decision 4): the second contact offered (§7), which the person may skip; the phone-only
 notice (§7) when the only contact is a phone number; for a second contact, the warning of BP002-R6
 (§7), its code requested with a Turnstile token and entered, and the contact added with the rules of
 §3.2's "Add a contact". How the page adds it through the same handler as §3.2 is the sign-in pages'
 sub-issue's. No field of the token response tells the client of a creation.
 
-**The code exchange — `POST /connect/token`, `grant_type=authorization_code`** (ADR-ARCH-058
+**The code exchange — `POST /connect/token`, `grant_type=authorization_code`** (ADR-ARCH-059
 decision 4). With `code`, `redirect_uri`, `code_verifier`, `client_id` and, for `saasbtp-web`, its
 client assertion (`private_key_jwt`). Answered with `access_token` (audience `saasbtp-api`),
 `token_type` Bearer, `expires_in` 600, `refresh_token` and `scope`. A code is valid 5 minutes,
-OpenIddict's default kept by ADR-ARCH-058 decision 4, and redeemed once; a wrong verifier, a used or
+OpenIddict's default kept by ADR-ARCH-059 decision 4, and redeemed once; a wrong verifier, a used or
 expired code, or a client assertion that fails is answered in OAuth 2.0's format (RFC 6749 §5.2). An
 authorization whose code is never exchanged is not a session: it is neither listed nor counted, and
 the scheduler revokes it once its code has expired.
@@ -180,7 +180,7 @@ the scheduler revokes it once its code has expired.
 **Refresh — `POST /connect/token`, `grant_type=refresh_token`.** Rolling, 30 days absolute
 (ADR-ARCH-044 decisions 3 and 4). With `scope=identity`: an access token whose only audience is
 `saasbtp-identity`; with `scope=sync`, for the field application only, the sync audience
-(ADR-ARCH-058 decision 9); otherwise `saasbtp-api` (ADR-ARCH-057 decision 2). Refused
+(ADR-ARCH-059 decision 9); otherwise `saasbtp-api` (ADR-ARCH-057 decision 2). Refused
 (`invalid_grant`) for an ended or expired session or an account that no longer exists.
 
 **Discovery and keys** — `/.well-known/openid-configuration`, `/.well-known/jwks` (ADR-ARCH-043
@@ -207,10 +207,10 @@ decision 5).
 Every operation below requires an access token whose audience is `saasbtp-identity`, validated and
 its session checked as ADR-ARCH-057 decisions 3 and 4 state (401 with the bare challenge
 otherwise). The field application calls them with its own token; the web application through its
-BFF, which obtains the token by a refresh with `scope=identity` (ADR-ARCH-058 decision 6). The
-Turnstile token of a code for a new contact comes from the identity host's check page (ADR-ARCH-058
-decision 7). A code request forwarded by the BFF waits for the ADR of ADR-ARCH-058 decision 8. Each
-operation runs in one unit of work taking the locks of ADR-ARCH-057 decision 5, as ADR-ARCH-058
+BFF, which obtains the token by a refresh with `scope=identity` (ADR-ARCH-059 decision 6). The
+Turnstile token of a code for a new contact comes from the identity host's check page (ADR-ARCH-059
+decision 7). A code request forwarded by the BFF waits for the ADR of ADR-ARCH-059 decision 8. Each
+operation runs in one unit of work taking the locks of ADR-ARCH-057 decision 5, as ADR-ARCH-059
 decision 4 amends it. A change of the
 means is refused while a recovery of the account is pending (BP002-R12): 409, "A recovery of this
 account is pending.". So are a code request and a factor proof, which serve only changes; reading
@@ -328,7 +328,7 @@ reading it. The proof compares whole responses with and without an account (ADR-
 
 - **Locks.** Every unit of work of the identity host takes its locks in the order of ADR-ARCH-057
   decision 5, the token endpoint's included, with the sign-in's placement and the code exchange of
-  ADR-ARCH-058 decision 4.
+  ADR-ARCH-059 decision 4.
 - **A code requested twice, or at once.** The challenge row is locked first; one request sends the
   code; the other is answered 429 by the 60-second interval. A later request voids the former code
   (ADR-ARCH-046 decisions 3 and 4). Failures carry over (ADR-ARCH-046 decision 5).
@@ -352,7 +352,7 @@ reading it. The proof compares whole responses with and without an account (ADR-
 - **Siteverify failing.** Refused, fail closed, after one retry (ADR-ARCH-055 decision 1).
 - **A lost answer.** A sign-in whose answer is lost asks for a new code; an authorization code that
   never reaches the client, or is never exchanged, leaves an authorization that is no session and is
-  revoked once the code has expired (ADR-ARCH-058 decision 4). A signed-in operation whose
+  revoked once the code has expired (ADR-ARCH-059 decision 4). A signed-in operation whose
   answer is lost is read back with `GET /api/v1/me/means`; its codes were used, so it is not replayed
   with them.
 - **The scheduler** (the form ADR-ARCH-049 leaves to the contract). One background service of the
@@ -362,7 +362,7 @@ reading it. The proof compares whole responses with and without an account (ADR-
   run, so a run is idempotent. The same service retries notices, deletes records past retention
   (ADR-ARCH-050 decision 4), revokes each authorization whose authorization code expired unredeemed,
   in a transaction of its own taking its (g) row `for update`, then revoking only if no other token
-  of it exists (ADR-ARCH-058 decision 4), prunes
+  of it exists (ADR-ARCH-059 decision 4), prunes
   OpenIddict's entries (ADR-ARCH-053 decision 6), resets the daily
   counts at midnight UTC and raises the daily alerts (ADR-ARCH-055 decisions 5 and 6). A run that
   fails is logged and the next run takes the work again.
@@ -371,8 +371,8 @@ reading it. The proof compares whole responses with and without an account (ADR-
 
 | Boundary | What holds it |
 |---|---|
-| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-058 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-055 decision 7) |
-| Browser and the web application's server | The BFF of ADR-ARCH-058 decision 6: tokens only on the server; a session cookie `Secure`, `HttpOnly`, `SameSite=Strict`, `__Host-Http-`, and a `SameSite=Lax` cookie for the login transaction; a custom header required against CSRF; forwarding only to the API and the identity host's `/api/v1`; neither host accepts its cookies |
+| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-059 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-055 decision 7) |
+| Browser and the web application's server | The BFF of ADR-ARCH-059 decision 6: tokens only on the server; a session cookie `Secure`, `HttpOnly`, `SameSite=Strict`, `__Host-Http-`, and a `SameSite=Lax` cookie for the login transaction; a custom header required against CSRF; forwarding only to the API and the identity host's `/api/v1`; neither host accepts its cookies |
 | Client and API host | `saasbtp-api` tokens validated, their session checked (ADR-ARCH-043); the API never receives a refresh token, so no token it holds yields an identity token (ADR-ARCH-057 decision 2) |
 | API and database | `app.user_id` set first from the validated token (ADR-ARCH-032 §3); `saasbtp_api` reads three columns of its own subject's authorizations through `identity.session_is_active` and nothing else of `identity` (ADR-ARCH-053 decision 5) |
 | Identity host and database | `saasbtp_identity`, forced row level security, no `security definer` (ADR-ARCH-053 decisions 1 to 3); on `access`, only `access.account_has_profile` and `access.profiles(user_id)` (ADR-ARCH-054 decision 1); no grant to `anon`, `authenticated` or `service_role` (ADR-ARCH-053 decision 3) |
@@ -459,7 +459,7 @@ code, the assisted request's code), which may reach a contact no account holds, 
 A notice of a pending recovery with the stop link adds: « Le lien ouvre une page qui envoie un code
 d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact est bloqué. »
 
-**Screen texts**, normative, each shown by the surface ADR-ARCH-058 decision 13 assigns:
+**Screen texts**, normative, each shown by the surface ADR-ARCH-059 decision 13 assigns:
 
 | Where | Shown by | Text |
 |---|---|---|
@@ -479,11 +479,11 @@ d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact e
 ## 8. The client's obligations
 
 What TSK-1 to TSK-11, BP002-D2 and BP002-D4 require of the clients and of the identity host's
-sign-in pages. The surface that carries each part is named by ADR-ARCH-058 decision 13; the
+sign-in pages. The surface that carries each part is named by ADR-ARCH-059 decision 13; the
 obligations below name no technology.
 
-On the sign-in pages (ADR-ARCH-058 decision 4), for both applications:
-- The Turnstile widget for each sign-in code request (ADR-ARCH-055 decision 1, as ADR-ARCH-058
+On the sign-in pages (ADR-ARCH-059 decision 4), for both applications:
+- The Turnstile widget for each sign-in code request (ADR-ARCH-055 decision 1, as ADR-ARCH-059
   decision 7 amends it).
 - The creation question and its alternatives; nothing created until the person confirms (TSK-2,
   BP002-AC-01, BP002-AC-05, BP002-AC-57).
@@ -500,18 +500,18 @@ In both applications (the field application and the web application):
 - It offers to change the last contact when its removal is refused (BP002-AC-27), and the
   self-service recovery when a contact cannot be proved (BP002-AC-28).
 - It refreshes one at a time on its one chain, and refreshes with `scope=identity` before an
-  operation of §3.2 (ADR-ARCH-057 decision 2; ADR-ARCH-058 decisions 5 and 6).
+  operation of §3.2 (ADR-ARCH-057 decision 2; ADR-ARCH-059 decisions 5 and 6).
 - It opens the identity host's check page for each code for a contact the account does not hold, and
   not for a contact the account holds (ADR-ARCH-055 decision 1, ADR-ARCH-057 decision 7,
-  ADR-ARCH-058 decision 7).
+  ADR-ARCH-059 decision 7).
 - On the web application, every operation that needs a code while signed in waits for the ADR of
-  ADR-ARCH-058 decision 8; the offers above do not.
+  ADR-ARCH-059 decision 8; the offers above do not.
 
 In the field application only, since the web application captures nothing offline:
 - It keeps captures per author, sends and shows only the current person's, and tells a person who
   signs out with unsent captures (ADR-ARCH-051 decisions 1 and 2; BP002-D4).
 - It protects them at rest per person and keeps them in its internal app-specific storage
-  (ADR-ARCH-058 decision 10, which decides ADR-ARCH-051 decision 4, narrowing its rule on the
+  (ADR-ARCH-059 decision 10, which decides ADR-ARCH-051 decision 4, narrowing its rule on the
   maintainer's acceptance, and leaves open how long another person's captures are kept on a shared
   device).
 
@@ -522,9 +522,9 @@ Test names carry the identifier as `issues-convention.md` §12 states. Proof lev
 `SaasBtp.Identity.Features.Tests` and `SaasBtp.Identity.Adapters.IntegrationTests` (ADR-ARCH-034 §6);
 "Host (identity)" is `apps/api/tests/SaasBtp.Identity.IntegrationTests` (ADR-ARCH-020); "Host (API)"
 is `SaasBtp.Api.IntegrationTests`; "Access integration" is `SaasBtp.Access.Adapters.IntegrationTests`.
-"Host (identity)" also covers the sign-in pages, which the identity host serves (ADR-ARCH-058 decision
+"Host (identity)" also covers the sign-in pages, which the identity host serves (ADR-ARCH-059 decision
 4). "Client (field)", "Client (web)" and "Client (both)" mark a part carried by the field application,
-the web application or both (ADR-ARCH-058 decision 13), proved by that application's tests, which the
+the web application or both (ADR-ARCH-059 decision 13), proved by that application's tests, which the
 sub-issues that build it derive. Messages are delivered
 through a fake of the delivery port; the test reads what was sent, and to whom.
 
@@ -602,14 +602,14 @@ through a fake of the delivery port; the test reads what was sent, and to whom.
 | BP002-AC-60 | The console records the dispute; no means changes (ADR-ARCH-050 decision 2) | Host (identity) |
 | BP002-AC-61 | Ending other sessions; the API's 401 at the next request; the lost phone's refresh refused | Host (identity); Host (API) |
 | BP002-AC-62 | The refresh refused after the session ends; the captures kept and sent after signing in again | Host (identity); Client (field) |
-| BP002-AC-63 | The device sends and shows only the current person's captures, each person's kept in a database of their own (ADR-ARCH-058 decision 10). The API's author check (ADR-ARCH-051 decision 3) needs a capture-writing endpoint, which no process has yet (§10) | Client (field) |
+| BP002-AC-63 | The device sends and shows only the current person's captures, each person's kept in a database of their own (ADR-ARCH-059 decision 10). The API's author check (ADR-ARCH-051 decision 3) needs a capture-writing endpoint, which no process has yet (§10) | Client (field) |
 | BP002-AC-64 | The session ended on sign-out. The field application: the text of §7, the captures kept | Host (identity); Client (field) |
 
 The verifications each ADR lists apply as written: ADR-ARCH-043 (Consequences), ADR-ARCH-044
 (Consequences), ADR-ARCH-046 decision 6, ADR-ARCH-047 decision 5, ADR-ARCH-049 decision 7,
 ADR-ARCH-050 decision 5, ADR-ARCH-052 decision 5, ADR-ARCH-053 (Consequences), ADR-ARCH-054
 decision 9, ADR-ARCH-055 decision 8, ADR-ARCH-056 decision 5, ADR-ARCH-057 decision 11, and the parts
-of ADR-ARCH-058 decision 14 that concern the identity host. The tests of
+of ADR-ARCH-059 decision 14 that concern the identity host. The tests of
 ADR-ARCH-032 §6 that concern a subject do not apply to `identity`, whose policies admit a role
 (ADR-ARCH-053 decision 3); `MappingMatchesMigratedSchema` applies to the Identity module's context
 (ADR-ARCH-053 decision 2). The message texts of §7 are checked by a test that renders each one with
@@ -623,7 +623,7 @@ Cited, not decided here:
   asked at every sign-in; whether a sign-in from a new device is notified; more than two contacts;
   closing an account; adding outside a recovery a contact held by an account without a profile; how
   the new holder of a recycled number says the account is not theirs.
-- The named open parts of ADR-ARCH-058: how the sign-in pages carry a request across their steps
+- The named open parts of ADR-ARCH-059: how the sign-in pages carry a request across their steps
   (decision 4); where the BFF keeps its sessions (decision 6); the client address of the code
   requests the BFF forwards (decision 8); PowerSync's hosting (decision 9); how long another person's
   captures are kept on a shared device (decision 10). A rooted or compromised device is decision 10's
@@ -707,7 +707,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-055: `.claude-context/context/decisions/architecture/ADR-ARCH-055-protection-against-automated-code-requests.md`
 - ADR-ARCH-056: `.claude-context/context/decisions/architecture/ADR-ARCH-056-how-often-a-recovery-may-be-requested.md`
 - ADR-ARCH-057: `.claude-context/context/decisions/architecture/ADR-ARCH-057-identity-host-person-api.md`
-- ADR-ARCH-058: `.claude-context/context/decisions/architecture/ADR-ARCH-058-client-platforms-and-application-surfaces.md`
+- ADR-ARCH-059: `.claude-context/context/decisions/architecture/ADR-ARCH-059-client-platforms-and-application-surfaces.md`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`

@@ -1,4 +1,4 @@
-# ADR-ARCH-058 — The product's application surfaces and client platforms: a marketing site, one web application behind a BFF, an Android field application on Expo and PowerSync, one sign-in UI on the identity host through the authorization code flow with PKCE
+# ADR-ARCH-059 — The product's application surfaces and client platforms: a marketing site, one web application behind a BFF, an Android field application on Expo and PowerSync, one sign-in UI on the identity host through the authorization code flow with PKCE
 
 Status: accepted
 Date: 2026-11-28
