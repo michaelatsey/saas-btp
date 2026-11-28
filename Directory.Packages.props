@@ -21,6 +21,15 @@
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.12" />
   </ItemGroup>
+  <ItemGroup Label="Identity (ADR-ARCH-042)">
+    <!-- The reading of a phone number (ADR-ARCH-052 decision 1): latest stable on 2026-11-28,
+         targets net10.0 with no dependency there. Its metadata carries the national numbering
+         plans; a change of a plan reaches the platform through an update of this package. -->
+    <PackageVersion Include="libphonenumber-csharp" Version="9.0.44" />
+    <!-- ASP.NET Core Identity's normalizer (ADR-ARCH-052 decision 3), at the version of the other
+         ASP.NET Core packages. Referenced only inside the Identity set (ADR-ARCH-058). -->
+    <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.12" />
+  </ItemGroup>
   <ItemGroup Label="PostgreSQL">
     <!-- A direct reference wherever PostgreSQL is reached, the migration runner included, so that
          every project resolves this version rather than the one dbup-postgresql pulls. -->

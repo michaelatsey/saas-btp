@@ -25,6 +25,7 @@
   </Folder>
   <Folder Name="/apps/api/src/modules/Identity/tests/">
     <Project Path="apps/api/src/modules/Identity/tests/SaasBtp.Identity.Adapters.IntegrationTests/SaasBtp.Identity.Adapters.IntegrationTests.csproj" />
+    <Project Path="apps/api/src/modules/Identity/tests/SaasBtp.Identity.Domain.Tests/SaasBtp.Identity.Domain.Tests.csproj" />
   </Folder>
   <Folder Name="/apps/api/database/">
     <Project Path="apps/api/database/SaasBtp.Migrations/SaasBtp.Migrations.csproj" />
