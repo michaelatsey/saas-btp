@@ -378,6 +378,88 @@ Tests, against the PostgreSQL of `apps/api/tests/PostgresImage.cs`:
 - `Probe.ConnectionsOpened`, counted by `Probe.ConnectionCounter`, which `CountedSubjectDbContext`
   adds: the opens of the context's connection EF Core performs.
 
+### The unit of work without a subject (issue #256)
+
+A context of the identity host keeps every transaction rule of ADR-ARCH-033 §4 except the subject
+(ADR-ARCH-053 decision 4): its unit of work runs in one explicit transaction, and no statement
+sets `app.user_id`. In `src/MicroKit.Persistence.EntityFrameworkCore.PostgreSql/`:
+
+- `DependencyInjection/PostgreSqlEfCoreBuilderExtensions.cs`: `UsePostgreSQLWithoutSubject<TContext>`,
+  public, with the parameters and validation of `UsePostgreSQL`. It adds
+  `NoAutomaticTransactionInterceptor`, `UsedTransactionInterceptor` and
+  `TransactionRequiredCommandInterceptor`, and not `SubjectTransactionInterceptor`:
+  `IUnitOfWorkSubject` is never resolved, none needs to be registered, and with `PoolSize` set its
+  lifetime is not checked. Both methods now call one private registration; `UsePostgreSQL` adds the
+  same four interceptors as before, in the same order, with the same pooled check, and its signature
+  is unchanged.
+- `Transactions/TransactionRequiredCommandInterceptor.cs` and `Transactions/UsedTransactionInterceptor.cs`:
+  each has two stateless instances in place of `Instance`. `WithSubject`, which `UsePostgreSQL`
+  adds, keeps the message it had, word for word. `WithoutSubject`, which
+  `UsePostgreSQLWithoutSubject` adds, refuses the same commands and transactions with a message that
+  names no subject and cites ADR-ARCH-053 decision 4. Their documentation, and that of
+  `Transactions/NoAutomaticTransactionInterceptor.cs`, now describes both registrations.
+
+What the registration without a subject refuses is what the registration with a subject refuses: a
+command outside a transaction, before it reaches the database; a transaction passed in with
+`Database.UseTransaction`, as soon as it is used; and a transaction the unit of work did not open,
+when the unit of work is called inside it (`EfUnitOfWork`, issue #212). As on the registration with
+a subject, a transaction begun directly on the context, outside any unit of work, is not refused
+(the note after issue #212's change list, above): refusing it on one registration only would be a
+behaviour neither the issue nor an ADR asks for.
+
+Shared by both registrations, in `src/MicroKit.Persistence.EntityFrameworkCore/Transactions/`:
+
+- `EfUnitOfWork.cs`: two refusal messages no longer say that the unit of work's transaction sets
+  or carries a subject. The refusal of a transaction the unit of work did not open drops "which
+  sets its subject first", and keeps "did not open" and its citation of ADR-ARCH-033 §4. The
+  refusal of a SQL read outside the unit of work drops "which carry its subject", and keeps
+  "outside the transaction of the unit of work". The documentation of the refusal drops "whose
+  subject it set first". Nothing else changes.
+- `IUnitOfWorkSqlQuery.cs`: its documentation says that the read sees the subject only on a context
+  registered by `UsePostgreSQL`.
+
+Not in this change: the Identity module and its registration of its context (issue #259); the
+shared lock and session re-check of ADR-ARCH-054 decision 4 (issue #257); the identity host's own
+session re-read in its units of work (ADR-ARCH-057 decision 4).
+
+Tests, against the PostgreSQL of `apps/api/tests/PostgresImage.cs`:
+
+- `tests/MicroKit.Persistence.EntityFrameworkCore.PostgreSql.IntegrationTests/NoSubjectTransactionTests.cs`,
+  through `UsePostgreSQLWithoutSubject` and `AddUnitOfWork`, with no subject port unless stated:
+  - `AUnitOfWorkRunsInOneExplicitTransactionAndSetsNoSubject`, through `ExecuteAsync` and
+    `TryExecuteAsync`: two `SaveChanges` and a query; one transaction begun, the same
+    `txid_current()` after each save, one connection, both rows committed, no command whose text
+    holds `set_config`, and `nullif(current_setting('app.user_id', true), '')` NULL inside it.
+  - `ASqlReadInAUnitOfWorkRunsInItsTransactionAndSetsNoSubject`: `SqlQueryAsync` outside the unit
+    of work is refused with a message naming no subject and sends nothing; inside `ExecuteAsync` it
+    reads no subject, the unit of work's `txid_current()` and the row saved before it; no
+    `set_config` sent.
+  - `ATransactionBegunOnTheContextSetsNoSubject`, synchronous and asynchronous: it begins (on
+    `UsePostgreSQL` without a port it fails "without a subject"), reads no subject, and the test's
+    read is the only command sent.
+  - `ACommandWithoutATransactionIsRefusedAndReachesNoDatabase`: the eight cases of
+    `SubjectInterceptionTests` (a query, a `SaveChanges` of two rows, a raw insert and a scalar
+    command, each synchronous and asynchronous): refused, the message naming no subject, no
+    transaction begun, no command sent, no row written.
+  - `ATransactionPassedInThroughUseTransactionIsRefused`, synchronous and asynchronous: refused,
+    the message naming no subject, no current transaction, no command sent, a later query refused as
+    outside a transaction, the caller's `CloseConnection` closing the connection.
+  - `AUnitOfWorkRefusesATransactionBegunOnTheContext`, through the five entries of
+    `UnitOfWorkTransactionTests` (`ExecuteAsync`, with and without a result, both `TryExecuteAsync`
+    and `CommitAsync`): refused with "did not open" and no subject named, the operation not run, the
+    transaction still the context's, no row written once its owner commits it.
+  - `APooledContextWithoutASubjectRefusesACommandOutsideATransactionAndSetsNoSubject`: with
+    `PoolSize = 2` and a scoped subject port, which `UsePostgreSQL` refuses: the context resolves, a
+    query outside a transaction is refused, and a unit of work commits with no `set_config` sent.
+  - `TheRegistrationWithASubjectKeepsItsRefusalMessages`: on `UsePostgreSQL`, the command refusal
+    and the `UseTransaction` refusal equal their messages before this change.
+- Against the stub that first delegated `UsePostgreSQLWithoutSubject` to `UsePostgreSQL`, 21 of
+  the 22 failed: those that begin a transaction with "without a subject", the pooled one with the
+  scoped port's refusal, and the others on the subject their message named. The last one passed,
+  as a guard against a change of the existing messages.
+- No existing test file changes: `SubjectInterceptionTests`, `UnitOfWorkTransactionTests`,
+  `UnitOfWorkSqlQueryTests` and the copied integration tests pass unchanged.
+
 ## Diagnostics
 
 The analyzer's rules, one section per diagnostic ID. The help link of each diagnostic opens its

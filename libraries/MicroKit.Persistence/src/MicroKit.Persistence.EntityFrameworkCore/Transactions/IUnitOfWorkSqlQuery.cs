@@ -19,9 +19,11 @@ namespace MicroKit.Persistence.EntityFrameworkCore;
 /// </para>
 /// <para>
 /// <b>The unit of work's connection and transaction.</b> The read runs on the context's own
-/// connection, in the transaction the unit of work opened: it sees the subject that transaction set
-/// first (ADR-ARCH-032 §3) and the rows the unit of work saved before it. It never opens a connection
-/// of its own and never uses <c>Database.UseTransaction</c>.
+/// connection, in the transaction the unit of work opened: it sees the rows the unit of work saved
+/// before it and, on a context registered by <c>UsePostgreSQL</c>, the subject that transaction set
+/// first (ADR-ARCH-032 §3); a context registered by <c>UsePostgreSQLWithoutSubject</c> sets none
+/// (ADR-ARCH-053 decision 4). It never opens a connection of its own and never uses
+/// <c>Database.UseTransaction</c>.
 /// </para>
 /// <para>
 /// <b>Refused outside a unit of work.</b> With no transaction open, or with a transaction the unit of

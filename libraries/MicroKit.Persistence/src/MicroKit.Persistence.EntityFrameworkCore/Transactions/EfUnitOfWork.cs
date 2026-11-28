@@ -132,9 +132,8 @@ public sealed class EfUnitOfWork<TContext>(TContext context)
     /// <b>Refusal.</b> A transaction this unit of work did not open — begun on the context, or passed
     /// in with <c>Database.UseTransaction</c> — is refused with an <see cref="InvalidOperationException"/>
     /// before the operation runs, and left to its owner: neither committed nor rolled back. Every
-    /// command of a unit of work runs in the one transaction it opened, whose subject it set first
-    /// (ADR-ARCH-033 §4). Changed in this repository (issue #212): MicroKit joined any open
-    /// transaction.
+    /// command of a unit of work runs in the one transaction it opened (ADR-ARCH-033 §4). Changed in
+    /// this repository (issue #212): MicroKit joined any open transaction.
     /// </para>
     /// <para>
     /// <b>Retry.</b> A <see cref="PersistenceException"/> that <see cref="CommitAsync"/> raised from a
@@ -359,8 +358,8 @@ public sealed class EfUnitOfWork<TContext>(TContext context)
             throw new InvalidOperationException(
                 "A transaction the unit of work did not open is open on the context, begun on it or passed in with "
                 + "Database.UseTransaction, and was refused: every command of a unit of work runs in the one "
-                + "transaction it opens, which sets its subject first (ADR-ARCH-033 §4). End that transaction, and "
-                + "run the work through ExecuteAsync or TryExecuteAsync.");
+                + "transaction it opens (ADR-ARCH-033 §4). End that transaction, and run the work through "
+                + "ExecuteAsync or TryExecuteAsync.");
         }
     }
 
@@ -374,8 +373,8 @@ public sealed class EfUnitOfWork<TContext>(TContext context)
         {
             throw new InvalidOperationException(
                 "A SQL read was called outside the transaction of the unit of work, and was refused: it opened no "
-                + "connection and sent no command. A read runs on the unit of work's connection and transaction, which "
-                + "carry its subject (ADR-ARCH-034 §3). Call it from inside ExecuteAsync or TryExecuteAsync.");
+                + "connection and sent no command. A read runs on the unit of work's connection and transaction "
+                + "(ADR-ARCH-034 §3). Call it from inside ExecuteAsync or TryExecuteAsync.");
         }
     }
 
