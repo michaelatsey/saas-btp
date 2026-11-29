@@ -1,14 +1,15 @@
-using System.Diagnostics;
-using System.Text.Json;
-
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
 /// The identity host run as its own process with no configuration: an empty environment but for
 /// the host environment's name and the variables a test names, an empty working directory, and no
 /// argument but the address it listens on. Nothing of the machine or of the test run reaches it, so
-/// a test that passes here proves the host needs no setting (#258, Done when).
+/// a test that passes here proves the host needs no setting but those it was given (#258, #271).
 /// </summary>
+/// <remarks>
+/// Standard output and standard error are read from the start, line by line, whether a test reads
+/// them or not, so that a host that logs much never blocks on a full pipe.
+/// </remarks>
 internal sealed class IsolatedHost : IDisposable
 {
     private const string ListeningPrefix = "Now listening on: ";
@@ -17,6 +18,9 @@ internal sealed class IsolatedHost : IDisposable
 
     private readonly Process process;
     private readonly string workingDirectory;
+    private readonly Channel<string> output = Channel.CreateUnbounded<string>();
+    private readonly ConcurrentQueue<string> errors = new();
+    private readonly List<JsonElement> entries = [];
 
     private IsolatedHost(Process process, string workingDirectory)
     {
@@ -27,6 +31,9 @@ internal sealed class IsolatedHost : IDisposable
     /// <summary>The address the host listens on, once <see cref="StartAsync"/> has returned.</summary>
     public Uri Address { get; private set; } = null!;
 
+    /// <summary>Every log entry <see cref="ReadUntilAsync"/> has read so far, in order.</summary>
+    public IReadOnlyList<JsonElement> Entries => entries;
+
     /// <summary>
     /// Starts the host in <paramref name="environment"/> and returns once it logs the address it
     /// listens on.
@@ -34,26 +41,7 @@ internal sealed class IsolatedHost : IDisposable
     public static async Task<IsolatedHost> StartAsync(
         string environment, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? variables = null)
     {
-        var workingDirectory = Directory.CreateTempSubdirectory("saasbtp-identity-").FullName;
-        var startInfo = new ProcessStartInfo(Dotnet())
-        {
-            RedirectStandardOutput = true,
-            WorkingDirectory = workingDirectory,
-        };
-        startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SaasBtp.Identity.dll"));
-        startInfo.ArgumentList.Add("--urls");
-        startInfo.ArgumentList.Add("http://127.0.0.1:0");
-
-        startInfo.Environment.Clear();
-        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = environment;
-        foreach (var (name, value) in variables ?? new Dictionary<string, string>())
-        {
-            startInfo.Environment[name] = value;
-        }
-
-        var host = new IsolatedHost(
-            Process.Start(startInfo) ?? throw new InvalidOperationException("The identity host process did not start."),
-            workingDirectory);
+        var host = Launch(environment, variables);
         try
         {
             var listening = await host.ReadUntilAsync(entry => ListeningAddress(entry) is not null, cancellationToken);
@@ -68,6 +56,26 @@ internal sealed class IsolatedHost : IDisposable
     }
 
     /// <summary>
+    /// Starts the host in <paramref name="environment"/> and waits for its process to end, sending it
+    /// no request: what a host that refuses to start does. The host is stopped if it is still running
+    /// when <paramref name="cancellationToken"/> is cancelled.
+    /// </summary>
+    public static async Task<HostExit> RunToExitAsync(
+        string environment, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
+    {
+        using var host = Launch(environment, variables);
+        var lines = new List<string>();
+        await foreach (var line in host.output.Reader.ReadAllAsync(cancellationToken))
+        {
+            lines.Add(line);
+        }
+
+        await host.process.WaitForExitAsync(cancellationToken);
+
+        return new HostExit(host.process.ExitCode, lines, [.. host.errors]);
+    }
+
+    /// <summary>
     /// Reads log lines up to the first entry <paramref name="isExpected"/> accepts. Every line read
     /// on the way must be one complete JSON object: that is what "single-line JSON" means.
     /// </summary>
@@ -75,13 +83,20 @@ internal sealed class IsolatedHost : IDisposable
     {
         while (true)
         {
-            var line = await process.StandardOutput.ReadLineAsync(cancellationToken)
-                ?? throw new InvalidOperationException("The identity host process ended before the expected log entry.");
-
-            var entry = ParseSingleLineJson(line);
-            if (isExpected(entry))
+            if (!await output.Reader.WaitToReadAsync(cancellationToken))
             {
-                return entry;
+                throw new InvalidOperationException(
+                    $"The identity host process ended before the expected log entry. Standard error: {string.Join(Environment.NewLine, errors)}");
+            }
+
+            while (output.Reader.TryRead(out var line))
+            {
+                var entry = ParseSingleLineJson(line);
+                entries.Add(entry);
+                if (isExpected(entry))
+                {
+                    return entry;
+                }
             }
         }
     }
@@ -105,6 +120,10 @@ internal sealed class IsolatedHost : IDisposable
         return null;
     }
 
+    /// <summary>Whether <paramref name="entry"/>'s message is exactly <paramref name="message"/>.</summary>
+    public static bool HasMessage(JsonElement entry, string message) =>
+        entry.TryGetProperty("Message", out var value) && value.GetString() == message;
+
     public void Dispose()
     {
         try
@@ -119,6 +138,57 @@ internal sealed class IsolatedHost : IDisposable
         process.WaitForExit(StopTimeout);
         process.Dispose();
         Directory.Delete(workingDirectory, recursive: true);
+    }
+
+    private static IsolatedHost Launch(string environment, IReadOnlyDictionary<string, string>? variables)
+    {
+        var workingDirectory = Directory.CreateTempSubdirectory("saasbtp-identity-").FullName;
+        var startInfo = new ProcessStartInfo(Dotnet())
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workingDirectory,
+        };
+        startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SaasBtp.Identity.dll"));
+        startInfo.ArgumentList.Add("--urls");
+        startInfo.ArgumentList.Add("http://127.0.0.1:0");
+
+        startInfo.Environment.Clear();
+        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = environment;
+        foreach (var (name, value) in variables ?? new Dictionary<string, string>())
+        {
+            startInfo.Environment[name] = value;
+        }
+
+        var process = new Process { StartInfo = startInfo };
+        var host = new IsolatedHost(process, workingDirectory);
+        process.OutputDataReceived += (_, line) =>
+        {
+            if (line.Data is null)
+            {
+                host.output.Writer.TryComplete();
+            }
+            else
+            {
+                host.output.Writer.TryWrite(line.Data);
+            }
+        };
+        process.ErrorDataReceived += (_, line) =>
+        {
+            if (line.Data is not null)
+            {
+                host.errors.Enqueue(line.Data);
+            }
+        };
+
+        if (!process.Start())
+        {
+            throw new InvalidOperationException("The identity host process did not start.");
+        }
+
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        return host;
     }
 
     /// <summary>
@@ -159,4 +229,17 @@ internal sealed class IsolatedHost : IDisposable
             ? new Uri(message[ListeningPrefix.Length..])
             : null;
     }
+}
+
+/// <summary>How a host run by <see cref="IsolatedHost.RunToExitAsync"/> ended.</summary>
+/// <param name="ExitCode">The process's exit code.</param>
+/// <param name="Output">Every line it wrote to standard output.</param>
+/// <param name="Errors">Every line it wrote to standard error.</param>
+internal sealed record HostExit(int ExitCode, IReadOnlyList<string> Output, IReadOnlyList<string> Errors)
+{
+    /// <summary>Whether the host logged the address it listens on, i.e. whether it started.</summary>
+    public bool Listened => Output.Any(line => line.Contains("Now listening on: ", StringComparison.Ordinal));
+
+    /// <summary>Everything the process wrote, standard output then standard error.</summary>
+    public string AllText => string.Join(Environment.NewLine, Output.Concat(Errors));
 }

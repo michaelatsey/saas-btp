@@ -46,6 +46,9 @@
          keep. -->
     <PackageVersion Include="OpenIddict.Core" Version="7.9.0" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <!-- The server and its ASP.NET Core host only, on the identity host (#271); OpenIddict's
+         validation handler is not chosen (ADR-ARCH-057 decision 8). -->
+    <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.9.0" />
   </ItemGroup>
   <ItemGroup Label="MicroKit libraries (ADR-ARCH-035)">
     <!-- The versions MicroKit pinned at the commit libraries/ was copied from, except where this

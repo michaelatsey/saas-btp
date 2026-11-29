@@ -1,7 +1,3 @@
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using SaasBtp.Identity;
-using SaasBtp.Identity.Adapters;
-
 var builder = WebApplication.CreateBuilder(args);
 
 // Structured logs (ADR-ARCH-018 decision 7): one JSON object per line, UTC timestamps, and the
@@ -16,19 +12,47 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddOpenApi("v1");
 
 // Readiness reports the host's dependencies (ADR-ARCH-018 decision 6): the database the Identity
-// context connects to. The check reads its connection string when it runs, so that the host starts
-// without one (decision 5).
+// context connects to, the field client in the store, and, outside Development, certificates rather
+// than ephemeral keys (#271). The database check reads its connection string when it runs, so that
+// the host starts without one (decision 5).
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(
         DatabaseHealthCheck.Name,
         tags: [DatabaseHealthCheck.ReadinessTag],
-        timeout: DatabaseHealthCheck.Timeout);
+        timeout: DatabaseHealthCheck.Timeout)
+    .AddCheck<FieldClientHealthCheck>(FieldClientHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag])
+    .AddCheck<ServerKeysHealthCheck>(ServerKeysHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag]);
 
 // The Identity module, through its entry point, called by type (ADR-ARCH-034 §2). This host calls
 // no other module, and no other host calls the Identity module (ADR-ARCH-058).
 builder.Services.AddIdentityModule(builder.Configuration);
 
+// OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and the field client,
+// written to the store once the host has started. Neither is registered when the host runs to
+// generate its OpenAPI document, which needs no certificate, secret or database (ADR-ARCH-057
+// decision 9); the client is written only when the module has a database to write it to.
+var withServer = !OpenIddictServer.IsDocumentGeneration;
+builder.Services.AddSingleton<FieldClientState>();
+if (withServer)
+{
+    builder.Services.AddOpenIddictServer(builder.Configuration, builder.Environment);
+    if (builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
+    {
+        builder.Services.AddHostedService<FieldClientRegistration>();
+    }
+}
+
+builder.Services.TryAddSingleton(new ServerKeys(Ephemeral: false));
+
 var app = builder.Build();
+
+// OpenIddict handles its endpoints inside the authentication middleware, so the unit of work of its
+// authorization and token requests is opened before it (OpenIddictUnitOfWorkMiddleware).
+if (withServer)
+{
+    app.UseMiddleware<OpenIddictUnitOfWorkMiddleware>();
+    app.UseAuthentication();
+}
 
 // One route group per major (ADR-ARCH-018 decision 2); its name selects the OpenAPI document it
 // belongs to.

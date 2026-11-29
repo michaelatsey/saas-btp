@@ -1,5 +1,3 @@
-using SaasBtp.Testing;
-
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>A database migrated by the runner, with the roles of <c>roles.sql</c>, for the readiness that succeeds.</summary>

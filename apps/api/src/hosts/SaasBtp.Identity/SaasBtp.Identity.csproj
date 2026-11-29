@@ -22,6 +22,18 @@
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
+  <!-- OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2, #271); the host is in
+       the Identity set, the only projects that may reference OpenIddict. -->
+  <ItemGroup>
+    <PackageReference Include="OpenIddict.Server.AspNetCore" />
+  </ItemGroup>
+
+  <!-- The host's tests register its OpenIddict server in process to read the signing credentials
+       it orders (ADR-ARCH-060). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="SaasBtp.Identity.IntegrationTests" />
+  </ItemGroup>
+
   <!-- The Identity module through its Adapters project only, whose entry point Program.cs calls by
        type (ADR-ARCH-034 §2). -->
   <ItemGroup>

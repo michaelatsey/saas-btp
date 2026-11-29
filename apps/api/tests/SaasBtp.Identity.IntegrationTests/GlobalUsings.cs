@@ -1,0 +1,24 @@
+// The namespaces of the identity host's tests, imported once for every file of the project.
+global using System.Collections.Concurrent;
+global using System.Diagnostics;
+global using System.Net;
+global using System.Reflection;
+global using System.Security.Cryptography;
+global using System.Security.Cryptography.X509Certificates;
+global using System.Text;
+global using System.Text.Json;
+global using System.Threading.Channels;
+global using MicroKit.Persistence.EntityFrameworkCore;
+global using Microsoft.Extensions.Configuration;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Hosting.Internal;
+global using Microsoft.Extensions.Options;
+global using Microsoft.IdentityModel.JsonWebTokens;
+global using Microsoft.IdentityModel.Tokens;
+global using Npgsql;
+global using OpenIddict.Abstractions;
+global using OpenIddict.Server;
+global using OpenIddict.Server.AspNetCore;
+global using SaasBtp.Identity.Adapters;
+global using SaasBtp.Identity.Server;
+global using SaasBtp.Testing;
