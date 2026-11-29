@@ -1,0 +1,20 @@
+{
+  "name": "@saas-btp/identity-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generated from the identity host's committed OpenAPI document, v1; never edited by hand (ADR-ARCH-018 decision 4, ADR-ARCH-059 decision 11).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client.gen": "./src/client.gen.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-ts -i ../../apps/api/openapi/identity-v1.json -o src -c @hey-api/client-fetch && node ../../scripts/clients/record-document-digest.mjs ../../apps/api/openapi/identity-v1.json src/openapi.sha256",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "catalog:",
+    "typescript": "catalog:"
+  }
+}

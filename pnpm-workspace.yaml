@@ -6,3 +6,10 @@ packages:
   - "apps/web"
   - "apps/mobile"
   - "packages/*"
+
+# One generator, at one exact version, for both client packages (ADR-ARCH-059 decision 11).
+# @hey-api/openapi-ts is in initial development and asks for an exact pin; TypeScript is the
+# version that generator release is developed with.
+catalog:
+  "@hey-api/openapi-ts": 0.99.0
+  typescript: 6.0.3
