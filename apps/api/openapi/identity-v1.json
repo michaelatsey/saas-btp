@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "SaasBtp.Identity | v1",
+    "title": "SaasBtp.Identity | v1 stale",
     "version": "1.0.0"
   },
   "paths": { }
