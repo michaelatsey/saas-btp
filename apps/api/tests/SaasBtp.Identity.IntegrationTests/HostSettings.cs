@@ -20,14 +20,60 @@ internal static class HostSettings
     /// <summary>The log message the host writes once the field client is in the store.</summary>
     public const string FieldClientRegistered = "The field client saasbtp-field is registered.";
 
+    /// <summary>The fake Twilio API key secret of <see cref="Delivery"/>, never to appear in an output.</summary>
+    public const string TwilioKeySecret = "fake-twilio-key-secret-3Rw8";
+
+    /// <summary>The fake Resend API key of <see cref="Delivery"/>, never to appear in an output.</summary>
+    public const string ResendKey = "re_fake-resend-key-5Tz1";
+
+    /// <summary>The settings of the message texts (contract.md section 7), by group.</summary>
+    public static readonly string[] MessagesGroup =
+        ["Messages__PlatformName", "Messages__OperatorPhone", "Messages__OperatorEmail", "Messages__IdentityOrigin"];
+
+    /// <summary>The settings of Twilio, but its base address.</summary>
+    public static readonly string[] TwilioGroup =
+        ["Delivery__Twilio__AccountSid", "Delivery__Twilio__ApiKeySid", "Delivery__Twilio__ApiKeySecret", "Delivery__Twilio__SenderId"];
+
+    /// <summary>The settings of Resend, but its base address.</summary>
+    public static readonly string[] ResendGroup = ["Delivery__Resend__ApiKey", "Delivery__Resend__From"];
+
+    public const string TwilioBaseAddress = "Delivery__Twilio__BaseAddress";
+
+    public const string ResendBaseAddress = "Delivery__Resend__BaseAddress";
+
     /// <summary>
-    /// A redirect URI, one valid signing certificate and one valid encryption certificate: every
-    /// setting the host requires in Production but the connection string.
+    /// Fake values of the delivery's settings (#264): the message texts' placeholders, Twilio's and
+    /// Resend's, each of the form the host requires, none a real credential.
     /// </summary>
-    public static Dictionary<string, string> Valid() => new()
+    public static Dictionary<string, string> Delivery() => new()
     {
-        [RedirectUri] = FieldRedirectUri,
-        [SigningCertificate(0)] = TestCertificates.Signing().Bundle,
-        [EncryptionCertificate(0)] = TestCertificates.Encryption().Bundle,
+        ["Messages__PlatformName"] = "SaaS BTP",
+        ["Messages__OperatorPhone"] = "+2252722204000",
+        ["Messages__OperatorEmail"] = "operateur@saasbtp.ci",
+        ["Messages__IdentityOrigin"] = "https://id.saasbtp.ci",
+        ["Delivery__Twilio__AccountSid"] = "AC00000000000000000000000000000000",
+        ["Delivery__Twilio__ApiKeySid"] = "SK00000000000000000000000000000000",
+        ["Delivery__Twilio__ApiKeySecret"] = TwilioKeySecret,
+        ["Delivery__Twilio__SenderId"] = "SaaS BTP",
+        ["Delivery__Resend__ApiKey"] = ResendKey,
+        ["Delivery__Resend__From"] = "SaaS BTP <codes@notify.saasbtp.ci>",
     };
+
+    /// <summary>
+    /// A redirect URI, one valid signing certificate, one valid encryption certificate and the fake
+    /// delivery settings: every setting the host requires in Production but the connection string.
+    /// </summary>
+    public static Dictionary<string, string> Valid()
+    {
+        var settings = new Dictionary<string, string>
+        {
+            [RedirectUri] = FieldRedirectUri,
+            [SigningCertificate(0)] = TestCertificates.Signing().Bundle,
+            [EncryptionCertificate(0)] = TestCertificates.Encryption().Bundle,
+        };
+        foreach (var (name, value) in Delivery())
+            settings[name] = value;
+
+        return settings;
+    }
 }

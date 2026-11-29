@@ -26,13 +26,18 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests;
 /// </summary>
 public sealed class IdentityModuleTests
 {
+    /// <summary>
+    /// Outside Production. An empty builder's environment is Production by default, where the host
+    /// refuses to start without the delivery's settings (#264, Done when 5): see
+    /// <see cref="InProductionTheModuleRefusesToStartWithoutTheDeliverySettings"/>.
+    /// </summary>
     [Fact]
     public async Task TheModuleRegistersAndMapsWithNoConfiguration()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // An empty builder reads no environment variable, settings file or command line.
-        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddRouting();
 
@@ -52,6 +57,30 @@ public sealed class IdentityModuleTests
 
         Assert.Null(exception);
         await app.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// In Production the module, registered through its entry point on the host's configuration,
+    /// refuses the start without the delivery's settings (#264, Done when 5), naming them.
+    /// </summary>
+    [Fact]
+    public async Task InProductionTheModuleRefusesToStartWithoutTheDeliverySettings()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        builder.WebHost.UseTestServer();
+        builder.Services.AddRouting();
+        builder.Services.AddIdentityModule(builder.Configuration);
+
+        await using var app = builder.Build();
+        app.MapGroup("/api/v1").MapIdentityEndpoints();
+
+        // Each of the three groups fails on its own, so the start reports them together.
+        var exception = await Assert.ThrowsAsync<AggregateException>(() => app.StartAsync(cancellationToken));
+        Assert.All(exception.InnerExceptions, inner => Assert.IsType<OptionsValidationException>(inner));
+        Assert.Contains("Delivery:Twilio", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Delivery:Resend", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Messages", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

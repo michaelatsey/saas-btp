@@ -168,6 +168,123 @@ public sealed class StartupRefusalTests
         await AssertRefusedAsync("Development", settings, "Identity:SigningCertificates:0");
     }
 
+    /// <summary>
+    /// The delivery's settings (#264, Done when 5): in Production the host refuses to start without
+    /// any of its three groups, as it does without certificates, naming the group and never a value.
+    /// </summary>
+    [Theory]
+    [InlineData("Messages")]
+    [InlineData("Delivery:Twilio")]
+    [InlineData("Delivery:Resend")]
+    public async Task InProductionTheHostRefusesToStartWithoutADeliveryGroup(string group)
+    {
+        var settings = HostSettings.Valid();
+        foreach (var name in GroupOf(group))
+            settings.Remove(name);
+
+        await AssertRefusedAsync("Production", settings, group);
+    }
+
+    [Theory]
+    [InlineData("+2250747318432")]
+    [InlineData("SaaSBTPCodes")]
+    [InlineData("12345")]
+    public async Task InProductionTheHostRefusesToStartWithAnInvalidSenderId(string senderId)
+    {
+        var settings = HostSettings.Valid();
+        settings["Delivery__Twilio__SenderId"] = senderId;
+
+        await AssertRefusedAsync("Production", settings, "Delivery:Twilio");
+    }
+
+    /// <summary>A provider base address is honoured in Development only; anywhere else it refuses the start.</summary>
+    [Theory]
+    [InlineData("Production", HostSettings.TwilioBaseAddress, "Delivery:Twilio:BaseAddress")]
+    [InlineData("Production", HostSettings.ResendBaseAddress, "Delivery:Resend:BaseAddress")]
+    [InlineData("Staging", HostSettings.TwilioBaseAddress, "Delivery:Twilio:BaseAddress")]
+    [InlineData("Staging", HostSettings.ResendBaseAddress, "Delivery:Resend:BaseAddress")]
+    public async Task OutsideDevelopmentTheHostRefusesToStartWithABaseAddress(string environment, string variable, string setting)
+    {
+        var settings = HostSettings.Valid();
+        settings[variable] = "http://127.0.0.1:5099";
+
+        await AssertRefusedAsync(environment, settings, setting);
+    }
+
+    /// <summary>Outside Production a group is all or nothing: one partly set refuses the start, in Development too.</summary>
+    [Fact]
+    public async Task InDevelopmentTheHostRefusesToStartWithTwilioPartlySet()
+    {
+        var settings = new Dictionary<string, string> { ["Delivery__Twilio__ApiKeySecret"] = HostSettings.TwilioKeySecret };
+
+        await AssertRefusedAsync("Development", settings, "Delivery:Twilio");
+    }
+
+    [Fact]
+    public async Task InDevelopmentTheHostStartsWithNoDeliverySetting()
+    {
+        using var timeout = NewTimeout();
+
+        using var host = await IsolatedHost.StartAsync("Development", timeout.Token, new Dictionary<string, string>());
+
+        Assert.NotNull(host.Address);
+    }
+
+    /// <summary>
+    /// The seam the host tests read what was sent through (BP-002 contract.md section 9, read as a fake
+    /// at the boundary): a Development host with both base addresses on a <see cref="ProviderStub"/>.
+    /// </summary>
+    [Fact]
+    public async Task InDevelopmentTheHostStartsWithTheProvidersOnALocalStub()
+    {
+        using var timeout = NewTimeout();
+        await using var stub = await ProviderStub.StartAsync(timeout.Token);
+        var settings = HostSettings.Delivery();
+        settings[HostSettings.TwilioBaseAddress] = stub.Address.ToString();
+        settings[HostSettings.ResendBaseAddress] = stub.Address.ToString();
+
+        using var host = await IsolatedHost.StartAsync("Development", timeout.Token, settings);
+
+        Assert.NotNull(host.Address);
+    }
+
+    /// <summary>
+    /// The host refuses to start when the configuration's <c>environment</c> key, which the Identity
+    /// module reads, differs from the host's environment: an unprefixed <c>ENVIRONMENT</c> variable
+    /// would otherwise let a Production host take the delivery's rules of another environment (diff
+    /// review of #264, D2).
+    /// </summary>
+    [Fact]
+    public async Task TheHostRefusesToStartWhenTheConfigurationNamesAnotherEnvironment()
+    {
+        var settings = HostSettings.Valid();
+        settings["ENVIRONMENT"] = "Development";
+
+        await AssertRefusedAsync("Production", settings, "Development");
+        await AssertRefusedAsync("Production", settings, "Production");
+    }
+
+    /// <summary>The two names compare as the host compares environments, ignoring case.</summary>
+    [Fact]
+    public async Task TheHostStartsWhenTheConfigurationNamesItsEnvironmentInAnotherCase()
+    {
+        using var timeout = NewTimeout();
+        var settings = HostSettings.Valid();
+        settings["ENVIRONMENT"] = "production";
+
+        using var host = await IsolatedHost.StartAsync("Production", timeout.Token, settings);
+
+        Assert.NotNull(host.Address);
+    }
+
+    private static string[] GroupOf(string group) => group switch
+    {
+        "Messages" => HostSettings.MessagesGroup,
+        "Delivery:Twilio" => HostSettings.TwilioGroup,
+        "Delivery:Resend" => HostSettings.ResendGroup,
+        _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
+    };
+
     private static async Task AssertRefusedAsync(string environment, Dictionary<string, string> settings, string expected)
     {
         using var timeout = NewTimeout();
@@ -178,6 +295,8 @@ public sealed class StartupRefusalTests
         Assert.NotEqual(0, exit.ExitCode);
         Assert.Contains(expected, exit.AllText, StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE KEY", exit.AllText, StringComparison.Ordinal);
+        Assert.DoesNotContain(HostSettings.TwilioKeySecret, exit.AllText, StringComparison.Ordinal);
+        Assert.DoesNotContain(HostSettings.ResendKey, exit.AllText, StringComparison.Ordinal);
     }
 
     private static CancellationTokenSource NewTimeout()
