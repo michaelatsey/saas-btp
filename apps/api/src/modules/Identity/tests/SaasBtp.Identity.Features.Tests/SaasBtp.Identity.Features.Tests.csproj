@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Unit tests of the Identity module's handlers against fake ports (ADR-ARCH-034 §6), on the test
+    stack of ADR-ARCH-021: no database, and no data access, web or test container package
+    (UnitTestsUseNoInfrastructure). Features grants these tests InternalsVisibleTo (ADR-ARCH-034 §2).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- CA1707: test names carry the identifier they prove, with underscores
+         (BP002_AC_12_..., BP002_AC_16_...), as issues-convention.md §12 states. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <!-- The clock port's fake: the handlers read the time from TimeProvider. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+  </ItemGroup>
+
+</Project>
