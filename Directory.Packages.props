@@ -14,6 +14,10 @@
     <!-- The JWT bearer handler of ADR-ARCH-038 decision 1, at the version of the other ASP.NET Core
          packages. It brings Microsoft.IdentityModel 8.19.2. -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
+    <!-- ASP.NET Core Identity's EF Core stores, at the version of the other ASP.NET Core packages:
+         the Identity module's accounts, on schema version 3 for the operators' passkeys
+         (ADR-ARCH-042 decision 2, ADR-ARCH-053). Referenced by the Identity set only (ADR-ARCH-058). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.12" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.12" />
   </ItemGroup>
@@ -22,6 +26,17 @@
          every project resolves this version rather than the one dbup-postgresql pulls. -->
     <PackageVersion Include="Npgsql" Version="10.0.3" />
     <PackageVersion Include="dbup-postgresql" Version="7.0.1" />
+  </ItemGroup>
+  <ItemGroup Label="OpenIddict (ADR-ARCH-042)">
+    <!-- 7.9.0 or later: ADR-ARCH-042 decision 2 and its GHSA-cxgj-hwwh-855g fix. Referenced by the
+         Identity set only (ADR-ARCH-058). OpenIddict.EntityFrameworkCore 7.9.0 depends on
+         Microsoft.EntityFrameworkCore.Relational 10.0.15 and OpenIddict.Core 7.9.0 on
+         Microsoft.Extensions.* 10.0.15: every project whose graph holds the Identity set, the
+         identity host, its tests and SaasBtp.Architecture.Tests included, resolves EF Core and those
+         packages at 10.0.15, above the MicroKit pins below, which the projects outside that graph
+         keep. -->
+    <PackageVersion Include="OpenIddict.Core" Version="7.9.0" />
+    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
   </ItemGroup>
   <ItemGroup Label="MicroKit libraries (ADR-ARCH-035)">
     <!-- The versions MicroKit pinned at the commit libraries/ was copied from, except where this

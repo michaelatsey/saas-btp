@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenIddict.Abstractions;
 using SaasBtp.Identity.Adapters;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
@@ -40,5 +42,24 @@ public sealed class IdentityModuleTests
 
         Assert.Null(exception);
         await app.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// With its connection string, the module registers its context, Identity's user manager and
+    /// OpenIddict's managers, every registration resolvable as registered, without connecting: the
+    /// server named does not exist.
+    /// </summary>
+    [Fact]
+    public async Task TheModuleRegistersItsStoresWithAConnectionStringWithoutConnecting()
+    {
+        await using var module = ModuleServices.Start("Host=identity-module-tests.invalid;Database=none");
+        await using var scope = module.Scope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Persistence.IdentityStoreDbContext>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<UserManager<Persistence.AccountUser>>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>());
     }
 }

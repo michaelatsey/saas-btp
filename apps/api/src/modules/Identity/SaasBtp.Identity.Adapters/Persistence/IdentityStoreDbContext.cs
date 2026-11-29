@@ -1,0 +1,41 @@
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace SaasBtp.Identity.Adapters.Persistence;
+
+/// <summary>
+/// The Identity module's database context, on the <c>identity</c> schema only (ADR-ARCH-034 §3,
+/// ADR-ARCH-053): ASP.NET Core Identity's accounts, claims, logins, tokens and passkeys, and
+/// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys. It never
+/// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
+/// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
+/// </summary>
+/// <remarks>
+/// <para>
+/// It derives from Identity's <see cref="IdentityUserContext{TUser, TKey}"/>, which maps no role table:
+/// the module registers <c>AddIdentityCore</c> without roles (ADR-ARCH-042 decision 2). Identity maps
+/// the schema version its options name, version 3 here (passkeys, ADR-ARCH-050), read through the
+/// context's application service provider; OpenIddict's four entities are added by
+/// <c>UseOpenIddict&lt;Guid&gt;</c> on the model. Both libraries' names are then replaced by those of
+/// the scripts (<see cref="StoreNames"/>).
+/// </para>
+/// <para>
+/// It is registered through the copied provider without a subject (ADR-ARCH-053 decision 4): EF Core's
+/// automatic transactions are disabled, and every command runs in a unit of work's transaction.
+/// </para>
+/// </remarks>
+internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbContext> options)
+    : IdentityUserContext<AccountUser, Guid>(options)
+{
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.UseOpenIddict<Guid>();
+        builder.HasDefaultSchema(StoreNames.Schema);
+
+        // The creator sets the account's UUIDv7 (AccountUser); the database never generates it.
+        builder.Entity<AccountUser>().Property(account => account.Id).ValueGeneratedNever();
+
+        StoreNames.Apply(builder);
+    }
+}
