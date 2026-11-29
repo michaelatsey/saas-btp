@@ -15,7 +15,14 @@ public sealed class PasskeyTests(IdentityDatabase database)
     public async Task AnOperatorPasskeyRoundTripsOnPostgreSql()
     {
         await using var module = ModuleServices.Start(database.Identity);
-        var operatorAccount = new AccountUser { UserName = $"operator-{Guid.NewGuid():N}" };
+        // Every writer of an Identity user sets its creation audit (sql.md "Audit / lifecycle"), which
+        // #335 makes required.
+        var operatorAccount = new AccountUser
+        {
+            UserName = $"operator-{Guid.NewGuid():N}",
+            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedBy = "passkey-tests",
+        };
         var passkey = new UserPasskeyInfo(
             credentialId: [.. Guid.NewGuid().ToByteArray(), 0x01, 0xFF],
             publicKey: [0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01],

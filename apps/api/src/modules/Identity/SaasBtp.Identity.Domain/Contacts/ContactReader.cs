@@ -129,6 +129,74 @@ public sealed class ContactReader : IDomainService
         return contact is null ? ContactErrors.NotUsable : contact;
     }
 
+    /// <summary>
+    /// Reads a contact Identity holds, as <see cref="Read"/> recorded it: the contact equal to the one
+    /// <see cref="Read"/> gave, marked as rebuilt from storage, which no new account accepts
+    /// (<see cref="Accounts.Account.Create"/>).
+    /// </summary>
+    /// <remarks>
+    /// A phone number's value and normalized value must be ordinally equal, and an E.164 number that
+    /// libphonenumber parses and formats back to the same value. Neither its type nor the destination
+    /// list is checked: a held number of a country later removed from the list still loads. An e-mail
+    /// address must be read by <see cref="Read"/>'s own path to the same value and normalized value.
+    /// </remarks>
+    /// <param name="kind">Its kind.</param>
+    /// <param name="value">Its value as recorded.</param>
+    /// <param name="normalizedValue">Its normalized value as recorded.</param>
+    /// <returns>The contact.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The stored values are not ones <see cref="Read"/> records: stored data this reader never wrote.
+    /// </exception>
+    public Contact Restore(ContactKind kind, string value, string normalizedValue)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(normalizedValue);
+
+        var contact = kind switch
+        {
+            ContactKind.Phone => RestorePhone(value, normalizedValue),
+            ContactKind.Email => RestoreEmail(value, normalizedValue),
+            _ => null,
+        };
+
+        // The values are not in the message: a contact is personal data.
+        return contact?.AsRestored()
+            ?? throw new InvalidOperationException($"A stored contact of kind {kind} is not one the contact reader records.");
+    }
+
+    private static Contact? RestorePhone(string value, string normalizedValue)
+    {
+        if (!string.Equals(value, normalizedValue, StringComparison.Ordinal) || !value.StartsWith('+'))
+            return null;
+
+        PhoneNumber number;
+        try
+        {
+            number = Phones.Parse(value, null);
+        }
+        catch (NumberParseException)
+        {
+            return null;
+        }
+
+        return !number.HasExtension && string.Equals(Phones.Format(number, PhoneNumberFormat.E164), value, StringComparison.Ordinal)
+            ? Contact.Phone(value)
+            : null;
+    }
+
+    private Contact? RestoreEmail(string value, string normalizedValue)
+    {
+        if (!IsEmail(value) || !string.Equals(value, value.Trim(), StringComparison.Ordinal))
+            return null;
+
+        var read = ReadEmail(value);
+        return read is not null
+            && string.Equals(read.Value, value, StringComparison.Ordinal)
+            && string.Equals(read.NormalizedValue, normalizedValue, StringComparison.Ordinal)
+            ? read
+            : null;
+    }
+
     private static bool IsEmail(string trimmed) => trimmed.Contains('@', StringComparison.Ordinal);
 
     private Contact? ReadEmail(string trimmed)

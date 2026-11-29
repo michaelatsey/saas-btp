@@ -78,6 +78,38 @@ cites it. The MicroKit behaviour it relies on was read on `main` at
   the save, with no database default, and bumped on every save that writes any entity of the
   aggregate (MicroKit `main` at `88ee3e5d2dc12720e0abb7dee64616fccefeec86`,
   `AggregateVersion.cs`).
+- Exception: the Identity module's `Account` carries no `aggregate_version`. The account is an
+  Identity user (ADR-ARCH-042 decision 2), and EF Core cannot map the domain's `Account` onto
+  Identity's user table, `identity.accounts`: EF Core 10's model validation refuses to split the
+  table between its `AccountId` key and Identity's `Guid` key ("The relationship from 'Account' to
+  'User' with foreign key properties {'Id' : AccountId} cannot target the primary key {'Id' : Guid}
+  because it is not compatible"). Its persistence adapter translates it to and from that row,
+  mapped by Identity's `AccountUser`, and the rows of its contacts. The row cannot carry the
+  version this section requires:
+  - MicroKit's token must be a non-nullable `long` (`AggregateVersionConvention.cs`, the check that
+    the property is a `long`), so its column is `NOT NULL`. The account's columns are added to an
+    existing table by ADR-ARCH-019's nullable expand step, which cannot carry a `NOT NULL` column
+    without a default, and this file forbids the default.
+  - MicroKit puts the token only on an EF Core entity type implementing `IAggregateRoot`
+    (`AggregateVersionConvention`, `AggregateVersionStep`): holding it would make `AccountUser` a
+    second aggregate root beside the domain's `Account`.
+  - A version kept by hand by the repository would miss Identity's own writes of the row
+    (`UserManager.UpdateAsync`, passkeys, the security stamp), so it would promise a guarantee it
+    does not give.
+
+  Concurrent writes on that row are guarded instead by:
+  - the account row lock that every unit of work changing an account takes, before it reads again
+    the contacts it decides on (ADR-ARCH-057 decision 5 (e));
+  - ASP.NET Core Identity's `ConcurrencyStamp`, "a random value that must change whenever a user
+    is persisted to the store" (Microsoft Learn, `IdentityUser<TKey>.ConcurrencyStamp`,
+    aspnetcore-10.0). Identity's EF Core model configures it as a concurrency token
+    (`IdentityUserContext.cs`, `OnModelCreatingVersion3`:
+    `b.Property(u => u.ConcurrencyStamp).IsConcurrencyToken()`), and its store gives it a new value
+    on every update (`UserStore.cs`, `UpdateAsync`), both at dotnet/aspnetcore `v10.0.12`, the
+    version this repository uses.
+
+  The exception covers this root only: another root that cannot carry the version needs a change
+  of this point.
 - `xmin` is not used as a concurrency token.
 
 ## RLS

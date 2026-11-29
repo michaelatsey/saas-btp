@@ -21,6 +21,9 @@
          cannot reference it (DomainDependsOnNoInfrastructure: its namespace is
          Microsoft.AspNetCore.Identity); it is given to the reader as a function. -->
     <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+    <!-- The injected clock the account's creation reads (Account.Create), faked, as in
+         SaasBtp.Access.Domain.Tests. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
   <ItemGroup>

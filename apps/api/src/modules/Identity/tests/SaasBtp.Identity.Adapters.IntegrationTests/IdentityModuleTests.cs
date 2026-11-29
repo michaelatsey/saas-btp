@@ -1,13 +1,16 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using SaasBtp.Identity.Adapters;
+using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
@@ -98,6 +101,43 @@ public sealed class IdentityModuleTests
         Assert.Equal([225], services.GetRequiredService<DestinationList>().CountryCodes);
     }
 
+    /// <summary>
+    /// With its connection string, the module registers the contact reader once, built from the
+    /// destination list it registers and the container's <see cref="ILookupNormalizer"/> (ADR-ARCH-052
+    /// decision 4), and the accounts' repository once.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheContactReaderReadsWithTheRegisteredListAndTheContainersNormalizer(bool franceListed)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:SaasBtp"] = "Host=identity-module-tests.invalid;Database=none",
+            ["Contacts:Destinations:0"] = "+225",
+        };
+        if (franceListed)
+            settings["Contacts:Destinations:1"] = "+33";
+        var services = new ServiceCollection().AddLogging();
+        services.AddIdentityModule(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+
+        Assert.Single(services, service => service.ServiceType == typeof(ContactReader));
+        Assert.Single(services, service => service.ServiceType == typeof(IAccountRepository));
+
+        // The container's normalizer replaced by one that records its calls: the reader must call it.
+        var normalizer = new RecordingNormalizer();
+        services.Replace(ServiceDescriptor.Scoped<ILookupNormalizer>(_ => normalizer));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        var reader = scope.ServiceProvider.GetRequiredService<ContactReader>();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAccountRepository>());
+        Assert.True(reader.Read("+225 07 47 31 84 32").IsSuccess);
+        Assert.Equal(franceListed, reader.Read("+33 6 12 34 56 78").IsSuccess);
+        Assert.Equal("AWA@EXAMPLE.CI", reader.Read("awa@example.ci").Value.NormalizedValue);
+        Assert.Contains("awa@example.ci", normalizer.Emails);
+    }
+
     public static readonly TheoryData<string?> InvalidEntries = new(null, "", "225", "+999", "France");
 
     [Theory]
@@ -112,6 +152,23 @@ public sealed class IdentityModuleTests
 
         var exception = Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<DestinationList>());
         Assert.Contains("Contacts:Destinations", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Identity's normalizer, recording the addresses it is given.</summary>
+    private sealed class RecordingNormalizer : ILookupNormalizer
+    {
+        private readonly UpperInvariantLookupNormalizer _normalizer = new();
+
+        public ConcurrentQueue<string> Emails { get; } = new();
+
+        public string? NormalizeEmail(string? email)
+        {
+            if (email is not null)
+                Emails.Enqueue(email);
+            return _normalizer.NormalizeEmail(email);
+        }
+
+        public string? NormalizeName(string? name) => _normalizer.NormalizeName(name);
     }
 
     private static ServiceProvider Services(Dictionary<string, string?> settings)

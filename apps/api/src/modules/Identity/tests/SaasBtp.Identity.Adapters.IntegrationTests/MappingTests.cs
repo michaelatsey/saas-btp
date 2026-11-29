@@ -22,7 +22,7 @@ public sealed class MappingTests(IdentityDatabase database)
         // ADR-ARCH-034 §7: a module's context maps only its own schema.
         Assert.All(schemas, entity => Assert.Equal(StoreSchema.Schema, entity.Schema));
         Assert.Equal(
-            ["account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts", "applications", "authorizations", "scopes", "tokens"],
+            ["account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts", "applications", "authorizations", "contacts", "scopes", "tokens"],
             mapped.Tables.Order(StringComparer.Ordinal));
         // The runner creates every table of the context, and no other in identity.
         Assert.Equal(stored.Tables.Order(StringComparer.Ordinal), mapped.Tables.Order(StringComparer.Ordinal));

@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Persistence;
+using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 
 namespace SaasBtp.Identity.Adapters;
@@ -39,7 +41,9 @@ public static class IdentityModule
     /// it registers ASP.NET Core Identity's core with its EF Core stores, on schema version 3
     /// (ADR-ARCH-042 decision 2, ADR-ARCH-050), and OpenIddict's core with its EF Core stores, with
     /// <c>Guid</c> keys (ADR-ARCH-053 decision 2). The context is not pooled and its failures are not
-    /// retried. None of these opens a connection when it is registered or resolved.
+    /// retried. It then registers the contact reader, scoped, built from the destination list and the
+    /// container's <c>ILookupNormalizer.NormalizeEmail</c> (ADR-ARCH-052 decision 4), and the accounts'
+    /// repository, scoped. None of these opens a connection when it is registered or resolved.
     /// </para>
     /// <para>
     /// Without it, the module registers none of these: the identity host starts, and generates its
@@ -104,6 +108,13 @@ public static class IdentityModule
 
         services.AddIdentityCore<AccountUser>(options => options.Stores.SchemaVersion = IdentitySchemaVersions.Version3)
             .AddEntityFrameworkStores<IdentityStoreDbContext>();
+
+        // The one reading of a contact (ADR-ARCH-052 decision 4), on Identity's normalizer, which
+        // AddIdentityCore registers scoped: so is the reader. Nothing else registers either.
+        services.AddScoped(provider => new ContactReader(
+            provider.GetRequiredService<DestinationList>(),
+            provider.GetRequiredService<ILookupNormalizer>().NormalizeEmail));
+        services.AddScoped<IAccountRepository, AccountRepository>();
 
         services.AddOpenIddict()
             .AddCore(options => options.UseEntityFrameworkCore()
