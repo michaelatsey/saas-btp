@@ -48,7 +48,7 @@ their label just-in-time, when they enter active work - never up front.
 
 | Label | Meaning |
 |-------|---------|
-| `type:story` | User-facing vertical slice delivering business value |
+| `type:story` | User-facing vertical slice delivering business value: a feature (section 4), or a server or client part of one |
 | `type:spike` | Time-boxed technical investigation, no production code committed as outcome |
 | `type:chore` | Internal work (tooling, CI, refactor, docs) with no direct user value |
 | `type:bug` | Defect against expected behavior |
@@ -101,6 +101,37 @@ Dependencies are native: `gh issue create --blocked-by`,
 with `gh api repos/OWNER/REPO/issues/<N>/dependencies/blocked_by`. A textual
 `Blocked by: #N` in the body is a fallback, not the convention.
 
+### Features of a Business Process
+
+A feature is one user-visible capability of a Business Process, tied to the `BPXXX-AC`
+scenarios it delivers: the sub-issues, server and client, that together deliver it, and the
+issue that groups them.
+
+- On GitHub, a feature is an issue labelled `type:story`, a sub-issue of the BP's parent
+  issue, whose own sub-issues are its server and client sub-issues. GitHub nests sub-issues
+  ("Your sub-issues can themselves contain sub-issues", up to eight levels and 100
+  sub-issues per parent issue:
+  https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues);
+  a BP nests one level of features between its parent and their sub-issues, and no deeper. Labels, milestones and the project
+  board do not group a feature: each issue carries one context, type and priority label
+  (section 2), a milestone carries an increment (section 8), and board #9 the whole
+  repository.
+- The clients a feature touches are the applications through which a person reaches its
+  scenarios, the sign-in round trip included (for BP-002, ADR-ARCH-059 decisions 13 and 14).
+  The feature has a client sub-issue for each of them.
+- Shared work delivers no capability on its own: a schema, a host, a staging deployment, a
+  decision, a change to the tooling. It stays a direct sub-issue of the parent, blocks the
+  sub-issues that need it, never a feature as a whole, and is never duplicated into
+  features. A staging deployment that a feature's proof needs is shared work, or an existing
+  issue, blocking the sub-issues that need it.
+- A feature that needs another one is blocked by it. A sub-issue blocked by a sub-issue of
+  another feature requires its own feature to be blocked by that feature.
+- Every scenario of the BP that is not deferred belongs to exactly one feature.
+- One feature at a time: the next sub-issue comes from the feature in progress, or from the
+  shared work it waits on, before any sub-issue of another feature
+  (`.claude/skills/deliver-bp/SKILL.md`, step 9).
+- A feature is done by item 7 of the Definition of Done.
+
 ---
 
 ## 5. Branch names
@@ -145,6 +176,15 @@ An issue is closed only when all of the following hold:
    and Business Process documents. This convention does not restate them: a second
    copy is a second source of truth.
 6. No out-of-scope files were changed.
+7. A feature (section 4) is closed only when it is usable on staging through each client it
+   touches: each of its sub-issues is closed; each host its server sub-issues change is
+   deployed to staging; when the feature touches the web application, it is deployed to its
+   staging environment; when it touches the field application, a build configured for
+   staging is distributed as the sub-issue that scaffolds it decides (ADR-ARCH-059 decision
+   2); and a proof comment records each scenario
+   the feature covers, observed on staging through the surface that carries it (for
+   BP-002, ADR-ARCH-059 decision 13), the identity host's sign-in pages and check page
+   included. Closing a feature is the maintainer's.
 
 ---
 
