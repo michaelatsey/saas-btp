@@ -106,6 +106,92 @@ has "$W/no-parent.json.out" "no parent issue" && ok "no parent: reason given" ||
 echo '{"parent":{"number":300,"state":"open"},"sub_issues":[]}' > "$G/no-subs.json"
 nx no-subs.json; expect "next parent without sub-issue stops" 8 $?
 has "$W/no-subs.json.out" "every sub-issue" && ko "no subs: reported as all closed" || ok "no subs: not reported as all closed"
+
+# Features (issues-convention.md section 4): a feature is a sub-issue of the parent holding
+# sub-issues of its own; each sub-issue carries the number of its feature, or null when it is
+# shared work.
+fsub() { # number state prio feature blockers-json
+  local labels='["ctx:access","type:story"'
+  [ -n "$3" ] && labels="$labels,\"$3\""
+  printf '{"number":%s,"state":"%s","labels":%s],"feature":%s,"blocked_by":%s}' "$1" "$2" "$labels" "${4:-null}" "${5:-[]}"
+}
+feat() { # number state prio blockers-json
+  printf '{"number":%s,"state":"%s","labels":["ctx:access","type:story","%s"],"blocked_by":%s}' "$1" "$2" "$3" "${4:-[]}"
+}
+fgraph() { # file features-json sub...
+  local f="$1" fs="$2"; shift 2
+  local IFS=,
+  printf '{"parent":{"number":300,"state":"open"},"features":%s,"sub_issues":[%s]}\n' "$fs" "$*" > "$G/$f"
+}
+F2="[$(feat 400 open prio:high),$(feat 410 open prio:high)]"
+
+# (a) The started feature's sub-issue is named before a higher-priority sub-issue of another
+# feature and a higher-priority shared one.
+fgraph f-started.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:normal 400)" \
+  "$(fsub 411 open prio:critical 410)" "$(fsub 405 open prio:critical)"
+nx f-started.json; expect "next feature in progress" 0 $?
+line "$W/f-started.json.out" "next: /fix-issue 402" && ok "feature in progress: its sub-issue named before another feature's" || ko "f-started: $(cat "$W/f-started.json.out")"
+
+# With no feature started, the first open feature is the one in progress.
+fgraph f-first.json "$F2" "$(fsub 402 open prio:low 400)" "$(fsub 411 open prio:normal 410)" "$(fsub 405 open prio:critical)"
+nx f-first.json; line "$W/f-first.json.out" "next: /fix-issue 402" && ok "no feature started: the first open feature's sub-issue named" || ko "f-first: $(cat "$W/f-first.json.out")"
+
+# (b) The feature in progress is blocked by shared work: its shared blocker is named before an
+# unrelated shared sub-issue of a higher priority and before another feature's sub-issue.
+fgraph f-shared.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open)]")" \
+  "$(fsub 405 open prio:normal)" "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:critical 410)"
+nx f-shared.json; expect "next shared blocker" 0 $?
+line "$W/f-shared.json.out" "next: /fix-issue 405" && ok "(b) the shared blocker of the feature in progress named" || ko "f-shared: $(cat "$W/f-shared.json.out")"
+
+# (b) Two levels deep: 402 waits on 405, which waits on 407; 407 is named.
+fgraph f-deep.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open)]")" \
+  "$(fsub 405 open prio:high "" "[$(blk 407 open)]")" "$(fsub 407 open prio:low)" "$(fsub 406 open prio:critical)" \
+  "$(fsub 411 open prio:critical 410)"
+nx f-deep.json; line "$W/f-deep.json.out" "next: /fix-issue 407" && ok "(b) a shared blocker two levels deep named" || ko "f-deep: $(cat "$W/f-deep.json.out")"
+
+# (b) Among several shared blockers, priority then number.
+fgraph f-two.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open),$(blk 408 open)]")" \
+  "$(fsub 405 open prio:normal)" "$(fsub 408 open prio:high)" "$(fsub 406 open prio:critical)"
+nx f-two.json; line "$W/f-two.json.out" "next: /fix-issue 408" && ok "(b) shared blockers ranked by priority" || ko "f-two: $(cat "$W/f-two.json.out")"
+
+# (b) never names another feature's sub-issue: 402 waits on 411 (feature 410); (c) then ranks
+# 406 and 411, both critical, and names the lower number, 406.
+fgraph f-other.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 411 open)]")" \
+  "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:critical 410)"
+nx f-other.json; line "$W/f-other.json.out" "next: /fix-issue 406" && ok "(b) never names another feature's sub-issue" || ko "f-other: $(cat "$W/f-other.json.out")"
+
+# (c) Nothing in (a) or (b): the fallback by priority and number, over every candidate.
+fgraph f-fallback.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 250 open)]")" \
+  "$(fsub 406 open prio:low)" "$(fsub 411 open prio:high 410)"
+nx f-fallback.json; expect "next fallback" 0 $?
+line "$W/f-fallback.json.out" "next: /fix-issue 411" && ok "(c) fallback by priority and number" || ko "f-fallback: $(cat "$W/f-fallback.json.out")"
+
+# A feature whose sub-issues are all closed waits for the maintainer; the next feature is the
+# one in progress, and the waiting one is reported.
+fgraph f-done.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:normal 410)"
+nx f-done.json; line "$W/f-done.json.out" "next: /fix-issue 411" && ok "a feature with every sub-issue closed is not in progress" || ko "f-done: $(cat "$W/f-done.json.out")"
+has "$W/f-done.json.out" "feature #400: every sub-issue is closed" && ok "a feature awaiting the done rule is reported" || ko "f-done note: $(cat "$W/f-done.json.out")"
+
+# A feature blocked by an open feature is not in progress.
+fgraph f-blocked.json "[$(feat 400 open prio:high "[$(blk 410 open)]"),$(feat 410 open prio:high)]" \
+  "$(fsub 402 open prio:critical 400)" "$(fsub 411 open prio:low 410)"
+nx f-blocked.json; line "$W/f-blocked.json.out" "next: /fix-issue 411" && ok "a feature blocked by an open feature is skipped" || ko "f-blocked: $(cat "$W/f-blocked.json.out")"
+
+# A feature blocked by an open feature keeps its sub-issues out of the fallback too: 400 waits for
+# the maintainer (every sub-issue closed), 410 is blocked by it, so the shared 406 is named, not
+# 411.
+fgraph f-held.json "[$(feat 400 open prio:high),$(feat 410 open prio:high "[$(blk 400 open)]")]" \
+  "$(fsub 401 closed prio:high 400)" "$(fsub 411 open prio:critical 410)" "$(fsub 406 open prio:low)"
+nx f-held.json; line "$W/f-held.json.out" "next: /fix-issue 406" && ok "(c) never names a sub-issue of a blocked feature" || ko "f-held: $(cat "$W/f-held.json.out")"
+
+# mode: what a run does, read from the graph.
+md() { PATH="$W/nogh:$PATH" bash "$D" mode "$G/$1" 2>&1; }
+[ "$(md no-parent.json)" = "mode: derive" ] && ok "mode: derive without a parent" || ko "mode derive: $(md no-parent.json)"
+[ "$(md open-blocker.json)" = "mode: extend" ] && ok "mode: extend for an open parent with no feature" || ko "mode extend: $(md open-blocker.json)"
+[ "$(md f-started.json)" = "mode: next" ] && ok "mode: next once features exist" || ko "mode next: $(md f-started.json)"
+jq '.parent.state = "closed"' "$G/open-blocker.json" > "$G/closed-parent.json"
+[ "$(md closed-parent.json)" = "mode: next" ] && ok "mode: next for a closed parent" || ko "mode closed: $(md closed-parent.json)"
+PATH="$W/nogh:$PATH" bash "$D" mode "$W/missing.json" > /dev/null 2>&1; expect "mode on a missing graph" 2 $?
 [ -e "$W/gh-called" ] && ko "next called gh: $(cat "$W/gh-called")" || ok "next never called gh"
 
 # ---------------------------------------------------------------------------------------
@@ -248,6 +334,126 @@ mut wrong-bp            'bp is not BP-777'       '.bp = "BP-001"'
 mut body-escape         'inside the breakdown directory' '.sub_issues[1].body = "../a.md"'
 
 # ---------------------------------------------------------------------------------------
+# Features and client parts (issues-convention.md section 4): BP-776, whose contract marks client
+# parts in its guarantor table.
+# ---------------------------------------------------------------------------------------
+CBD="$FR/docs/business-processes/BP-776-client-fixture"; mkdir -p "$CBD"
+printf -- '---\nid: BP-776\ntitle: Client fixture\nstatus: validated\n---\n# BP-776\n' > "$CBD/process.md"
+printf -- '---\nstatus: validated\n---\n**BP776-AC-01 — Sign in**\n**BP776-AC-02 — Edit the profile**\n**BP776-AC-03 — Wrong code**\n' > "$CBD/acceptance.md"
+cat > "$CBD/contract.md" <<'EOF'
+---
+status: validated
+applies: [INV-FIX-02, ADR-ARCH-059]
+---
+## 1. Owner
+## 2. Guarantors
+| Scenario | Guarantor in production | Proof |
+|---|---|---|
+| BP776-AC-01 | The sign-in | Host (identity); Client (field) |
+| BP776-AC-02 | The profile page | Client (web) |
+| BP776-AC-03 | The code check | Host (identity) |
+| INV-FIX-02 | The key | Domain |
+EOF
+bodyc() { # file scope-text [out-of-scope-text]
+  printf '## Goal\nG.\n\n## Context\nFrom docs/business-processes/BP-776-client-fixture/.\n\n## Scope\n%s\n\n## Out of scope\n%s\n\n## Done when\nIt holds.\n\n## Proof\nA test.\n' "$2" "${3:-Nothing.}" > "$1"
+}
+VF="$W/valid-features"; mkdir -p "$VF"
+bodyc "$VF/parent.md" "All the sub-issues."
+bodyc "$VF/sign-in.md" "BP776-AC-01 and BP776-AC-03, through the field application."
+bodyc "$VF/profile.md" "BP776-AC-02, through the web application."
+bodyc "$VF/schema.md" "INV-FIX-02, contract.md §1."
+bodyc "$VF/sign-in-api.md" "BP776-AC-01, BP776-AC-03, contract.md §2."
+bodyc "$VF/sign-in-field.md" "BP776-AC-01 in the field application."
+bodyc "$VF/profile-web.md" "BP776-AC-02 in the web application."
+cat > "$VF/manifest.json" <<'EOF'
+{
+  "bp": "BP-776",
+  "parent": {"title": "Implement BP-776 (client fixture)", "labels": ["ctx:access", "type:story", "prio:high"], "body": "parent.md"},
+  "features": [
+    {"key": "sign-in", "title": "Sign in through the field application", "labels": ["ctx:access", "type:story", "prio:high"], "body": "sign-in.md",
+     "covers": ["BP776-AC-01", "BP776-AC-03"], "clients": ["field"], "blocked_by": []},
+    {"key": "profile", "title": "Edit the profile through the web application", "labels": ["ctx:access", "type:story", "prio:normal"], "body": "profile.md",
+     "covers": ["BP776-AC-02"], "clients": ["web"], "blocked_by": ["sign-in"]}
+  ],
+  "sub_issues": [
+    {"key": "schema", "title": "Create the schema", "labels": ["ctx:access", "type:chore", "prio:high"], "body": "schema.md",
+     "blocked_by": [], "covers": ["INV-FIX-02", "contract.md §1"]},
+    {"key": "sign-in-api", "title": "Sign in on the server", "labels": ["ctx:access", "type:story", "prio:high"], "body": "sign-in-api.md",
+     "feature": "sign-in", "part": "server", "blocked_by": ["schema"], "covers": ["BP776-AC-01", "BP776-AC-03", "contract.md §2"]},
+    {"key": "sign-in-field", "title": "Sign in from the field application", "labels": ["ctx:access", "type:story", "prio:high"], "body": "sign-in-field.md",
+     "feature": "sign-in", "part": "client:field", "blocked_by": ["sign-in-api"], "covers": ["BP776-AC-01"]},
+    {"key": "profile-web", "title": "Edit the profile in the web application", "labels": ["ctx:access", "type:story", "prio:normal"], "body": "profile-web.md",
+     "feature": "profile", "part": "client:web", "blocked_by": ["sign-in-api"], "covers": ["BP776-AC-02"]}
+  ],
+  "deferred": []
+}
+EOF
+DR check "$VF" BP-776 > "$W/check-vf.out" 2>&1; expect "check valid breakdown with features" 0 $?
+has "$W/check-vf.out" "creation order: schema sign-in-api sign-in-field profile-web" && ok "check: features breakdown clean" || ko "check vf: $(cat "$W/check-vf.out")"
+
+mutf() { # name expected-text jq-filter [file sed-expression]  (on the features breakdown, BP-776)
+  local c="$W/mf-$1"; rm -rf "$c"; cp -r "$VF" "$c"
+  jq "$3" "$VF/manifest.json" > "$c/manifest.json"
+  [ -n "${4:-}" ] && sed -i -e "$5" "$c/$4"
+  DR check "$c" BP-776 > "$c.out" 2>&1; local rc=$?
+  if [ "$rc" = 8 ] && has "$c.out" "$2"; then ok "check fails on $1"; else ko "check $1 (exit $rc): $(cat "$c.out")"; fi
+}
+mutf web-part-uncovered   'BP776-AC-02: its Client (web) part is covered by no client:web sub-issue of feature profile' \
+                          '(.sub_issues[3].covers) = []'
+mutf field-part-uncovered 'BP776-AC-01: its Client (field) part is covered by no client:field sub-issue of feature sign-in' \
+                          '(.sub_issues[2].covers) = []'
+mutf client-without-sub   'feature sign-in lists client web but has no client:web sub-issue' \
+                          '.features[0].clients += ["web"]' sign-in.md 's/field application/field and web applications/'
+mutf marker-not-listed    'feature sign-in covers BP776-AC-01, whose proof names Client (field), but does not list client field' \
+                          '.features[0].clients = []'
+mutf part-not-listed      'sign-in-field: part client:field, but feature sign-in does not list client field' \
+                          '.features[0].clients = []'
+mutf client-no-feature    'sign-in-field: a client:field sub-issue belongs to no feature' 'del(.sub_issues[2].feature)'
+mutf two-features         'BP776-AC-01 is in the covers of 2 features: sign-in, profile' \
+                          '.features[1].covers += ["BP776-AC-01"]' profile.md 's/^BP776-AC-02/BP776-AC-01, BP776-AC-02/'
+mutf no-feature           "BP776-AC-03 is in no feature's covers" '.features[0].covers -= ["BP776-AC-03"]'
+mutf features-required    "BP776-AC-01 is in no feature's covers" 'del(.features) | .sub_issues |= map(del(.feature, .part))'
+mutf feature-not-named    'feature sign-in: covers BP776-AC-03 but its body does not name it' '.' sign-in.md 's/ and BP776-AC-03//'
+mutf client-not-named     'feature profile: lists client web but its body does not name it' '.' profile.md 's/web application/browser/'
+mutf client-substring     'feature profile: lists client web but its body does not name it' '.' profile.md 's/web application/webhook/'
+mutf outside-feature      'sign-in-api covers BP776-AC-02, outside the covers of its feature sign-in' \
+                          '.sub_issues[1].covers += ["BP776-AC-02"]' sign-in-api.md 's/^BP776-AC-01,/BP776-AC-01, BP776-AC-02,/'
+mutf unknown-feature      'sign-in-field: unknown feature "nope"' '.sub_issues[2].feature = "nope"'
+mutf feature-no-sub       'feature profile has no sub-issue' '.sub_issues[3].feature = "sign-in" | .sub_issues[3].part = "server"'
+mutf feature-not-story    'feature profile: a feature carries type:story' '.features[1].labels = ["ctx:access", "type:chore", "prio:normal"]'
+mutf cross-feature        'profile-web is blocked by sign-in-api of feature sign-in, but feature profile is not blocked by feature sign-in' \
+                          '.features[1].blocked_by = []'
+mutf feature-by-shared    'feature profile is blocked by sub-issue schema, not a feature' '.features[1].blocked_by = ["sign-in", "schema"]'
+mutf feature-unknown-key  'feature profile: blocked by unknown key "zz"' '.features[1].blocked_by += ["zz"]'
+mutf feature-cycle        'features: cycle among' '.features[0].blocked_by = ["profile"]'
+mutf key-reused           'key "sign-in" used twice' '.sub_issues[0].key = "sign-in" | .sub_issues[1].blocked_by = ["sign-in"]'
+mutf bad-part             'part must be server, client:field or client:web' '.sub_issues[2].part = "client:tv"'
+mutf bad-deferred-part    'needs an id and a reason' '.deferred = [{"id": "BP776-AC-02", "part": "client:tv", "reason": "x"}]'
+# A deferred client part: the field part of BP776-AC-01 deferred, stated in the parent's Out of
+# scope, its client sub-issue and client gone: clean.
+c="$W/mf-deferred-part"; rm -rf "$c"; cp -r "$VF" "$c"; bodyc "$c/parent.md" "All the sub-issues." "The field part of BP776-AC-01."
+jq '.deferred = [{"id": "BP776-AC-01", "part": "client:field", "reason": "no field build yet"}] | .features[0].clients = [] | del(.sub_issues[2])' "$VF/manifest.json" > "$c/manifest.json"
+DR check "$c" BP-776 > "$c.out" 2>&1; expect "check accepts a deferred client part" 0 $?
+# Client (both) needs both applications; an unknown client name fails.
+FR2="$W/root2"; cp -r "$FR" "$FR2"; sed -i 's/| Client (web) |/| Client (both) |/' "$FR2/docs/business-processes/BP-776-client-fixture/contract.md"
+DELIVER_BP_ROOT="$FR2" DELIVER_BP_LABELS="$W/labels.json" PATH="$W/nogh:$PATH" bash "$D" check "$VF" BP-776 > "$W/check-both.out" 2>&1; rc=$?
+[ "$rc" = 8 ] && has "$W/check-both.out" 'feature profile covers BP776-AC-02, whose proof names Client (field), but does not list client field' \
+  && ok "check: Client (both) needs both applications" || ko "check both (exit $rc): $(cat "$W/check-both.out")"
+sed -i 's/| Client (both) |/| Client (tv) |/' "$FR2/docs/business-processes/BP-776-client-fixture/contract.md"
+DELIVER_BP_ROOT="$FR2" DELIVER_BP_LABELS="$W/labels.json" PATH="$W/nogh:$PATH" bash "$D" check "$VF" BP-776 > "$W/check-tv.out" 2>&1; rc=$?
+[ "$rc" = 8 ] && has "$W/check-tv.out" 'contract: unknown client "tv" in Client (tv)' && ok "check: an unknown client name fails" || ko "check tv (exit $rc): $(cat "$W/check-tv.out")"
+
+# digest: the breakdown's files, not the files deliver.sh writes there.
+d0="$(PATH="$W/nogh:$PATH" bash "$D" digest "$VF")"
+[[ "$d0" =~ ^breakdown\ digest:\ [0-9a-f]{64}$ ]] && ok "digest: one line, sha256" || ko "digest: $d0"
+echo log > "$VF/check.log"; echo '{}' > "$VF/created.json"
+[ "$(PATH="$W/nogh:$PATH" bash "$D" digest "$VF")" = "$d0" ] && ok "digest: unchanged by deliver.sh's own files" || ko "digest changed by check.log"
+rm -f "$VF/check.log" "$VF/created.json"
+c="$W/digest-copy"; rm -rf "$c"; cp -r "$VF" "$c"; sed -i 's/It holds\./It holds, changed./' "$c/profile.md"
+[ "$(PATH="$W/nogh:$PATH" bash "$D" digest "$c")" != "$d0" ] && ok "digest: changes when a body changes" || ko "digest unchanged by a body change"
+PATH="$W/nogh:$PATH" bash "$D" digest "$REPO/.claude" > /dev/null 2>&1; expect "digest refuses a directory inside the repository" 2 $?
+
+# ---------------------------------------------------------------------------------------
 # graph and create: a fake gh that keeps a small issue store in $GHS. Lists come back one
 # item per page, so every list read goes through pagination.
 # ---------------------------------------------------------------------------------------
@@ -260,32 +466,57 @@ case "$1 $2" in
   "issue list")  cat "$S/issues.json" ;;
   "label list")  printf '[{"name":"ctx:access"},{"name":"type:story"},{"name":"type:chore"},{"name":"prio:high"},{"name":"prio:normal"},{"name":"offline"}]\n' ;;
   "repo view")   echo "michaelatsey/saas-btp" ;;
-  "issue view")  [ -e "$S/exists-$3" ] && echo "{\"number\":$3}" || { echo "Could not resolve to an issue" >&2; exit 1; } ;;
+  "issue view")  { [ -e "$S/exists-$3" ] || db | jq -e --argjson n "$3" 'any(.[]; .number == $n)' > /dev/null; } \
+                   && echo "{\"number\":$3}" || { echo "Could not resolve to an issue" >&2; exit 1; } ;;
+  "issue edit")
+    n="$3"; shift 3
+    db | jq -e --argjson n "$n" 'any(.[]; .number == $n)' > /dev/null || { echo "no issue #$n" >&2; exit 1; }
+    while [ $# -gt 0 ]; do case "$1" in
+      --body-file) jq --argjson n "$n" --rawfile b "$2" 'map(if .number == $n then .body = $b else . end)' "$S/db.json" > "$S/db.tmp" && mv "$S/db.tmp" "$S/db.json"; shift ;;
+      --add-blocked-by) [ -e "$S/fail-add-blocked" ] && { echo "GraphQL: could not add" >&2; exit 1; }
+                        jq --argjson n "$n" --arg b "$2" 'map(if .number == $n then .blocked_by += ($b | split(",") | map(tonumber)) else . end)' "$S/db.json" > "$S/db.tmp" && mv "$S/db.tmp" "$S/db.json"; shift ;;
+    esac; shift; done
+    echo "https://github.com/michaelatsey/saas-btp/issues/$n" ;;
   "issue create")
-    shift 2; title=""; parent=""; blocked=""; labels="[]"
+    shift 2; title=""; parent=""; blocked=""; labels="[]"; bodyf=/dev/null
     while [ $# -gt 0 ]; do case "$1" in
       --title) title="$2"; shift ;; --parent) parent="$2"; shift ;; --blocked-by) blocked="$2"; shift ;;
+      --body-file) bodyf="$2"; shift ;;
       --label) labels="$(jq -c --arg l "$2" '. + [$l]' <<< "$labels")"; shift ;; esac; shift; done
     case "$title" in *FAILME*) echo "GraphQL: something went wrong" >&2; exit 1 ;; esac
     n="$(cat "$S/next")"; echo $((n + 1)) > "$S/next"
     case "$title" in *NOLINK*) blocked="" ;; esac   # created, but its blocker link silently lost
-    jq --argjson n "$n" --arg t "$title" --arg p "$parent" --arg b "$blocked" --argjson l "$labels" \
-      '. + [{number: $n, title: $t, state: "open", parent: $p, labels: $l,
+    jq --argjson n "$n" --arg t "$title" --arg p "$parent" --arg b "$blocked" --argjson l "$labels" --rawfile body "$bodyf" \
+      '. + [{number: $n, title: $t, state: "open", parent: $p, labels: $l, body: $body,
              blocked_by: ($b | if . == "" then [] else split(",") | map(tonumber) end)}]' "$S/db.json" > "$S/db.tmp" && mv "$S/db.tmp" "$S/db.json"
     echo "https://github.com/michaelatsey/saas-btp/issues/$n"
     case "$title" in *HALFWAY*) echo "failed to add the sub-issue" >&2; exit 1 ;; esac ;;  # created, then gh fails
   "api "*)
-    ep="${@: -1}"; ep="${ep%%\?*}"; n="$(sed -E 's#^repos/\{owner\}/\{repo\}/issues/([0-9]+).*#\1#' <<< "$ep")"
+    ep="${@: -1}"; ep="${ep%%\?*}"; n="$(sed -E 's#^repos/[^/]+/[^/]+/issues/([0-9]+).*#\1#' <<< "$ep")"
     state() { db | jq -r --argjson n "$1" 'first(.[] | select(.number == $n) | .state) // empty' | grep . || cat "$S/state-$1" 2>/dev/null || echo open; }
+    # An issue as the REST API returns it: its id, its repository, its sub-issue count.
+    noid="$(cat "$S/no-id" 2>/dev/null || echo '[]')"   # numbers whose id GitHub does not give
+    [ -e "$S/no-summary" ] && nosum=true || nosum=false  # GitHub reports no sub_issues_summary
+    view='. as $all | def one: {id: (.number as $x | if ($noid | index($x)) then null else $x + 90000 end), number, title, state, body: (.body // null),
+            repository_url: "https://api.github.com/repos/\(.repository // "michaelatsey/saas-btp")",
+            labels: (.labels | map({name: .})),
+            sub_issues_summary: (if $nosum then null else {total: (.number as $x | [$all[] | select(.parent == ($x | tostring))] | length)} end)};'
+    if [ "$2" = -X ] && [ "$3" = POST ]; then   # add a sub-issue: -F sub_issue_id=<id> -F replace_parent=true
+      id="$(printf '%s\n' "$@" | sed -n 's/^sub_issue_id=//p')"; rp="$(printf '%s\n' "$@" | sed -n 's/^replace_parent=//p')"
+      db | jq -e --argjson id "$id" 'any(.[]; .number + 90000 == $id)' > /dev/null || { echo "HTTP 404" >&2; exit 1; }
+      [ "$rp" = true ] || { echo "HTTP 422: the sub-issue has a parent" >&2; exit 1; }
+      [ -e "$S/lose-move" ] || { jq --argjson id "$id" --arg p "$n" 'map(if .number + 90000 == $id then .parent = $p else . end)' "$S/db.json" > "$S/db.tmp" && mv "$S/db.tmp" "$S/db.json"; }
+      echo '{}'; exit 0
+    fi
     case "$ep" in
       */sub_issues)
-        db | jq -c --arg p "$n" '[.[] | select(.parent == $p) | {number, title, state, labels: (.labels | map({name: .}))}] | if length == 0 then [[]] else map([.]) end' ;;
+        db | jq -c --arg p "$n" --argjson noid "$noid" --argjson nosum "$nosum" "$view"' [$all[] | select(.parent == $p) | one] | if length == 0 then [[]] else map([.]) end' ;;
       */dependencies/blocked_by)
         for b in $(db | jq -r --argjson n "$n" '.[] | select(.number == $n) | .blocked_by[]'); do
           printf '{"number":%s,"state":"%s","repository_url":"https://api.github.com/repos/michaelatsey/saas-btp"}\n' "$b" "$(state "$b")"
         done | jq -cs 'if length == 0 then [[]] else map([.]) end' ;;
       *) [ -e "$S/fail-read-$n" ] && { echo "HTTP 502" >&2; exit 1; }
-         db | jq -c --argjson n "$n" 'first(.[] | select(.number == $n)) // {number: $n, state: "open", title: "?"}' ;;
+         db | jq -c --argjson n "$n" --argjson noid "$noid" --argjson nosum "$nosum" "$view"' first($all[] | select(.number == $n) | one) // {number: $n, state: "open", title: "?"}' ;;
     esac ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
 esac
@@ -366,6 +597,294 @@ has "$W/c9.out" '"b": 502' && ok "create: read-back failure still reports what w
 fresh c10 '[]'; C="$W/c10"; cp -r "$V" "$C"; jq '.sub_issues[0].title = "Keep the request offline HALFWAY"' "$V/manifest.json" > "$C/manifest.json"
 FG create "$C" BP-777 > "$W/c10.out" 2>&1; expect "create: gh failing after creating" 9 $?
 has "$W/c10.out" '"b": 502' && has "$W/c10.out" "gh failed after creating #502" && ok "create: issue created before the failure recorded" || ko "create c10: $(cat "$W/c10.out")"
+
+# ---------------------------------------------------------------------------------------
+# Features on GitHub: create with features, graph reading them back, and the extension of a
+# parent created without them (SKILL.md, mode extend).
+# ---------------------------------------------------------------------------------------
+noweb() { ! grep -qsE '^(issue create|issue edit|api -X POST)' "$GHS/calls"; }  # no GitHub write
+
+# create, new mode, with features: the parent, the features under it, each sub-issue under its
+# feature or the parent.
+fresh f1 '[]'; C="$W/f1"; cp -r "$VF" "$C"
+FG create "$C" BP-776 > "$W/f1.out" 2>&1; expect "create a breakdown with features" 0 $?
+creates="$(grep '^issue create' "$GHS/calls")"
+sed -n 2p <<< "$creates" | grep -q -- '--title Sign in through the field application .*--parent 500' && ok "create: feature under the parent" || ko "create f1 feature: $creates"
+sed -n 3p <<< "$creates" | grep -q -- '--parent 500 .*--blocked-by 501' && ok "create: feature blocked by its feature" || ko "create f1 feature blocker: $creates"
+sed -n 4p <<< "$creates" | grep -q -- '--title Create the schema .*--parent 500' && ok "create: shared work under the parent" || ko "create f1 shared: $creates"
+sed -n 6p <<< "$creates" | grep -q -- '--title Sign in from the field application .*--parent 501 .*--blocked-by 504' && ok "create: client sub-issue under its feature" || ko "create f1 client: $creates"
+[ "$(jq -c .features "$C/created.json")" = '{"sign-in":501,"profile":502}' ] && ok "create: features recorded" || ko "created f1: $(cat "$C/created.json")"
+has "$W/f1.out" "create: verified" && ok "create: features verified against GitHub" || ko "create f1 verify: $(cat "$W/f1.out")"
+
+# graph reads features back: features listed with their blockers, sub-issues with their feature.
+FG graph BP-776 "$W/gf.json" --parent 500 > "$W/gf.out" 2>&1; expect "graph with features" 0 $?
+[ "$(jq -c '[(.features | map(.number)), (.features[1].blocked_by | map(.number))]' "$W/gf.json")" = '[[501,502],[501]]' ] \
+  && ok "graph: features and their blockers" || ko "graph features: $(jq -c .features "$W/gf.json")"
+[ "$(jq -c '[.sub_issues[] | [.number, .feature]] | sort' "$W/gf.json")" = '[[503,null],[504,501],[505,501],[506,502]]' ] \
+  && ok "graph: each sub-issue with its feature" || ko "graph members: $(jq -c '.sub_issues | map([.number, .feature])' "$W/gf.json")"
+[ "$(jq -c '.sub_issues[] | select(.number == 503) | [.id, .repository, (.body | length > 0)]' "$W/gf.json")" = '[90503,"michaelatsey/saas-btp",true]' ] \
+  && ok "graph: ids, repository and bodies kept" || ko "graph ids: $(jq -c '.sub_issues[] | select(.number == 503)' "$W/gf.json")"
+[ "$(PATH="$W/nogh:$PATH" bash "$D" mode "$W/gf.json")" = "mode: next" ] && ok "graph then mode: next" || ko "graph then mode"
+jq 'map(if .number == 501 then .labels = ["ctx:access", "type:chore", "prio:high"] else . end)' "$GHS/db.json" > "$GHS/t" && cp "$GHS/db.json" "$GHS/db.keep" && mv "$GHS/t" "$GHS/db.json"
+FG graph BP-776 "$W/gf2.json" --parent 500 > "$W/gf2.out" 2>&1; expect "graph refuses a non-story issue with sub-issues" 2 $?
+cp "$GHS/db.keep" "$GHS/db.json"
+jq '. + [{number: 520, title: "deep", state: "open", parent: "504", labels: [], blocked_by: []}]' "$GHS/db.json" > "$GHS/t" && mv "$GHS/t" "$GHS/db.json"
+FG graph BP-776 "$W/gf3.json" --parent 500 > "$W/gf3.out" 2>&1; expect "graph refuses nesting deeper than a feature" 2 $?
+has "$W/gf3.out" "deeper than a feature" && ok "graph: deeper nesting named" || ko "graph deep: $(cat "$W/gf3.out")"
+# Bodies larger than one command-line argument together (Linux limits one to 128 KiB): graph,
+# and check of an extension against that graph, never pass them as arguments.
+fresh big '[]'
+jq -n --arg b "$(head -c 90000 /dev/zero | tr '\0' x)" '[{number: 700, title: "p", state: "open", parent: "", labels: [], body: $b, blocked_by: []},
+  (range(701; 704) | {number: ., title: "s\(.)", state: "open", parent: "700", labels: ["prio:high"], body: $b, blocked_by: []})]' > "$GHS/db.json"
+FG graph BP-776 "$W/gbig.json" --parent 700 > "$W/gbig.out" 2>&1; expect "graph with large bodies" 0 $?
+[ "$(jq '[.sub_issues[].body | length] | add' "$W/gbig.json" 2>/dev/null)" = 270000 ] && ok "graph: large bodies kept whole" || ko "graph big: $(cat "$W/gbig.out")"
+
+# A sub-issue of another repository: its sub-issues and blockers are read from that repository.
+fresh xrepo '[]'
+echo '[{"number":800,"title":"p","state":"open","parent":"","labels":[],"blocked_by":[]},{"number":801,"title":"s","state":"open","parent":"800","repository":"other/repo","labels":["prio:high"],"blocked_by":[]}]' > "$GHS/db.json"
+FG graph BP-776 "$W/gxrepo.json" --parent 800 > "$W/gxrepo.out" 2>&1; expect "graph with a sub-issue of another repository" 0 $?
+grep -q '^api --paginate --slurp repos/other/repo/issues/801/dependencies/blocked_by' "$GHS/calls" \
+  && ok "graph: blockers read from the sub-issue's own repository" || ko "graph xrepo: $(cat "$GHS/calls")"
+
+# The extension: BP-776's parent #600 exists, created without features or client sub-issues.
+seed_ext() { # store-name
+  fresh "$1" '[]'
+  local p="$W/seed"; mkdir -p "$p"
+  bodyc "$p/600.md" "All the sub-issues." "The client, until its platform is decided."
+  bodyc "$p/601.md" "INV-FIX-02, contract.md §1."
+  bodyc "$p/602.md" "BP776-AC-01, BP776-AC-03, contract.md §2."
+  bodyc "$p/603.md" "BP776-AC-02, on the server."
+  jq -n --rawfile b0 "$p/600.md" --rawfile b1 "$p/601.md" --rawfile b2 "$p/602.md" --rawfile b3 "$p/603.md" '[
+    {number: 600, title: "Implement BP-776 (client fixture)", state: "open", parent: "", labels: ["ctx:access", "type:story", "prio:high"], body: $b0, blocked_by: []},
+    {number: 601, title: "Create the schema", state: "closed", parent: "600", labels: ["ctx:access", "type:chore", "prio:high"], body: $b1, blocked_by: []},
+    {number: 602, title: "Sign in on the server", state: "open", parent: "600", labels: ["ctx:access", "type:story", "prio:high"], body: $b2, blocked_by: [601]},
+    {number: 603, title: "Edit the profile on the server", state: "open", parent: "600", labels: ["ctx:access", "type:story", "prio:normal"], body: $b3, blocked_by: [602]}]' > "$GHS/db.json"
+}
+seed_ext x0
+XF="$W/extension"; rm -rf "$XF"; mkdir -p "$XF"
+bodyc "$XF/parent.md" "All the sub-issues, the client parts included."
+cp "$VF/sign-in.md" "$VF/profile.md" "$VF/sign-in-field.md" "$VF/profile-web.md" "$XF/"
+FG graph BP-776 "$XF/graph.json" --parent 600 > "$W/x0.out" 2>&1; expect "graph of the parent to extend" 0 $?
+[ "$(PATH="$W/nogh:$PATH" bash "$D" mode "$XF/graph.json")" = "mode: extend" ] && ok "mode: extend for the parent without features" || ko "mode ext"
+cat > "$XF/manifest.json" <<'EOF'
+{
+  "bp": "BP-776",
+  "parent": {"number": 600, "body": "parent.md"},
+  "features": [
+    {"key": "sign-in", "title": "Sign in through the field application", "labels": ["ctx:access", "type:story", "prio:high"], "body": "sign-in.md",
+     "covers": ["BP776-AC-01", "BP776-AC-03"], "clients": ["field"], "blocked_by": []},
+    {"key": "profile", "title": "Edit the profile through the web application", "labels": ["ctx:access", "type:story", "prio:normal"], "body": "profile.md",
+     "covers": ["BP776-AC-02"], "clients": ["web"], "blocked_by": ["sign-in"]}
+  ],
+  "existing": [
+    {"number": 601, "covers": ["INV-FIX-02", "contract.md §1"]},
+    {"number": 602, "feature": "sign-in", "part": "server", "covers": ["BP776-AC-01", "BP776-AC-03", "contract.md §2"], "blocked_by": [184]},
+    {"number": 603, "feature": "profile", "part": "server", "covers": ["BP776-AC-02"]}
+  ],
+  "sub_issues": [
+    {"key": "sign-in-field", "title": "Sign in from the field application", "labels": ["ctx:access", "type:story", "prio:high"], "body": "sign-in-field.md",
+     "feature": "sign-in", "part": "client:field", "blocked_by": [602], "covers": ["BP776-AC-01"]},
+    {"key": "profile-web", "title": "Edit the profile in the web application", "labels": ["ctx:access", "type:story", "prio:normal"], "body": "profile-web.md",
+     "feature": "profile", "part": "client:web", "blocked_by": [603], "covers": ["BP776-AC-02"]}
+  ],
+  "deferred": []
+}
+EOF
+DR check "$XF" BP-776 > "$W/check-xf.out" 2>&1; expect "check a valid extension" 0 $?
+has "$W/check-xf.out" "extension of #600: 3 existing sub-issue(s), 2 feature(s), 2 new sub-issue(s)" && ok "check: extension clean" || ko "check xf: $(cat "$W/check-xf.out")"
+c="$W/xbig"; rm -rf "$c"; cp -r "$XF" "$c"
+jq --arg pad "$(head -c 90000 /dev/zero | tr '\0' x)" '.parent.body += $pad | .sub_issues |= map(.body += $pad)' "$XF/graph.json" > "$c/graph.json"
+DR check "$c" BP-776 > "$W/check-xbig.out" 2>&1; expect "check an extension whose graph holds large bodies" 0 $?
+
+mutx() { # name expected-text manifest-jq [graph-jq]
+  local c="$W/mx-$1"; rm -rf "$c"; cp -r "$XF" "$c"
+  jq "$3" "$XF/manifest.json" > "$c/manifest.json"
+  [ -n "${4:-}" ] && jq "$4" "$XF/graph.json" > "$c/graph.json"
+  DR check "$c" BP-776 > "$c.out" 2>&1; local rc=$?
+  if [ "$rc" = 8 ] && has "$c.out" "$2"; then ok "check fails on extension $1"; else ko "check extension $1 (exit $rc): $(cat "$c.out")"; fi
+}
+mutx client-missing     'feature sign-in lists client field but has no client:field sub-issue' 'del(.sub_issues[0])'
+mutx existing-missing   '#601 of the graph is not listed in existing' 'del(.existing[0])'
+mutx existing-unknown   'existing #699 is not a sub-issue of the graph' '.existing += [{"number": 699, "covers": []}]'
+mutx existing-twice     'existing #603 listed twice' '.existing += [.existing[2]]'
+mutx other-repository   'existing #601 belongs to other/repo, not michaelatsey/saas-btp' '.' '.sub_issues[0].repository = "other/repo"'
+mutx already-grouped    'graph.json holds features already' '.' '.features = [{"number": 650, "title": "f", "state": "open", "labels": ["type:story"], "blocked_by": []}]'
+mutx covers-not-named   '#602 covers BP776-AC-03 but its body does not name it' '.' '(.sub_issues[] | select(.number == 602) | .body) |= sub("BP776-AC-03, "; "")'
+mutx parent-number      "parent: number 999 is not the graph's parent #600" '.parent.number = 999'
+mutx deferred-not-stated "BP776-AC-01 is not stated in the parent's Out of scope" '.deferred = [{"id": "BP776-AC-01", "part": "client:field", "reason": "later"}]'
+mutx feature-by-shared  'feature profile is blocked by sub-issue #601, not a feature' '.features[1].blocked_by = ["sign-in", 601]'
+mutx existing-cross     '#603 is blocked by #602 of feature sign-in, but feature profile is not blocked by feature sign-in' '.features[1].blocked_by = []'
+mutx existing-cycle     'dependencies: cycle among: #602, sign-in-field' '.existing[1].blocked_by = ["sign-in-field"]'
+c="$W/mx-no-graph"; rm -rf "$c"; cp -r "$XF" "$c"; rm "$c/graph.json"
+DR check "$c" BP-776 > "$c.out" 2>&1; expect "check refuses an extension without graph.json" 2 $?
+
+# The gate: nothing is written before the reviewers' agreement on this exact breakdown, or the
+# maintainer's recorded decision.
+out() { # file verdict digest-hex [blocking-title]
+  jq -n --arg v "$2" --arg d "$3" --arg t "${4:-}" '{verdict: $v,
+    summary: ("Reviewed the breakdown." + (if $d == "" then "" else "\nbreakdown digest: " + $d end)),
+    blocking_findings: (if $t == "" then [] else [{title: $t, detail: "d", location: null, basis: {kind: "requirement", reference: "r"}, recommendation: "x"}] end),
+    non_blocking_findings: []}' > "$1"
+}
+xrun() { # name [create options...]  -> exit code in $rc, output in $W/<name>.out
+  local name="$1"; shift
+  FG create "$C" BP-776 "$@" > "$W/$name.out" 2>&1; rc=$?
+}
+gated() { # name expected-text
+  if [ "$rc" = 2 ] && has "$W/$1.out" "$2" && noweb; then ok "create refuses $1, nothing written"; else ko "create $1 (exit $rc): $(cat "$W/$1.out")"; fi
+}
+xfresh() { seed_ext "$1"; C="$W/$1"; rm -rf "$C"; cp -r "$XF" "$C"; dg="$(DR digest "$C" | sed 's/^breakdown digest: //')"; }
+xfresh x1; xrun x1; gated x1 "created only on agreement"
+xfresh x2; out "$W/x2-c.json" block "$dg" "A defect"; out "$W/x2-x.json" approve "$dg"
+xrun x2 --agreed "$W/x2-c.json" "$W/x2-x.json"; gated x2 "does not approve"
+xfresh x3; out "$W/x3-c.json" approve ""; out "$W/x3-x.json" approve "$dg"
+xrun x3 --agreed "$W/x3-c.json" "$W/x3-x.json"; gated x3 "carries no breakdown digest"
+xfresh x4; out "$W/x4-c.json" approve "$dg"; out "$W/x4-x.json" approve "$dg"; sed -i 's/It holds\./It holds, changed./' "$C/profile.md"
+xrun x4 --agreed "$W/x4-c.json" "$W/x4-x.json"; gated x4 "answers another breakdown"
+xfresh x5; out "$W/x5-c.json" approve "$dg"; jq --arg o "$(printf '%064d' 0)" '.summary += "\nbreakdown digest: " + $o' "$W/x5-c.json" > "$W/x5-c2.json"; out "$W/x5-x.json" approve "$dg"
+xrun x5 --agreed "$W/x5-c2.json" "$W/x5-x.json"; gated x5 "answers another breakdown"
+xfresh x6; out "$W/x6-c.json" approve "$dg"; out "$W/x6-x.json" approve "$dg"
+jq 'map(if .number == 602 then .body += "\nEdited." else . end)' "$GHS/db.json" > "$GHS/t" && mv "$GHS/t" "$GHS/db.json"
+xrun x6 --agreed "$W/x6-c.json" "$W/x6-x.json"; gated x6 "GitHub changed since graph.json was read"
+xfresh x7; out "$W/x7-c.json" approve "$dg"; out "$W/x7-x.json" approve "$dg"
+jq 'map(if .number == 603 then .state = "closed" else . end)' "$GHS/db.json" > "$GHS/t" && mv "$GHS/t" "$GHS/db.json"
+xrun x7 --agreed "$W/x7-c.json" "$W/x7-x.json"; gated x7 "GitHub changed since graph.json was read"
+
+# On agreement: the parent's body replaced, the features created, the existing sub-issues moved
+# under their feature with replace_parent, the client sub-issues created under their feature with
+# their blockers, the existing sub-issues' new blockers added, then verified.
+xfresh x8; out "$W/x8-c.json" approve "$dg"; out "$W/x8-x.json" approve "$dg"
+xrun x8 --agreed "$W/x8-c.json" "$W/x8-x.json"; expect "create an extension on agreement" 0 $rc
+calls="$(cat "$GHS/calls")"
+grep -q -- '^issue edit 600 --body-file' <<< "$calls" && ok "extension: parent body replaced" || ko "x8 body: $calls"
+[ "$(jq -r '.[] | select(.number == 600) | .body' "$GHS/db.json")" = "$(cat "$C/parent.md")" ] && ok "extension: the revised body is on GitHub" || ko "x8 body content"
+grep -q -- '^issue create --title Sign in through the field application .*--parent 600' <<< "$calls" && ok "extension: feature under the parent" || ko "x8 feature: $calls"
+grep -qx -- 'api -X POST -F sub_issue_id=90602 -F replace_parent=true repos/{owner}/{repo}/issues/500/sub_issues' <<< "$calls" \
+  && ok "extension: existing sub-issue moved with replace_parent" || ko "x8 move: $calls"
+grep -q -- '^issue create --title Sign in from the field application .*--parent 500 .*--blocked-by 602' <<< "$calls" \
+  && ok "extension: client sub-issue under its feature, blocked by the existing server sub-issue" || ko "x8 client: $calls"
+grep -qx -- 'issue edit 602 --add-blocked-by 184' <<< "$calls" && ok "extension: blocker added to an existing sub-issue" || ko "x8 add: $calls"
+grep -q -- '--body-file .*60[1-3]' <<< "$(grep '^issue edit 60[1-3]' <<< "$calls")" && ko "extension edited an existing body" || ok "extension: no existing body edited"
+[ "$(jq -c '[.agreement.by, .agreement.digest == "'"$dg"'", .moved["602"], .moved["603"], .features["sign-in"]]' "$C/created.json")" = '["reviewers",true,500,501,500]' ] \
+  && ok "extension: agreement, moves and features recorded" || ko "x8 created: $(cat "$C/created.json")"
+has "$W/x8.out" "create: verified" && ok "extension: verified against GitHub" || ko "x8 verify: $(cat "$W/x8.out")"
+# A move GitHub lost is found by the read-back.
+xfresh x9; touch "$GHS/lose-move"; out "$W/x9-c.json" approve "$dg"; out "$W/x9-x.json" approve "$dg"
+xrun x9 --agreed "$W/x9-c.json" "$W/x9-x.json"; expect "create: a lost move is a partial creation" 9 $rc
+has "$W/x9.out" "#602: under the parent, planned feature #500" && ok "extension: lost move named" || ko "x9: $(cat "$W/x9.out")"
+
+# The maintainer's decision at the ceiling: a decision file carrying the digest and a decision for
+# each remaining blocking finding, recorded as the maintainer's, never as an approval.
+decision() { # file digest-hex [finding-title]
+  { printf 'breakdown digest: %s\n\n## Maintainer'"'"'s message\nGo ahead: the remaining finding is accepted.\n\n' "$2"
+    [ -n "${3:-}" ] && printf 'finding: %s\ndecision: accepted, recorded on the parent\n' "$3"; true; } > "$1"
+}
+xfresh x10; out "$W/x10-c.json" block "$dg" "A defect"; out "$W/x10-x.json" approve "$dg"; decision "$W/x10-d.md" "$dg" "A defect"
+xrun x10 --decided "$W/x10-d.md" "$W/x10-c.json" "$W/x10-x.json"; expect "create on the maintainer's decision" 0 $rc
+[ "$(jq -c '[.agreement.by, .agreement.decision]' "$C/created.json")" = '["maintainer","x10-d.md"]' ] \
+  && ok "decision: recorded as the maintainer's" || ko "x10 created: $(cat "$C/created.json")"
+xfresh x11; out "$W/x11-c.json" block "$dg" "A defect"; out "$W/x11-x.json" approve "$dg"; decision "$W/x11-d.md" "$dg"
+xrun x11 --decided "$W/x11-d.md" "$W/x11-c.json" "$W/x11-x.json"; gated x11 'no decision for the blocking finding "A defect"'
+xfresh x12; out "$W/x12-c.json" block "$dg" "A defect"; out "$W/x12-x.json" approve "$dg"; decision "$W/x12-d.md" "$(printf '%064d' 0)" "A defect"
+xrun x12 --decided "$W/x12-d.md" "$W/x12-c.json" "$W/x12-x.json"; gated x12 "x12-d.md does not carry the current breakdown digest"
+xfresh x13; out "$W/x13-c.json" approve "$dg"; out "$W/x13-x.json" approve "$dg"
+xrun x13 --decided "$REPO/decision.md" "$W/x13-c.json" "$W/x13-x.json"; gated x13 "inside the repository"
+# The maintainer's decision may change the breakdown: the decision file then carries the
+# current digest and the reviewed one, which the outputs carry.
+xfresh x14; out "$W/x14-c.json" block "$dg" "A defect"; out "$W/x14-x.json" approve "$dg"; reviewed="$dg"
+sed -i 's/It holds\./It holds, as the maintainer decided./' "$C/profile.md"; dg="$(DR digest "$C" | sed 's/^breakdown digest: //')"
+decision "$W/x14-d.md" "$dg" "A defect"; printf 'reviewed digest: %s\n' "$reviewed" >> "$W/x14-d.md"
+xrun x14 --decided "$W/x14-d.md" "$W/x14-c.json" "$W/x14-x.json"; expect "create on a decision that changed the breakdown" 0 $rc
+[ "$(jq -c '[.agreement.by, .agreement.digest == "'"$dg"'", .agreement.reviewed == "'"$reviewed"'"]' "$C/created.json")" = '["maintainer",true,true]' ] \
+  && ok "decision: current and reviewed digests recorded" || ko "x14 created: $(cat "$C/created.json")"
+xfresh x15; out "$W/x15-c.json" approve "$dg"; out "$W/x15-x.json" approve "$dg"; reviewed="$dg"
+sed -i 's/It holds\./It holds, changed./' "$C/profile.md"; dg="$(DR digest "$C" | sed 's/^breakdown digest: //')"; decision "$W/x15-d.md" "$dg"
+xrun x15 --decided "$W/x15-d.md" "$W/x15-c.json" "$W/x15-x.json"; gated x15 "does not name the reviewed digest"
+# An output that is not a review output (review.sh check, exit 5) is covered by its own decision.
+xfresh x16; out "$W/x16-c.json" approve "$dg"; printf 'not json' > "$W/x16-x.json"; decision "$W/x16-d.md" "$dg"
+xrun x16 --decided "$W/x16-d.md" "$W/x16-c.json" "$W/x16-x.json"; gated x16 "x16-x.json is not a review output"
+printf 'invalid output: x16-x.json\ndecision: the second reviewer'"'"'s output is set aside\n' >> "$W/x16-d.md"
+xrun x16b --decided "$W/x16-d.md" "$W/x16-c.json" "$W/x16-x.json"; expect "create on a decision covering an invalid output" 0 $rc
+# The ids for the moves come from GitHub as read before the writes, not from graph.json.
+xfresh x17; jq '.sub_issues |= map(del(.id))' "$C/graph.json" > "$C/g" && mv "$C/g" "$C/graph.json"; dg="$(DR digest "$C" | sed 's/^breakdown digest: //')"
+out "$W/x17-c.json" approve "$dg"; out "$W/x17-x.json" approve "$dg"
+xrun x17 --agreed "$W/x17-c.json" "$W/x17-x.json"; expect "create moves with the ids GitHub holds" 0 $rc
+grep -qx -- 'api -X POST -F sub_issue_id=90602 -F replace_parent=true repos/{owner}/{repo}/issues/500/sub_issues' "$GHS/calls" \
+  && ok "extension: move by the live id" || ko "x17: $(cat "$W/x17.out")"
+# The decision file holds the maintainer's message (N14); both outputs answer one breakdown; a
+# sub-issue to move has an id on GitHub; an --agreed output is a review output.
+xfresh x18; out "$W/x18-c.json" block "$dg" "A defect"; out "$W/x18-x.json" approve "$dg"
+printf 'breakdown digest: %s\n\n## Maintainer'"'"'s message\n\nfinding: A defect\ndecision: accepted\n' "$dg" > "$W/x18-d.md"
+sed -i '/^## Maintainer/,/^finding:/{/^finding:/!{/^## Maintainer/!d}}' "$W/x18-d.md"
+xrun x18 --decided "$W/x18-d.md" "$W/x18-c.json" "$W/x18-x.json"; gated x18 "holds no maintainer's message"
+xfresh x19; out "$W/x19-c.json" block "$dg" "A defect"; out "$W/x19-x.json" approve "$(printf '%064d' 1)"; decision "$W/x19-d.md" "$dg" "A defect"
+xrun x19 --decided "$W/x19-d.md" "$W/x19-c.json" "$W/x19-x.json"; gated x19 "the review outputs answer different breakdowns"
+xfresh x20; echo '[602]' > "$GHS/no-id"; out "$W/x20-c.json" approve "$dg"; out "$W/x20-x.json" approve "$dg"
+xrun x20 --agreed "$W/x20-c.json" "$W/x20-x.json"; gated x20 "GitHub gave no id for #602"
+xfresh x21; out "$W/x21-c.json" approve "$dg"; printf 'not json' > "$W/x21-x.json"
+xrun x21 --agreed "$W/x21-c.json" "$W/x21-x.json"; gated x21 "x21-x.json is not a review output"
+xfresh x22; xrun x22 --approved "$W/x21-c.json"; gated x22 "usage: create"
+# A blocker that cannot be added to an existing sub-issue: a partial creation (9).
+xfresh x23; touch "$GHS/fail-add-blocked"; out "$W/x23-c.json" approve "$dg"; out "$W/x23-x.json" approve "$dg"
+xrun x23 --agreed "$W/x23-c.json" "$W/x23-x.json"; expect "create: a failed blocker addition is a partial creation" 9 $rc
+has "$W/x23.out" "the blockers of #602 could not be added" && has "$W/x23.out" "create: sub-issues GitHub lists under feature #500, by title:" \
+  && ok "create: partial listing names the sub-issues under each feature" || ko "x23: $(cat "$W/x23.out")"
+# check of an extension: graph.json that graph did not write; a parent without its body; a graph
+# whose parent has another title.
+c="$W/mx-bad-graph"; rm -rf "$c"; cp -r "$XF" "$c"; echo '{"x":1}' > "$c/graph.json"
+DR check "$c" BP-776 > "$c.out" 2>&1; expect "check refuses a graph.json graph did not write" 2 $?
+mutx parent-no-body     'an extension names the parent by its number and its revised body' 'del(.parent.body)'
+mutx graph-title        'graph: parent #600 is titled "Implement something else"' '.' '.parent.title = "Implement something else"'
+
+# One-line guards: a --decided output without a digest; the live re-read failing before any
+# write; create without manifest.json, or with an output file that does not exist; graph when
+# GitHub reports no sub_issues_summary.
+xfresh x24; out "$W/x24-c.json" block "$dg" "A defect"; out "$W/x24-x.json" approve ""; decision "$W/x24-d.md" "$dg" "A defect"
+xrun x24 --decided "$W/x24-d.md" "$W/x24-c.json" "$W/x24-x.json"; gated x24 "x24-x.json carries no breakdown digest, or several"
+xfresh x25; touch "$GHS/fail-read-600"; out "$W/x25-c.json" approve "$dg"; out "$W/x25-x.json" approve "$dg"
+xrun x25 --agreed "$W/x25-c.json" "$W/x25-x.json"; gated x25 "the parent #600 and its sub-issues could not be read again"
+xfresh x26; rm "$C/manifest.json"; xrun x26; gated x26 "no manifest.json in the breakdown directory"
+xfresh x27; out "$W/x27-c.json" approve "$dg"; xrun x27 --agreed "$W/x27-c.json" "$W/x27-missing.json"; gated x27 "no such file: x27-missing.json"
+fresh nosum '[]'; touch "$GHS/no-summary"
+echo '[{"number":900,"title":"p","state":"open","parent":"","labels":[],"blocked_by":[]},
+       {"number":901,"title":"f","state":"open","parent":"900","labels":["type:story","prio:high"],"blocked_by":[]},
+       {"number":902,"title":"s","state":"open","parent":"901","labels":["prio:high"],"blocked_by":[]},
+       {"number":903,"title":"t","state":"open","parent":"900","labels":["prio:high"],"blocked_by":[]}]' > "$GHS/db.json"
+FG graph BP-776 "$W/gnosum.json" --parent 900 > "$W/gnosum.out" 2>&1; expect "graph without sub_issues_summary" 0 $?
+[ "$(jq -c '[(.features | map(.number)), ([.sub_issues[] | [.number, .feature]] | sort)]' "$W/gnosum.json")" = '[[901],[[902,901],[903,null]]]' ] \
+  && grep -q 'issues/903/sub_issues' "$GHS/calls" && ok "graph: without the summary, each sub-issue's sub-issues are listed" || ko "graph nosum: $(cat "$W/gnosum.out")"
+
+# The extension run, in the skill's order (SKILL.md, steps 2 to 9), on the test BP whose parent
+# exists without client sub-issues. Deriving the breakdown is the run's judgment (step 4): the test
+# supplies a breakdown that only regroups the existing sub-issues, then the derived one, and checks
+# each mechanical guarantee around them.
+seed_ext run; echo '[{"number":600,"title":"Implement BP-776 (client fixture)"}]' > "$GHS/issues.json"
+RD="$W/run"; rm -rf "$RD"; mkdir -p "$RD"
+FG graph BP-776 "$RD/bp-issues.json" > "$W/run-graph.out" 2>&1; expect "run, step 2: graph finds the parent by its title" 0 $?
+[ "$(PATH="$W/nogh:$PATH" bash "$D" mode "$RD/bp-issues.json")" = "mode: extend" ] && ok "run, step 2: mode extend" || ko "run mode"
+cp -r "$XF" "$RD/breakdown"; cp "$RD/bp-issues.json" "$RD/breakdown/graph.json"
+jq '.sub_issues = []' "$XF/manifest.json" > "$RD/breakdown/manifest.json"
+DR check "$RD/breakdown" BP-776 > "$W/run-check1.out" 2>&1; rc=$?
+[ "$rc" = 8 ] && has "$W/run-check1.out" "feature sign-in lists client field but has no client:field sub-issue" \
+  && has "$W/run-check1.out" "feature profile lists client web but has no client:web sub-issue" \
+  && ok "run, step 5: a breakdown that only regroups is refused until the client sub-issues are derived" || ko "run check1 (exit $rc): $(cat "$W/run-check1.out")"
+cp "$XF/manifest.json" "$RD/breakdown/manifest.json"
+DR check "$RD/breakdown" BP-776 > "$W/run-check2.out" 2>&1; expect "run, step 5: the derived breakdown is clean" 0 $?
+FG create "$RD/breakdown" BP-776 > "$W/run-create1.out" 2>&1; rc=$?
+[ "$rc" = 2 ] && noweb && ok "run, before step 7: create writes nothing" || ko "run create1 (exit $rc): $(cat "$W/run-create1.out")"
+rd="$(DR digest "$RD/breakdown" | sed 's/^breakdown digest: //')"
+out "$RD/breakdown-c1-claude.json" approve "$rd"; out "$RD/breakdown-c1-codex.json" approve "$rd"
+FG create "$RD/breakdown" BP-776 --agreed "$RD/breakdown-c1-claude.json" "$RD/breakdown-c1-codex.json" > "$W/run-create2.out" 2>&1
+expect "run, step 8: created on agreement" 0 $?
+FG graph BP-776 "$RD/bp-issues.json" --parent "$(jq .parent "$RD/breakdown/created.json")" > /dev/null 2>&1
+[ "$(PATH="$W/nogh:$PATH" bash "$D" mode "$RD/bp-issues.json")" = "mode: next" ] && ok "run, step 9: the next run names sub-issues" || ko "run mode next"
+echo closed > "$GHS/state-184"; FG graph BP-776 "$RD/bp-issues.json" --parent 600 > /dev/null 2>&1
+PATH="$W/nogh:$PATH" bash "$D" next "$RD/bp-issues.json" > "$W/run-next.out" 2>&1
+line "$W/run-next.out" "next: /fix-issue 602" && ok "run, step 9: the first feature's server sub-issue named" || ko "run next: $(cat "$W/run-next.out")"
+
+# In new mode the gate is optional, and verified when given.
+fresh f2 '[]'; C="$W/f2"; cp -r "$VF" "$C"; out "$W/f2-c.json" approve "$(printf '%064d' 0)"; out "$W/f2-x.json" approve "$(printf '%064d' 0)"
+FG create "$C" BP-776 --agreed "$W/f2-c.json" "$W/f2-x.json" > "$W/f2.out" 2>&1; rc=$?; gated f2 "answers another breakdown"
 
 echo
 echo "deliver.test.sh: $pass passed, $fail failed"
