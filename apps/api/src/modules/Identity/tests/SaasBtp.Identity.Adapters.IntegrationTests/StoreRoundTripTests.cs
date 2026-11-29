@@ -18,7 +18,15 @@ public sealed class StoreRoundTripTests(IdentityDatabase database)
     public async Task TheIdentityRoleReadsAndWritesEveryStore()
     {
         await using var module = ModuleServices.Start(database.Identity);
-        var account = new AccountUser { UserName = $"person-{Guid.NewGuid():N}", NormalizedUserName = $"PERSON-{Guid.NewGuid():N}" };
+        // Every writer of an Identity user sets its creation audit (sql.md "Audit / lifecycle"), which
+        // #335 makes required.
+        var account = new AccountUser
+        {
+            UserName = $"person-{Guid.NewGuid():N}",
+            NormalizedUserName = $"PERSON-{Guid.NewGuid():N}",
+            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedBy = "store-round-trip-tests",
+        };
         var application = new OpenIddictEntityFrameworkCoreApplication<Guid> { ClientId = $"client-{Guid.NewGuid():N}" };
         var authorization = new OpenIddictEntityFrameworkCoreAuthorization<Guid>
         {

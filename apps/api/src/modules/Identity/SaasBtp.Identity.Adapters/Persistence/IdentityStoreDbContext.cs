@@ -1,12 +1,15 @@
+using MicroKit.Domain.ValueObjects.Common;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using SaasBtp.Identity.Adapters.Persistence.Accounts;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
 
 /// <summary>
 /// The Identity module's database context, on the <c>identity</c> schema only (ADR-ARCH-034 §3,
 /// ADR-ARCH-053): ASP.NET Core Identity's accounts, claims, logins, tokens and passkeys, and
-/// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys. It never
+/// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys, and the
+/// accounts' contacts (<see cref="ContactRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
 /// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
 /// </summary>
@@ -35,6 +38,13 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
 
         // The creator sets the account's UUIDv7 (AccountUser); the database never generates it.
         builder.Entity<AccountUser>().Property(account => account.Id).ValueGeneratedNever();
+
+        // The account's audit actors, MicroKit's Actor at most Actor.MaxLength long; nullable for now
+        // (AccountUser), as 0007 adds them.
+        builder.Entity<AccountUser>().Property(account => account.CreatedBy).HasMaxLength(Actor.MaxLength);
+        builder.Entity<AccountUser>().Property(account => account.UpdatedBy).HasMaxLength(Actor.MaxLength);
+
+        builder.ApplyConfiguration(new ContactConfiguration());
 
         StoreNames.Apply(builder);
     }

@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <!-- The injected clock the accounts' creation reads, faked, as in SaasBtp.Access.Adapters.IntegrationTests. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>

@@ -25,10 +25,18 @@ internal sealed class ModuleServices : IAsyncDisposable
         return new ModuleServices(services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }));
     }
 
-    /// <summary>A configuration holding only the connection string the module reads.</summary>
+    /// <summary>
+    /// A configuration holding the connection string the module reads, and the destination list the
+    /// contact reader is built with (ADR-ARCH-055 decision 2, the staging list).
+    /// </summary>
     public static IConfiguration Configuration(string? connectionString) =>
         new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:SaasBtp"] = connectionString })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:SaasBtp"] = connectionString,
+                ["Contacts:Destinations:0"] = "+225",
+                ["Contacts:Destinations:1"] = "+33",
+            })
             .Build();
 
     public AsyncServiceScope Scope() => _provider.CreateAsyncScope();

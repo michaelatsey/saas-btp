@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using MicroKit.Domain.ValueObjects.Common;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Domain.Contacts;
+
+namespace SaasBtp.Identity.Adapters.Persistence.Accounts;
+
+/// <summary>
+/// The accounts on the module's context: the domain's <see cref="Account"/> translated to and from
+/// Identity's user row (<see cref="AccountUser"/>, <c>identity.accounts</c>) and one
+/// <see cref="ContactRecord"/> per contact (<c>identity.contacts</c>). It never saves: the unit of
+/// work writes both in one transaction.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The domain's account is not an EF Core entity: EF Core refuses to split Identity's user table
+/// between the account's <see cref="AccountId"/> key and Identity's <see cref="Guid"/> key. Hence a
+/// translating repository rather than MicroKit's <c>EfRepository</c>.
+/// </para>
+/// <para>
+/// The Identity user is written as <c>UserManager.CreateAsync</c> shapes it, without its own save
+/// (<c>CreateAsync</c> saves through the store, and the unit of work owns the save): a user name,
+/// since Identity's validator refuses a blank one, which is the identifier and through which no
+/// person signs in; a security stamp of 20 random bytes in base 32, as Identity's own; lockout as
+/// Identity's options allow it for a new user.
+/// </para>
+/// </remarks>
+internal sealed class AccountRepository(
+    IdentityStoreDbContext context,
+    ContactReader reader,
+    ILookupNormalizer normalizer,
+    IOptions<IdentityOptions> options) : IAccountRepository
+{
+    /// <inheritdoc />
+    public async ValueTask<Account?> FindByContactAsync(Contact contact, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+
+        var contacts = context.Set<ContactRecord>().AsNoTracking();
+        var rows = await (
+                from held in contacts
+                where held.NormalizedValue == contact.NormalizedValue
+                join user in context.Users.AsNoTracking() on held.AccountId equals user.Id
+                join record in contacts on user.Id equals record.AccountId
+                orderby record.ConfirmedAt, record.Id
+                select new
+                {
+                    user.Id,
+                    user.CreatedAt,
+                    user.CreatedBy,
+                    user.UpdatedAt,
+                    user.UpdatedBy,
+                    record.Kind,
+                    record.Value,
+                    record.NormalizedValue,
+                    record.ConfirmedAt,
+                })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        if (rows.Count == 0)
+            return null;
+
+        // Checked before the domain sees them: audit values this code never writes are stored data at
+        // fault, not an argument (Account.Restore would otherwise refuse an update stamp earlier than
+        // the creation with an ArgumentOutOfRangeException).
+        var account = rows[0];
+        if (account.CreatedAt is not { } createdAt
+            || account.CreatedBy is not { } createdBy
+            || account.UpdatedAt.HasValue != account.UpdatedBy is not null
+            || account.UpdatedAt < createdAt)
+        {
+            throw new InvalidOperationException($"The stored audit of account {account.Id} is not one this module writes.");
+        }
+
+        return Account.Restore(
+            new AccountId(account.Id),
+            createdAt,
+            Actor.Restore(createdBy),
+            account.UpdatedAt,
+            account.UpdatedBy is null ? null : Actor.Restore(account.UpdatedBy),
+            rows.Select(row => new AccountContact(reader.Restore(row.Kind, row.Value, row.NormalizedValue), row.ConfirmedAt)));
+    }
+
+    /// <inheritdoc />
+    public ValueTask AddAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        if (!account.IsNew)
+            throw new ArgumentException("Only an account Account.Create returned is added: a rebuilt one is never inserted as new.", nameof(account));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var userName = account.Id.Value.ToString("D");
+        context.Users.Add(new AccountUser
+        {
+            Id = account.Id.Value,
+            UserName = userName,
+            NormalizedUserName = normalizer.NormalizeName(userName),
+            SecurityStamp = NewSecurityStamp(),
+            LockoutEnabled = options.Value.Lockout.AllowedForNewUsers,
+            CreatedAt = account.CreatedAt.ToUniversalTime(),
+            CreatedBy = account.CreatedBy.Value,
+            UpdatedAt = account.UpdatedAt?.ToUniversalTime(),
+            UpdatedBy = account.UpdatedBy?.Value,
+        });
+
+        foreach (var held in account.Contacts)
+        {
+            context.Set<ContactRecord>().Add(new ContactRecord
+            {
+                Id = Guid.CreateVersion7(held.ConfirmedAt),
+                AccountId = account.Id.Value,
+                Kind = held.Contact.Kind,
+                Value = held.Contact.Value,
+                NormalizedValue = held.Contact.NormalizedValue,
+                ConfirmedAt = held.ConfirmedAt.ToUniversalTime(),
+            });
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// 20 bytes of .NET's <see cref="RandomNumberGenerator"/> (ADR-ARCH-042 decision 2, "Random
+    /// secrets") in base 32 (RFC 4648, no padding: 160 bits are 32 characters), the length and
+    /// alphabet of the stamp Identity's <c>UserManager</c> generates.
+    /// </summary>
+    private static string NewSecurityStamp()
+    {
+        const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        Span<byte> bytes = stackalloc byte[20];
+        RandomNumberGenerator.Fill(bytes);
+
+        Span<char> stamp = stackalloc char[32];
+        for (var i = 0; i < stamp.Length; i++)
+        {
+            var bit = i * 5;
+            var value = (bytes[bit / 8] << 8) | (bit / 8 + 1 < bytes.Length ? bytes[bit / 8 + 1] : 0);
+            stamp[i] = Alphabet[(value >> (11 - bit % 8)) & 0x1F];
+        }
+
+        return new string(stamp);
+    }
+}

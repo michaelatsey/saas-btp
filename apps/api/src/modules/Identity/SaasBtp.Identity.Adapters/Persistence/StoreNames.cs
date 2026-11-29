@@ -2,12 +2,14 @@ using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.EntityFrameworkCore.Models;
+using SaasBtp.Identity.Adapters.Persistence.Accounts;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
 
 /// <summary>
-/// The names of the store tables in schema <c>identity</c>: those of
-/// <c>0005__identity__create_store_tables.sql</c>, in <c>sql.md</c>'s conventions. ASP.NET Core
+/// The names of the tables in schema <c>identity</c>: those of
+/// <c>0005__identity__create_store_tables.sql</c> and of the accounts' contacts
+/// (<c>0007__identity__create_contacts_and_account_audit.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
 /// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
 /// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
 /// every column, key, foreign key and index name from it, so that a column the libraries add is
@@ -27,7 +29,7 @@ internal static class StoreNames
     /// <summary>The passkey data's JSON column.</summary>
     public const string PasskeyDataColumn = "data";
 
-    /// <summary>Each store entity's table.</summary>
+    /// <summary>Each entity's table.</summary>
     private static readonly Dictionary<Type, string> Tables = new()
     {
         [typeof(AccountUser)] = "accounts",
@@ -39,6 +41,7 @@ internal static class StoreNames
         [typeof(OpenIddictEntityFrameworkCoreAuthorization<Guid>)] = "authorizations",
         [typeof(OpenIddictEntityFrameworkCoreScope<Guid>)] = "scopes",
         [typeof(OpenIddictEntityFrameworkCoreToken<Guid>)] = "tokens",
+        [typeof(ContactRecord)] = "contacts",
     };
 
     /// <summary>
