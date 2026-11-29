@@ -23,18 +23,19 @@ builder.Services.AddHealthChecks()
     .AddCheck<FieldClientHealthCheck>(FieldClientHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag])
     .AddCheck<ServerKeysHealthCheck>(ServerKeysHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag]);
 
-// The Identity module, through its entry point, called by type (ADR-ARCH-034 §2). This host calls
-// no other module, and no other host calls the Identity module (ADR-ARCH-058).
-builder.Services.AddIdentityModule(builder.Configuration);
-
-// OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and the field client,
-// written to the store once the host has started. Neither is registered when the host runs to
-// generate its OpenAPI document, which needs no certificate, secret or database (ADR-ARCH-057
-// decision 9); the client is written only when the module has a database to write it to.
+// The Identity module, OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and the
+// field client, written to the store once the host has started. None of them is registered when the
+// host runs to generate its OpenAPI document, which needs no certificate, secret or database
+// (ADR-ARCH-057 decision 9: the stores, the delivery adapters and Turnstile are skipped then); the
+// client is written only when the module has a database to write it to.
 var withServer = !OpenIddictServer.IsDocumentGeneration;
 builder.Services.AddSingleton<FieldClientState>();
 if (withServer)
 {
+    // The Identity module, through its entry point, called by type (ADR-ARCH-034 §2), and not during
+    // document generation either (ADR-ARCH-057 decision 9). This host calls no other module, and no
+    // other host calls the Identity module (ADR-ARCH-058).
+    builder.Services.AddIdentityModule(builder.Configuration);
     builder.Services.AddOpenIddictServer(builder.Configuration, builder.Environment);
     if (builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
     {

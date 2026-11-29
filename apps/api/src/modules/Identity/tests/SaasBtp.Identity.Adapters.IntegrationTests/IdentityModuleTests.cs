@@ -12,14 +12,17 @@ using OpenIddict.Abstractions;
 using SaasBtp.Identity.Adapters;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
 
 /// <summary>
-/// The module's entry point on a host that has no configuration at all: startup, and the
-/// build-time OpenAPI generation that performs one, need neither a database nor a secret
-/// (ADR-ARCH-018 decision 5). And the destination list, a setting of the identity host
-/// (ADR-ARCH-055 decision 2), read when it is first used.
+/// The module's entry point on a host that has no configuration at all: without a connection string
+/// it registers no persistence, so that the host starts with no database (ADR-ARCH-018 decision 5);
+/// the identity host does not call it while it generates its OpenAPI document (ADR-ARCH-057
+/// decision 9). And the settings of the identity host it registers in every case, each read when it
+/// is first used: the destination list (ADR-ARCH-055 decision 2) and the Turnstile verifier's
+/// settings (ADR-ARCH-055 decision 1).
 /// </summary>
 public sealed class IdentityModuleTests
 {
@@ -136,6 +139,76 @@ public sealed class IdentityModuleTests
         Assert.Equal(franceListed, reader.Read("+33 6 12 34 56 78").IsSuccess);
         Assert.Equal("AWA@EXAMPLE.CI", reader.Read("awa@example.ci").Value.NormalizedValue);
         Assert.Contains("awa@example.ci", normalizer.Emails);
+    }
+
+    /// <summary>
+    /// With its settings and a connection string, the module registers the Turnstile verifier and the
+    /// accepted-token store once each, and one clock, all resolvable (the maintainer's decisions on F9
+    /// and F13: one registration method, the verifier outside the connection-string gate).
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_055_TheModuleRegistersTheTurnstileVerifierAndTheTokenStoreOnce()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddIdentityModule(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:SaasBtp"] = "Host=identity-module-tests.invalid;Database=none",
+            ["Contacts:Destinations:0"] = "+225",
+            ["Turnstile:SecretKey"] = TurnstileHarness.AlwaysFailingSecret,
+            ["Turnstile:Hostname"] = TurnstileHarness.Hostname,
+        }).Build());
+
+        Assert.Single(services, service => service.ServiceType == typeof(ITurnstileVerifier));
+        Assert.Single(services, service => service.ServiceType == typeof(ITurnstileTokenStore));
+        Assert.Single(services, service => service.ServiceType == typeof(TimeProvider));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ITurnstileVerifier>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ITurnstileTokenStore>());
+    }
+
+    /// <summary>
+    /// Without a connection string the verifier, which needs a secret and no database, is still
+    /// registered; the store, which needs the database, is not.
+    /// </summary>
+    [Fact]
+    public void ADR_ARCH_055_WithoutAConnectionStringTheVerifierIsRegisteredAndTheStoreIsNot()
+    {
+        var services = new ServiceCollection().AddIdentityModule(new ConfigurationBuilder().Build());
+
+        Assert.Single(services, service => service.ServiceType == typeof(ITurnstileVerifier));
+        Assert.DoesNotContain(services, service => service.ServiceType == typeof(ITurnstileTokenStore));
+    }
+
+    public static readonly TheoryData<string?, string?> InvalidTurnstileSettings = new()
+    {
+        { null, TurnstileHarness.Hostname },
+        { " ", TurnstileHarness.Hostname },
+        { TurnstileHarness.AlwaysFailingSecret, null },
+        { TurnstileHarness.AlwaysFailingSecret, "https://identity.saasbtp.test/" },
+        { TurnstileHarness.AlwaysFailingSecret, "203.0.113.7" },
+    };
+
+    /// <summary>A missing secret, or a hostname that is not a DNS name, fails when the verifier is first resolved, naming the settings.</summary>
+    [Theory]
+    [MemberData(nameof(InvalidTurnstileSettings))]
+    public async Task ADR_ARCH_055_MissingOrInvalidTurnstileSettingsFailWhenFirstResolved(string? secret, string? hostname)
+    {
+        var settings = new Dictionary<string, string?>();
+        if (secret is not null)
+            settings["Turnstile:SecretKey"] = secret;
+        if (hostname is not null)
+            settings["Turnstile:Hostname"] = hostname;
+        await using var provider = new ServiceCollection()
+            .AddIdentityModule(new ConfigurationBuilder().AddInMemoryCollection(settings).Build())
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        var exception = Assert.Throws<OptionsValidationException>(() => scope.ServiceProvider.GetRequiredService<ITurnstileVerifier>());
+        Assert.Contains("Turnstile:SecretKey", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Turnstile:Hostname", exception.Message, StringComparison.Ordinal);
+        if (secret is { Length: > 1 })
+            Assert.DoesNotContain(secret, exception.Message, StringComparison.Ordinal);
     }
 
     public static readonly TheoryData<string?> InvalidEntries = new(null, "", "225", "+999", "France");

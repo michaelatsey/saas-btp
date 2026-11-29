@@ -127,6 +127,19 @@ project in a deployment:
   one per variable, `Contacts__Destinations__0=+225` in production, and `Contacts__Destinations__0=+225`
   with `Contacts__Destinations__1=+33` in staging. With none, or one not written `+` then a known
   country code, reading the list fails and names `Contacts:Destinations`.
+- The Turnstile verifier (ADR-ARCH-055 decision 1) reads two settings, also when it is first used and
+  not at start: `Turnstile__SecretKey`, a secret, the secret key of the environment's one widget, and
+  `Turnstile__Hostname`, the identity host's own hostname, which Siteverify's answer must name
+  (ADR-ARCH-059 decision 7). The maintainer creates the widget in Cloudflare's dashboard per
+  environment and puts its secret in the `saas-btp-identity` Doppler project and in Bitwarden
+  (ADR-ARCH-055, Consequences). With a blank secret, or a hostname that is not a DNS host name,
+  resolving the verifier fails and names both settings.
+- The identity host does not register the Identity module at all while it generates its OpenAPI
+  document (ADR-ARCH-057 decision 9, `Program.cs`): an endpoint takes a module service with
+  `[FromServices]`, or through a parameter object, so that the document does not read it as the body.
+- `SaasBtp.Identity.Adapters.IntegrationTests` calls Cloudflare's real Siteverify with its test secret
+  keys (ADR-ARCH-055 decision 8): the tests need outbound HTTPS to `challenges.cloudflare.com`, and fail,
+  never skip or pass, when it is unreachable.
 
 ## Migrate
 
