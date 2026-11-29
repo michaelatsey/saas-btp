@@ -59,7 +59,7 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
         string[] tables =
         [
             "account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts",
-            "applications", "authorizations", "scopes", "tokens",
+            "applications", "authorizations", "contacts", "scopes", "tokens", "turnstile_tokens",
         ];
 
         Assert.All(tables, table => Assert.Contains($"relation:{table}", run.IdentitySchemaAfterFirstRun));

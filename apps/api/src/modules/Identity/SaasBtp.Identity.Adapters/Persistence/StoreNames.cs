@@ -3,13 +3,15 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.EntityFrameworkCore.Models;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
 
 /// <summary>
 /// The names of the tables in schema <c>identity</c>: those of
-/// <c>0005__identity__create_store_tables.sql</c> and of the accounts' contacts
-/// (<c>0007__identity__create_contacts_and_account_audit.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
+/// <c>0005__identity__create_store_tables.sql</c>, of the accounts' contacts
+/// (<c>0007__identity__create_contacts_and_account_audit.sql</c>) and of the accepted Turnstile tokens
+/// (<c>0008__identity__create_turnstile_tokens.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
 /// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
 /// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
 /// every column, key, foreign key and index name from it, so that a column the libraries add is
@@ -42,6 +44,7 @@ internal static class StoreNames
         [typeof(OpenIddictEntityFrameworkCoreScope<Guid>)] = "scopes",
         [typeof(OpenIddictEntityFrameworkCoreToken<Guid>)] = "tokens",
         [typeof(ContactRecord)] = "contacts",
+        [typeof(TurnstileTokenRecord)] = "turnstile_tokens",
     };
 
     /// <summary>

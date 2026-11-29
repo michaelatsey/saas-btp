@@ -2,6 +2,7 @@ using MicroKit.Domain.ValueObjects.Common;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
 
@@ -9,7 +10,8 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// The Identity module's database context, on the <c>identity</c> schema only (ADR-ARCH-034 §3,
 /// ADR-ARCH-053): ASP.NET Core Identity's accounts, claims, logins, tokens and passkeys, and
 /// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys, and the
-/// accounts' contacts (<see cref="ContactRecord"/>). It never
+/// accounts' contacts (<see cref="ContactRecord"/>) and the accepted Turnstile tokens
+/// (<see cref="TurnstileTokenRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
 /// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
 /// </summary>
@@ -45,6 +47,7 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.Entity<AccountUser>().Property(account => account.UpdatedBy).HasMaxLength(Actor.MaxLength);
 
         builder.ApplyConfiguration(new ContactConfiguration());
+        builder.ApplyConfiguration(new TurnstileTokenConfiguration());
 
         StoreNames.Apply(builder);
     }

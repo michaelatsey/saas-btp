@@ -14,20 +14,32 @@ internal sealed class ModuleServices : IAsyncDisposable
 
     private ModuleServices(ServiceProvider provider) => _provider = provider;
 
-    /// <summary>Registers the module on <paramref name="connectionString"/>, every registration validated.</summary>
-    public static ModuleServices Start(string connectionString)
+    /// <summary>
+    /// Registers the module on <paramref name="connectionString"/>, every registration validated. A
+    /// <paramref name="clock"/>, when given, is registered before the module, whose own registration of
+    /// the system clock then adds nothing; <paramref name="configure"/> then adds to this provider only,
+    /// after the module, such as a test's handlers on the Siteverify client, a test interceptor or a
+    /// capturing logger.
+    /// </summary>
+    public static ModuleServices Start(string connectionString, Action<IServiceCollection>? configure = null, TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         var services = new ServiceCollection();
         services.AddLogging();
+        if (clock is not null)
+            services.AddSingleton(clock);
         services.AddIdentityModule(Configuration(connectionString));
+        configure?.Invoke(services);
 
         return new ModuleServices(services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }));
     }
 
     /// <summary>
-    /// A configuration holding the connection string the module reads, and the destination list the
-    /// contact reader is built with (ADR-ARCH-055 decision 2, the staging list).
+    /// A configuration holding the connection string the module reads, the destination list the
+    /// contact reader is built with (ADR-ARCH-055 decision 2, the staging list), and the Turnstile
+    /// settings: Cloudflare's always-failing test secret, and a hostname of this test run's own
+    /// (ADR-ARCH-055 decision 8). A test that needs others sets them with
+    /// <c>Configure&lt;TurnstileOptions&gt;</c>.
     /// </summary>
     public static IConfiguration Configuration(string? connectionString) =>
         new ConfigurationBuilder()
@@ -36,6 +48,8 @@ internal sealed class ModuleServices : IAsyncDisposable
                 ["ConnectionStrings:SaasBtp"] = connectionString,
                 ["Contacts:Destinations:0"] = "+225",
                 ["Contacts:Destinations:1"] = "+33",
+                ["Turnstile:SecretKey"] = TurnstileHarness.AlwaysFailingSecret,
+                ["Turnstile:Hostname"] = TurnstileHarness.Hostname,
             })
             .Build();
 
