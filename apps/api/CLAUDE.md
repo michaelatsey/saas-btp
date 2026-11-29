@@ -126,7 +126,8 @@ project in a deployment:
   destination list of ADR-ARCH-055 decision 2, the country calling codes a phone number may have,
   one per variable, `Contacts__Destinations__0=+225` in production, and `Contacts__Destinations__0=+225`
   with `Contacts__Destinations__1=+33` in staging. With none, or one not written `+` then a known
-  country code, reading the list fails and names `Contacts:Destinations`.
+  country code, reading the list fails and names `Contacts:Destinations`; an SMS then fails to send,
+  before any request.
 - The Turnstile verifier (ADR-ARCH-055 decision 1) reads two settings, also when it is first used and
   not at start: `Turnstile__SecretKey`, a secret, the secret key of the environment's one widget, and
   `Turnstile__Hostname`, the identity host's own hostname, which Siteverify's answer must name
@@ -134,9 +135,32 @@ project in a deployment:
   environment and puts its secret in the `saas-btp-identity` Doppler project and in Bitwarden
   (ADR-ARCH-055, Consequences). With a blank secret, or a hostname that is not a DNS host name,
   resolving the verifier fails and names both settings.
+- The delivery port (ADR-ARCH-045) reads three groups, from the `saas-btp-identity` Doppler project
+  in a deployment, and checks them when the host starts, naming the setting and never its value:
+  - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and
+    `Messages__IdentityOrigin`: the placeholders of contract.md section 7 (`{nom}` at most 12
+    characters, `{tél}` in E.164, `{e-mail}`) and the identity host's `https` origin. Not secrets.
+  - `Delivery__Twilio__AccountSid` (`AC` then 32 hexadecimal digits), `Delivery__Twilio__ApiKeySid`
+    (`SK` then 32), `Delivery__Twilio__ApiKeySecret`, a secret, and `Delivery__Twilio__SenderId`, the
+    registered alphanumeric sender ID (1 to 11 ASCII letters, digits and spaces, at least one letter).
+  - `Delivery__Resend__ApiKey`, a secret, and `Delivery__Resend__From`, an address of the verified
+    domain, with or without a display name (`SaaS BTP <codes@...>`).
+
+  In Production each group is required: the host refuses to start without it. Elsewhere a group is
+  all or nothing: partly set, or with a value of the wrong form, it refuses the start; entirely unset,
+  the host starts, every send that needs it fails as not configured, with a warning, and outside
+  Development `/health/ready` reports `Degraded`, which is still HTTP 200 (staging runs without Twilio
+  until the sender ID is registered). The host starts with none of them when it generates its OpenAPI
+  document. The module reads the environment from the configuration's `environment` key; the host
+  refuses to start when that key, set by an application source such as an unprefixed `ENVIRONMENT`
+  variable, names an environment other than its own.
 - The identity host does not register the Identity module at all while it generates its OpenAPI
   document (ADR-ARCH-057 decision 9, `Program.cs`): an endpoint takes a module service with
   `[FromServices]`, or through a parameter object, so that the document does not read it as the body.
+- `Delivery__Twilio__BaseAddress` and `Delivery__Resend__BaseAddress` are for tests only: honoured in
+  Development as an `http` or `https` origin on a loopback host, where a test runs `ProviderStub`
+  (`apps/api/tests/SaasBtp.Testing`). Outside Development, either one set refuses the start; the
+  providers' addresses are constants of the adapters.
 - `SaasBtp.Identity.Adapters.IntegrationTests` calls Cloudflare's real Siteverify with its test secret
   keys (ADR-ARCH-055 decision 8): the tests need outbound HTTPS to `challenges.cloudflare.com`, and fail,
   never skip or pass, when it is unreachable.

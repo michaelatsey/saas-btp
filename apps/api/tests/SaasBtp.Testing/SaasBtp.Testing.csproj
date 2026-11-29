@@ -13,6 +13,11 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
+  <!-- The local stub of the delivery port's providers (ProviderStub.cs) is a Kestrel server. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <!-- The runner is started as its own process (Runner.cs). -->
   <ItemGroup>
     <ProjectReference Include="../../database/SaasBtp.Migrations/SaasBtp.Migrations.csproj" />

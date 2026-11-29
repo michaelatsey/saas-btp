@@ -1,7 +1,9 @@
 using System.Globalization;
+using MicroKit.Result;
 using Microsoft.Extensions.Time.Testing;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Features.Codes.Issue;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Ports;
@@ -29,6 +31,44 @@ internal sealed class FakeCodeHasher : ICodeHasher
 
     public bool Matches(string hash, string code) =>
         _made.TryGetValue(hash, out var made) && string.Equals(made, code, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// The delivery port's fake (BP-002 contract.md section 9: "Messages are delivered through a fake of
+/// the delivery port; the test reads what was sent, and to whom"): it records each send, the contact
+/// and the message, in order, and answers each with an identifier of its own (<c>fake-1</c>,
+/// <c>fake-2</c>, ...) or with the failure a test sets. What it recorded is read as sent with
+/// <see cref="Renderer"/>, on the settings of the test.
+/// </summary>
+internal sealed class FakeMessageDelivery : IMessageDelivery
+{
+    private readonly List<(Contact To, Message Message)> _sent = [];
+
+    /// <summary>The settings the fake renders with.</summary>
+    public static readonly MessageSettings Settings =
+        MessageSettings.Create("SaaS BTP", "+2252722204000", "operateur@saasbtp.ci", "https://id.saasbtp.ci").Value;
+
+    /// <summary>Every message sent, and to whom, in order.</summary>
+    public IReadOnlyList<(Contact To, Message Message)> Sent => _sent;
+
+    /// <summary>The renderer of <see cref="Settings"/>, to read a recorded message as sent.</summary>
+    public MessageRenderer Renderer { get; } = new(Settings);
+
+    /// <summary>The failure every later send answers, or null for a success.</summary>
+    public Error? Failure { get; set; }
+
+    public Task<Result<SentMessage>> SendAsync(Contact to, Message message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(message);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        _sent.Add((to, message));
+        Result<SentMessage> result = Failure is { } failure
+            ? failure
+            : new SentMessage("fake-" + _sent.Count.ToString(CultureInfo.InvariantCulture));
+        return Task.FromResult(result);
+    }
 }
 
 /// <summary>

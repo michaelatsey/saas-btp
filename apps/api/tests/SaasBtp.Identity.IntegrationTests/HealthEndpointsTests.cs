@@ -99,6 +99,25 @@ public sealed class HealthEndpointsTests(ReadinessDatabase database) : IClassFix
         Assert.Equal((HttpStatusCode.OK, "Healthy"), answers.Ready);
     }
 
+    /// <summary>
+    /// Staging runs without Twilio until the sender ID is registered (the maintainer's decision of
+    /// 2026-11-29, #342): an unset delivery group is reported Degraded, which ASP.NET Core answers 200,
+    /// so that readiness still holds (#292).
+    /// </summary>
+    [Fact]
+    public async Task InStagingWithoutTwilioTheHostIsReadyButDegraded()
+    {
+        var variables = HostSettings.Valid();
+        foreach (var name in HostSettings.TwilioGroup)
+            variables.Remove(name);
+        variables[ConnectionStringVariable] = database.Migrated.Database.IdentityConnectionString;
+
+        var answers = await AnswersAsync("Staging", variables, waitForRegistration: true);
+
+        Assert.Equal((HttpStatusCode.OK, "Healthy"), answers.Live);
+        Assert.Equal((HttpStatusCode.OK, "Degraded"), answers.Ready);
+    }
+
     private static async Task<((HttpStatusCode, string) Live, (HttpStatusCode, string) Ready)> AnswersAsync(
         string environment, IReadOnlyDictionary<string, string>? variables, bool waitForRegistration = false)
     {

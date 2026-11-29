@@ -32,6 +32,20 @@ var withServer = !OpenIddictServer.IsDocumentGeneration;
 builder.Services.AddSingleton<FieldClientState>();
 if (withServer)
 {
+    // The Identity module reads the host's environment from the configuration's `environment` key, the
+    // entry point taking nothing else (ADR-ARCH-034 §2). An application configuration source (an
+    // unprefixed ENVIRONMENT variable, a settings file) can set that key apart from the host's own
+    // environment, so the host refuses to start when the two differ, comparing them as it compares
+    // environments, without regard to case (#264, diff review D2).
+    var configuredEnvironment = builder.Configuration[HostDefaults.EnvironmentKey] is { Length: > 0 } name
+        ? name
+        : Environments.Production;
+    if (!string.Equals(configuredEnvironment, builder.Environment.EnvironmentName, StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            $"The configuration names the environment {configuredEnvironment}, but the host runs in {builder.Environment.EnvironmentName}: remove the configuration's 'environment' value, or make it the host's.");
+    }
+
     // The Identity module, through its entry point, called by type (ADR-ARCH-034 §2), and not during
     // document generation either (ADR-ARCH-057 decision 9). This host calls no other module, and no
     // other host calls the Identity module (ADR-ARCH-058).

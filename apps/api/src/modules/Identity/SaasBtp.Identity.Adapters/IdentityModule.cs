@@ -5,8 +5,10 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using SaasBtp.Identity.Adapters.Contacts;
+using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
@@ -64,14 +66,37 @@ public static class IdentityModule
     /// and no database. Both are read and validated when first resolved, never at start, so the host
     /// still starts with no setting.
     /// </para>
+    /// <para>
+    /// In both cases it also registers the delivery port, its Twilio and Resend adapters, their
+    /// settings, checked when the host starts, and their readiness check (ADR-ARCH-045). Those rules
+    /// depend on the host's environment, which it reads from the configuration's <c>environment</c>
+    /// key; the host refuses to start when that key and its own environment differ (<c>Program.cs</c>).
+    /// </para>
     /// </remarks>
     /// <param name="services">The identity host's service collection.</param>
     /// <param name="configuration">The identity host's configuration.</param>
     /// <returns>The same service collection.</returns>
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        return services.AddIdentityModule(configuration, EnvironmentOf(configuration));
+    }
+
+    /// <summary>
+    /// What <see cref="AddIdentityModule(IServiceCollection, IConfiguration)"/> registers, for the
+    /// environment named: the module's tests call it with the environment they need, sharing no state.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="environmentName">The host's environment (<c>Development</c>, <c>Staging</c>, <c>Production</c>).</param>
+    /// <returns>The same service collection.</returns>
+    internal static IServiceCollection AddIdentityModule(
+        this IServiceCollection services, IConfiguration configuration, string environmentName)
+    {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(environmentName);
 
         // The destination list of ADR-ARCH-055 decision 2, which every reading of a contact takes
         // (ADR-ARCH-052 decisions 1 and 4). Nothing else registers it or these options.
@@ -84,6 +109,11 @@ public static class IdentityModule
 
         services.AddTurnstileVerifier(configuration);
 
+        // The delivery port and its adapters (ADR-ARCH-045). The host does not call this method while
+        // it generates its OpenAPI document (ADR-ARCH-057 decision 9, Program.cs), so none of it is
+        // registered then.
+        services.AddDelivery(configuration, environmentName);
+
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -94,6 +124,17 @@ public static class IdentityModule
 
         return services;
     }
+
+    /// <summary>
+    /// The host's environment, read as the host reads it: the host configuration's
+    /// <c>environment</c> key (<see cref="HostDefaults.EnvironmentKey"/>), which
+    /// <c>ASPNETCORE_ENVIRONMENT</c> sets and which <c>WebApplication.CreateBuilder</c>'s configuration
+    /// includes, <c>Production</c> when it is absent, as the host's default is (Microsoft Learn,
+    /// "ASP.NET Core Generic Host", Set up host configuration; "Configuration in ASP.NET Core",
+    /// Default app configuration sources).
+    /// </summary>
+    private static string EnvironmentOf(IConfiguration configuration) =>
+        configuration[HostDefaults.EnvironmentKey] is { Length: > 0 } name ? name : Environments.Production;
 
     /// <summary>
     /// Maps the routes of the Identity module on the given route builder. The module has no slice
