@@ -83,15 +83,41 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Api -- --urls http://127.0.0.1:5
   health endpoints included, and the log names the setting. A local run points them at the
   staging project: a local http identity stack is not accepted.
 
-The identity host (ADR-ARCH-042 decision 1) starts with no setting. Its one dependency is the
-database its Identity context connects to, as `saasbtp_identity` (ADR-ARCH-053 decision 1), through
-`ConnectionStrings__SaasBtp`, read from its own Doppler project in a deployment: `/health/live`
-answers 200, and `/health/ready` answers 503 until that connection string points to a reachable
-database:
+The identity host (ADR-ARCH-042 decision 1) starts with no setting outside Production. Its one
+dependency is the database its Identity context connects to, as `saasbtp_identity` (ADR-ARCH-053
+decision 1), through `ConnectionStrings__SaasBtp`, read from its own Doppler project in a
+deployment: `/health/live` answers 200, and `/health/ready` answers 503 until that connection string
+points to a reachable database and the field client is registered:
 
 ```bash
 dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- --urls http://127.0.0.1:5081
 ```
+
+It runs OpenIddict's server (#271) and reads these settings, from the `saas-btp-identity` Doppler
+project in a deployment:
+
+- `Identity__FieldClient__RedirectUri`: the one redirect URI of the field client `saasbtp-field`,
+  an absolute `https` URI without a fragment (ADR-ARCH-059 decision 5). The host writes the client to
+  the store once it has started, in its own unit of work, and tries again every 5 s on a failure;
+  `/health/ready` answers 503 until it is written. In Production, a missing or invalid value refuses
+  the start; elsewhere the host starts, logs the refusal and is not ready.
+- `Identity__SigningCertificates__<n>` and `Identity__EncryptionCertificates__<n>`, secrets: each a PEM
+  bundle, the certificate followed by its unencrypted PKCS#8 private key (`-----BEGIN CERTIFICATE-----`
+  then the `PRIVATE KEY` block). A signing certificate holds an ECDSA key on P-256, so that tokens are
+  signed ES256 (ADR-ARCH-044 decisions 1 and 6), with the `digitalSignature` key usage or none; an
+  encryption certificate holds an RSA key, with the `keyEncipherment` key usage or none. Indexes 0
+  and 1 carry the two certificates of a rotation. In every environment a certificate of the wrong key
+  type, or a setting that is not such a bundle, refuses the start, naming the setting.
+- The host orders the signing certificates itself at start (ADR-ARCH-060): the valid ones, the
+  furthest `NotAfter` first, the first signing; then the not-yet-valid ones, published in the JWKS;
+  an expired one is not registered, and is logged. With certificates configured and none valid now,
+  the host refuses to start, in every environment.
+- Outside Production, a kind with no certificate gets OpenIddict's ephemeral key (ES256 for signing,
+  RSA-OAEP for encryption), lost at each restart. Outside Development, `/health/ready` then answers
+  503. In Production nothing replaces a missing certificate: the host refuses to start with none
+  (ID0085, ID0086), with no valid encryption certificate (ID0087), or with a certificate bearing the
+  subject of OpenIddict's development certificates.
+- OpenIddict requires HTTPS outside Development; a local run in Development is accepted over http.
 
 - The compose database gives `saasbtp_identity` no password (`20-role-passwords.sh` sets the
   other two): the role cannot log in locally, and a local run of the identity host answers

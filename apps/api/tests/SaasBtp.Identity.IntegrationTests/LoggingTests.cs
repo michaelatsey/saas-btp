@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
