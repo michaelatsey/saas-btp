@@ -1,0 +1,44 @@
+name: CI clients
+
+# The generated client packages, packages/api-client and packages/identity-client, against the
+# committed OpenAPI documents (ADR-ARCH-018 decision 4, ADR-ARCH-059 decision 11): regenerated
+# and compared with what is committed, checked for any reference to apps/api, and type-checked,
+# by scripts/ci/check-clients.sh. No path filter: a document changes in a pull request that
+# touches only apps/api, and that is the pull request this check must fail.
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  clients-check:
+    name: clients-check
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm version of the root package.json's packageManager field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the client packages against the committed OpenAPI documents
+        run: scripts/ci/check-clients.sh
