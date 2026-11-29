@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using MicroKit.Domain.Exceptions;
 using MicroKit.Domain.Services;
 using Email = MicroKit.Domain.ValueObjects.Common.Email;
 using MicroKit.Result;
@@ -134,7 +133,7 @@ public sealed class ContactReader : IDomainService
 
     private Contact? ReadEmail(string trimmed)
     {
-        if (!IsBareAddress(trimmed))
+        if (!BareAddress.Is(trimmed))
             return null;
 
         var normalized = _normalizeEmail(trimmed);
@@ -154,20 +153,6 @@ public sealed class ContactReader : IDomainService
         }
 
         return Contact.Email(trimmed, normalized);
-    }
-
-    /// <summary>Whether MicroKit.Domain's <see cref="Email"/> accepts <paramref name="trimmed"/>.</summary>
-    private static bool IsBareAddress(string trimmed)
-    {
-        try
-        {
-            _ = new Email(trimmed);
-            return true;
-        }
-        catch (DomainException)
-        {
-            return false;
-        }
     }
 
     /// <summary>Whether NFC changes one of the code points of <paramref name="text"/> taken alone.</summary>
