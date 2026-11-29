@@ -3,13 +3,17 @@
   <!--
     The Identity module's use cases, one vertical slice per use case, <Feature>/<UseCase>/: an
     endpoint and its handler; ports other than repositories in Ports/ (ADR-ARCH-034 §1). Every type
-    is internal (ADR-ARCH-034 §2). It holds no slice yet: the ASP.NET Core framework reference and
-    the InternalsVisibleTo items come with the first one, and SaasBtp.Identity.Features.Tests with
-    the first handler.
+    is internal (ADR-ARCH-034 §2). Its first handlers have no endpoint yet: the ASP.NET Core
+    framework reference comes with the first endpoint.
   -->
 
   <ItemGroup>
     <ProjectReference Include="../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
+  </ItemGroup>
+
+  <!-- ADR-ARCH-034 §2: the module's test projects only, as they need it. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="SaasBtp.Identity.Features.Tests" />
   </ItemGroup>
 
 </Project>

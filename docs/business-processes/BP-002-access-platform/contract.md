@@ -2,7 +2,7 @@
 id: BP-002-contract
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-11-28
+validated_on: 2026-11-29
 issue: 249
 applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
@@ -90,7 +90,7 @@ The facts the identity service keeps in schema `identity` (ADR-ARCH-053), not th
 |---|---|---|
 | Account | An ASP.NET Core Identity user whose identifier, a UUIDv7, is the `sub` | ADR-ARCH-042 decision 2, `naming.md` Aggregate identifiers |
 | Contact | Its account, its kind (phone or e-mail), its value as recorded, its normalized value (unique), when it was confirmed | ADR-ARCH-042 decision 2, ADR-ARCH-052, INV-ACCESS-10 |
-| Code challenge, one per normalized contact | The live code's hash, when it was sent and expires, whether it was used; the request times for the interval and the hourly limit; the consecutive failures and the lock's end | ADR-ARCH-042 decision 2, ADR-ARCH-046, ADR-ARCH-047 decision 1 |
+| Code challenge, one per normalized contact | The live code's hash, when it was sent and expires, whether it was used; the hashes of the codes it replaced within the rolling hour, so that each is answered as expired; the request times for the interval and the hourly limit; the consecutive failures and the lock's end | ADR-ARCH-042 decision 2, ADR-ARCH-046, ADR-ARCH-047 decision 1 |
 | Stronger factor | The ten codes' salted hashes, which are used; the failure counts per session, per contact and account-wide | ADR-ARCH-048 decision 1, ADR-ARCH-047 decision 3 |
 | Factor proof | The session, the operation, its target, when it expires (5 minutes), whether it was used | ADR-ARCH-048 decision 6 |
 | Session | An OpenIddict authorization, created by the authorization endpoint's pass-through, and its tokens; the contact the session was signed in with | ADR-ARCH-044 decision 2, ADR-ARCH-059 decision 4 |
