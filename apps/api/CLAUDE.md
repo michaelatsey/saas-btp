@@ -96,6 +96,11 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- --urls http://127.0.
 - The compose database gives `saasbtp_identity` no password (`20-role-passwords.sh` sets the
   other two): the role cannot log in locally, and a local run of the identity host answers
   `/health/ready` with 503.
+- The identity host reads one setting, not a secret, when it is first used and not at start: the
+  destination list of ADR-ARCH-055 decision 2, the country calling codes a phone number may have,
+  one per variable, `Contacts__Destinations__0=+225` in production, and `Contacts__Destinations__0=+225`
+  with `Contacts__Destinations__1=+33` in staging. With none, or one not written `+` then a known
+  country code, reading the list fails and names `Contacts:Destinations`.
 
 ## Migrate
 

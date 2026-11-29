@@ -20,6 +20,12 @@ the domain, not a feature.
   explicitly and record why in an ADR.
 - **Check the container before registering a service.** Search for an existing
   registration first; never add a second one that wins by ordering.
+- **Build on the copied MicroKit before writing a building block.** Before writing an
+  entity or aggregate base, a value object, a business rule, a result or validation
+  error, a unit of work or a pagination type, look in `libraries/MicroKit.*` and use what
+  is there (ADR-ARCH-035). A plan names the MicroKit types the change builds on, or why
+  none fits. If the change needs a MicroKit library that is not copied yet, stop and say
+  so: which libraries are copied, and how, is decided by ADR-ARCH-035 §2 and ADR-ARCH-037.
 - **Read the provider's current documentation before wiring an external
   service.** Keys, headers and endpoints change without notice, and both the
   repository and any model's knowledge of them are dated. Never configure a

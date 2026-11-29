@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Unit tests of the Identity module's domain (ADR-ARCH-034 §6), on the test stack of ADR-ARCH-021:
+    no data access, web or test container package (UnitTestsUseNoInfrastructure). The Domain
+    grants no InternalsVisibleTo (ADR-ARCH-034 §2), so these tests use its public surface only.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- CA1707: test names carry the identifier they prove, with underscores
+         (BP002_AC_10_..., INV_ACCESS_10_...), as issues-convention.md §12 states. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="FsCheck.Xunit.v3" />
+    <!-- The normalizer ADR-ARCH-052 decision 3 names, UpperInvariantLookupNormalizer, so that
+         e-mail addresses are proved on the form the module compares them on. The Domain itself
+         cannot reference it (DomainDependsOnNoInfrastructure: its namespace is
+         Microsoft.AspNetCore.Identity); it is given to the reader as a function. -->
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

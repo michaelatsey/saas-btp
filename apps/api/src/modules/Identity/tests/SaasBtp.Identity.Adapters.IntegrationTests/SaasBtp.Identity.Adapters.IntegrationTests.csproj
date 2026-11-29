@@ -2,17 +2,20 @@
 
   <!--
     Integration tests of the Identity module's adapters (ADR-ARCH-034 §6): the entry point's own
-    test, that it registers and maps with no configuration (ADR-ARCH-018 decision 5), and the tests
-    against PostgreSQL migrated by the runner of ADR-ARCH-053: the mapping test of the context
-    (decision 2), the grants and row level security of schema identity per role (decisions 1, 3, 5
-    and Consequences), the session function's cases (decision 5), and an operator passkey round
-    trip through the context (Consequences).
+    tests, that it registers and maps with no configuration (ADR-ARCH-018 decision 5) and that it
+    reads the destination list setting when the list is first resolved (ADR-ARCH-055 decision 2),
+    and the tests against PostgreSQL migrated by the runner of ADR-ARCH-053: the mapping test of the
+    context (decision 2), the grants and row level security of schema identity per role (decisions
+    1, 3, 5 and Consequences), the session function's cases (decision 5), and an operator passkey
+    round trip through the context (Consequences).
   -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- CA1707: a self-test of the mapping comparison is named after the test it checks, with an
-         underscore (MappingMatchesMigratedSchema_...), as in the Access module's tests. -->
+         underscore (MappingMatchesMigratedSchema_...), as in the Access module's tests; and test
+         names carry the identifier they prove (ADR_ARCH_055_...), as issues-convention.md §12
+         states. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
 

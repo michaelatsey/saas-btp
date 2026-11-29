@@ -4,7 +4,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Persistence;
+using SaasBtp.Identity.Domain.Contacts;
 
 namespace SaasBtp.Identity.Adapters;
 
@@ -43,6 +46,10 @@ public static class IdentityModule
     /// OpenAPI document at build time, with neither a database nor a secret (ADR-ARCH-018 decision 5),
     /// and its readiness check answers that the database is not reachable.
     /// </para>
+    /// <para>
+    /// In both cases it registers the destination list of ADR-ARCH-055 decision 2, read and validated
+    /// when it is first resolved, never at start, so the host still starts with no setting.
+    /// </para>
     /// </remarks>
     /// <param name="services">The identity host's service collection.</param>
     /// <param name="configuration">The identity host's configuration.</param>
@@ -51,6 +58,15 @@ public static class IdentityModule
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+
+        // The destination list of ADR-ARCH-055 decision 2, which every reading of a contact takes
+        // (ADR-ARCH-052 decisions 1 and 4). Nothing else registers it or these options.
+        services.AddOptions<ContactDestinationsOptions>()
+            .Bind(configuration.GetSection(ContactDestinationsOptions.Section))
+            .Validate(options => DestinationList.Create(options.Destinations).IsSuccess,
+                "Contacts:Destinations must list at least one country calling code, each written + then its digits (+225).");
+        services.AddSingleton(provider =>
+            DestinationList.Create(provider.GetRequiredService<IOptions<ContactDestinationsOptions>>().Value.Destinations).Value);
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
