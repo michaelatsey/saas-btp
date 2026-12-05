@@ -41,8 +41,8 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         // The creator sets the account's UUIDv7 (AccountUser); the database never generates it.
         builder.Entity<AccountUser>().Property(account => account.Id).ValueGeneratedNever();
 
-        // The account's audit actors, MicroKit's Actor at most Actor.MaxLength long; nullable for now
-        // (AccountUser), as 0007 adds them.
+        // The account's audit actors, MicroKit's Actor at most Actor.MaxLength long (0007); the creator
+        // is required and the updater nullable, from AccountUser's types (0010).
         builder.Entity<AccountUser>().Property(account => account.CreatedBy).HasMaxLength(Actor.MaxLength);
         builder.Entity<AccountUser>().Property(account => account.UpdatedBy).HasMaxLength(Actor.MaxLength);
 

@@ -29,11 +29,11 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// <para>
 /// For a person, it is the row of the domain's <c>Account</c>: the accounts' repository sets its
 /// identifier from the account's <c>AccountId</c>, and its audit values from the root (sql.md "Audit /
-/// lifecycle"). The four audit columns are nullable for now, in the mapping as in the schema: they
-/// were added to an existing table, and ADR-ARCH-019 splits adding a NOT NULL column across releases.
-/// Every code path that creates an Identity user sets <see cref="CreatedAt"/> and
-/// <see cref="CreatedBy"/> (the repository for a person; an operator's creation, ADR-ARCH-050, its own
-/// sub-issue), so that #335 can make them required.
+/// lifecycle"). <see cref="CreatedAt"/> and <see cref="CreatedBy"/> are required, in the mapping as in
+/// the schema (0010): every code path that creates an Identity user sets them (the repository for a
+/// person; an operator's creation, ADR-ARCH-050, its own sub-issue), and the compiler refuses a new
+/// record without them. <see cref="UpdatedAt"/> and <see cref="UpdatedBy"/> are null until the
+/// account's first modification.
 /// </para>
 /// </remarks>
 internal sealed class AccountUser : IdentityUser<Guid>
@@ -42,10 +42,10 @@ internal sealed class AccountUser : IdentityUser<Guid>
     public AccountUser() => Id = GuidId.New().Value;
 
     /// <summary>When the account was created, at offset zero.</summary>
-    public DateTimeOffset? CreatedAt { get; set; }
+    public required DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Who created it: the actor's stored value, read back with <c>Actor.Restore</c>.</summary>
-    public string? CreatedBy { get; set; }
+    public required string CreatedBy { get; set; }
 
     /// <summary>When it was last modified, at offset zero; null until its first modification.</summary>
     public DateTimeOffset? UpdatedAt { get; set; }

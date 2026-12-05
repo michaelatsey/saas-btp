@@ -65,20 +65,19 @@ internal sealed class AccountRepository(
 
         // Checked before the domain sees them: audit values this code never writes are stored data at
         // fault, not an argument (Account.Restore would otherwise refuse an update stamp earlier than
-        // the creation with an ArgumentOutOfRangeException).
+        // the creation with an ArgumentOutOfRangeException). The creation audit is never missing: the
+        // schema requires it (0010).
         var account = rows[0];
-        if (account.CreatedAt is not { } createdAt
-            || account.CreatedBy is not { } createdBy
-            || account.UpdatedAt.HasValue != account.UpdatedBy is not null
-            || account.UpdatedAt < createdAt)
+        if (account.UpdatedAt.HasValue != account.UpdatedBy is not null
+            || account.UpdatedAt < account.CreatedAt)
         {
             throw new InvalidOperationException($"The stored audit of account {account.Id} is not one this module writes.");
         }
 
         return Account.Restore(
             new AccountId(account.Id),
-            createdAt,
-            Actor.Restore(createdBy),
+            account.CreatedAt,
+            Actor.Restore(account.CreatedBy),
             account.UpdatedAt,
             account.UpdatedBy is null ? null : Actor.Restore(account.UpdatedBy),
             rows.Select(row => new AccountContact(reader.Restore(row.Kind, row.Value, row.NormalizedValue), row.ConfirmedAt)));
