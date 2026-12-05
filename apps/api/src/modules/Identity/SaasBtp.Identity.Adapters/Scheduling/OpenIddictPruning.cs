@@ -8,37 +8,44 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 
 /// <summary>
 /// Prunes OpenIddict's tokens, then its authorizations, that are revoked, redeemed or expired and older
-/// than 14 days, with OpenIddict's own pruning (ADR-ARCH-053 decision 6): <c>PruneAsync</c> on the token
-/// manager, then on the authorization manager, in one unit of work, tokens (f) before authorizations (g)
-/// as ADR-ARCH-057 decision 5 orders them.
+/// than 14 days (ADR-ARCH-053 decision 6): <c>PruneAsync</c> on the token manager, then on the
+/// authorization manager, in one unit of work, tokens (f) before authorizations (g) as ADR-ARCH-057
+/// decision 5 orders them. Both reach the identity host's stores, which keep OpenIddict 7.9.0's selection
+/// and replace its statements (ADR-ARCH-061 decision 4).
 /// </summary>
 /// <remarks>
 /// <para>
-/// OpenIddict.EntityFrameworkCore 7.9.0 measures the age on the entry's creation date (threshold = the
-/// clock minus 14 days, strictly before) and reads its state as it is now. A token goes when it is not
-/// valid or inactive, its authorization is not valid, or it has expired; an authorization goes when it is
-/// not valid, or ad-hoc, and none of its tokens is left. A valid ad-hoc authorization older than 14 days
-/// with no token left therefore goes too: it has no refresh token to continue with, and
-/// <c>identity.session_is_active</c> answers false once it is gone. With bulk operations, the default on
-/// EF Core 10, both run batches of 1000 through <c>ExecuteDeleteAsync</c> on the module's context,
-/// opening no transaction of their own, so they run in this unit of work.
+/// The age is measured on the entry's creation date (threshold = the clock minus 14 days, strictly
+/// before), and its state read as it is now. A token goes when it is not valid or inactive, its
+/// authorization is not valid, or it has expired; an authorization goes when it is not valid, or ad-hoc,
+/// and none of its tokens is left. A valid ad-hoc authorization older than 14 days with no token left
+/// therefore goes too: it has no refresh token to continue with, and <c>identity.session_is_active</c>
+/// answers false once it is gone. Each phase runs batches of at most 1,000 rows, each locked in ascending
+/// identifier with <c>skip locked</c>, then deleted, on the module's context and in this unit of work; a
+/// phase ends at its first batch that locks no row, or after 1,000 batches. An authorization batch deletes
+/// only those of its locked authorizations that still have no token.
 /// </para>
 /// <para>
 /// Before pruning, the job reads the database's actual <c>deadlock_timeout</c> and sets the
 /// transaction's <c>lock_timeout</c> to half of it, at least 1 ms (<c>set_config(..., true)</c>, which
-/// ends with the transaction). When the bulk prune meets a row a request holds (a request revoking a
-/// session's tokens through <c>RevokeByAuthorizationIdAsync</c>, today on a reused refresh token), the
-/// prune usually gives up before PostgreSQL checks for a deadlock, its unit of work rolls back, the
-/// scheduler logs it, and the next run takes the work again (contract.md §5). Both settings are whole
-/// milliseconds and a <c>lock_timeout</c> of 0 turns it off: at <c>deadlock_timeout</c>'s 1 ms minimum
-/// the lock timeout equals it, and the job logs a Warning (#266, Done when 4). OpenIddict's bulk
-/// statements lock their rows in no order PostgreSQL guarantees; that remaining exposure to ADR-ARCH-057
-/// decision 5 is #346's, for an ADR to settle.
+/// ends with the transaction). The prune skips the rows another transaction holds, a request revoking a
+/// session's tokens for one, and leaves them to a later run; it waits on no row it changes, so it meets
+/// another unit of work in the lock order of ADR-ARCH-057 decision 5 without a cycle (ADR-ARCH-061
+/// decision 4). It can still wait on a table lock, and gives up there before PostgreSQL checks for a
+/// deadlock: its unit of work rolls back, the scheduler logs it, and the next run takes the work again
+/// (contract.md §5). ADR-ARCH-061 decision 4 names its other wait, any lock PostgreSQL's check of
+/// <c>fk_tokens__authorizations</c> takes when an authorization is deleted, also bounded by the lock
+/// timeout; and it records as a known limit that a request meeting a row the prune holds waits until the
+/// prune's transaction ends, bounded only by the run, such as a new token whose foreign key check meets an
+/// authorization the prune holds (a wait the module's tests observe; that the check takes <c>for key
+/// share</c>, decision 4 notes, the PostgreSQL pages it read do not state). Both settings are whole milliseconds and a <c>lock_timeout</c> of 0 turns it off: at
+/// <c>deadlock_timeout</c>'s 1 ms minimum the lock timeout equals it, and the job logs a Warning (#266,
+/// Done when 4).
 /// </para>
 /// <para>
-/// After one failed statement, OpenIddict's loop goes on, each later batch failing on the aborted
-/// transaction, and throws every error as one <see cref="AggregateException"/> after its loop; the job
-/// lets it go.
+/// The stores catch nothing: the first failed statement ends the prune with its exception, the
+/// authorization phase is not run after a failed token phase, and the job lets the exception go, so that
+/// the unit of work rolls back, both phases' deletions included.
 /// </para>
 /// </remarks>
 internal sealed partial class OpenIddictPruning(

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
+using SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Scheduling;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
@@ -9,15 +10,16 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests.Scheduling;
 
 /// <summary>
 /// The scheduler's OpenIddict pruning job (ADR-ARCH-053 decision 6, #266 Done when 3 and 4), run alone
-/// through the scheduler's per-job path: OpenIddict's own <c>PruneAsync</c>, tokens then authorizations,
-/// at the clock minus 14 days, measured on the entry's creation date; under a lock timeout of half the
+/// through the scheduler's per-job path: the host stores' <c>PruneAsync</c> (ADR-ARCH-061 decision 4), with
+/// OpenIddict's selection, tokens then authorizations, at the clock minus 14 days, measured on the entry's creation date; under a lock timeout of half the
 /// database's <c>deadlock_timeout</c>.
 /// </summary>
 /// <remarks>
-/// It may run in parallel: the clock is a fake started at the real now, so the threshold is at least
-/// 12 days back, and every other test of the assembly writes OpenIddict rows created now. Only this
-/// class's rows are older, and its tests run one after the other.
+/// In the prune collection, with every other test that prunes or reads which old rows a prune selects
+/// (ADR-ARCH-061): the clock is a fake started at the real now, so the threshold is at least 12 days back,
+/// and every test outside that collection writes OpenIddict rows created now.
 /// </remarks>
+[Collection(OldEntries.Name)]
 public sealed class OpenIddictPruningTests(IdentityDatabase database)
 {
     private const string Job = nameof(OpenIddictPruning);
@@ -146,15 +148,14 @@ public sealed class OpenIddictPruningTests(IdentityDatabase database)
     }
 
     /// <summary>
-    /// The prune gives up on a row a request holds (Done when 4): a revoked authorization 15 days old with
-    /// no token, held <c>for update</c> by another transaction, and an unrelated revoked token 15 days old
-    /// that nothing holds. The token prune deletes the token, then the authorization prune times out:
-    /// the run fails with <c>lock_not_available</c> (55P03), and its unit of work rolls back, so both rows
-    /// are still there. Once the holder rolls back, the next run prunes both. No time bound but the hang
-    /// guard: the ordering against <c>deadlock_timeout</c> is the settings tests'.
+    /// The prune skips a row a request holds and leaves it to the next run (ADR-ARCH-061 decision 4, which
+    /// supersedes the wait and the 55P03 of ADR-ARCH-057 here): a revoked authorization 15 days old with no
+    /// token, held <c>for update</c> by another transaction, and an unrelated revoked token 15 days old that
+    /// nothing holds. The run succeeds: the token is deleted, the held authorization skipped and kept. Once
+    /// the holder rolls back, the next run prunes it.
     /// </summary>
     [Fact]
-    public async Task ADR_ARCH_057_ThePruneGivesUpOnAHeldRowAndLeavesItToTheNextRun()
+    public async Task ADR_ARCH_061_ThePruneSkipsAHeldRowAndLeavesItToTheNextRun()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var now = NowToTheMicrosecond();
@@ -172,16 +173,14 @@ public sealed class OpenIddictPruningTests(IdentityDatabase database)
             await select.ExecuteScalarAsync(cancellationToken);
         }
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(() => RunJobAsync(module, Job));
-        Assert.NotNull(FindSqlState(failure, PostgresErrorCodes.LockNotAvailable));
+        await RunJobAsync(module, Job);
         Assert.True(await AuthorizationExistsAsync(database, authorization));
-        Assert.True(await TokenExistsAsync(database, token));
+        Assert.False(await TokenExistsAsync(database, token));
 
         await hold.RollbackAsync(cancellationToken);
         await RunJobAsync(module, Job);
 
         Assert.False(await AuthorizationExistsAsync(database, authorization));
-        Assert.False(await TokenExistsAsync(database, token));
     }
 
     /// <summary>
