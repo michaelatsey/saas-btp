@@ -12,6 +12,7 @@ using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
+using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
@@ -52,6 +53,14 @@ public static class IdentityModule
     /// repository, scoped, the accepted Turnstile tokens' store, scoped (ADR-ARCH-055 decision 1), and
     /// the system clock unless a clock is registered already. None of these opens a connection when it is
     /// registered or resolved.
+    /// </para>
+    /// <para>
+    /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
+    /// jobs every minute on that clock, each in a unit of work of its own without a subject, its first
+    /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6), then
+    /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1). Later work adds a job with
+    /// <c>AddScheduledJob</c>. The scheduler is not registered while the host generates its OpenAPI
+    /// document, since the host does not call this method then.
     /// </para>
     /// <para>
     /// Without it, the module registers none of these: the identity host starts with no database
@@ -204,5 +213,12 @@ public static class IdentityModule
             .AddCore(options => options.UseEntityFrameworkCore()
                 .UseDbContext<IdentityStoreDbContext>()
                 .ReplaceDefaultEntities<Guid>());
+
+        // The scheduler and its jobs (contract.md §5, #266), each job run in a unit of work of the
+        // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6), then the expired Turnstile tokens
+        // (ADR-ARCH-055 decision 1). Nothing else registers any of them.
+        services.AddScheduler()
+            .AddScheduledJob<OpenIddictPruning>()
+            .AddScheduledJob<TurnstileTokenPruning>();
     }
 }

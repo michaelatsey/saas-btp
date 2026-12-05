@@ -13,6 +13,7 @@ using SaasBtp.Identity.Adapters;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Features.Ports;
+using Jobs = SaasBtp.Identity.Adapters.Scheduling;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
 
@@ -194,6 +195,27 @@ public sealed class IdentityModuleTests
         await using var scope = provider.CreateAsyncScope();
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ITurnstileVerifier>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ITurnstileTokenStore>());
+    }
+
+    /// <summary>
+    /// With a connection string, the module registers its scheduler as the one hosted service of that
+    /// type, and its two jobs in order, the OpenIddict pruning then the Turnstile one (contract.md §5,
+    /// #266); without one, neither, since a job runs in a unit of work. The identity host does not call
+    /// the entry point while it generates its OpenAPI document (<c>Program.cs</c>), so the scheduler is
+    /// not registered then either.
+    /// </summary>
+    [Fact]
+    public void ContractSection5_TheSchedulerAndItsJobsAreRegisteredOnlyWithAConnectionString()
+    {
+        var withDatabase = new ServiceCollection().AddIdentityModule(ModuleServices.Configuration("Host=identity-module-tests.invalid;Database=none"));
+        var withoutDatabase = new ServiceCollection().AddIdentityModule(new ConfigurationBuilder().Build());
+
+        Assert.Single(withDatabase, service => service.ServiceType == typeof(IHostedService) && service.ImplementationType == typeof(Jobs.Scheduler));
+        Assert.Equal(
+            [nameof(Jobs.OpenIddictPruning), nameof(Jobs.TurnstileTokenPruning)],
+            withDatabase.Select(service => service.ImplementationInstance).OfType<Jobs.ScheduledJob>().Select(job => job.Name));
+        Assert.DoesNotContain(withoutDatabase, service => service.ImplementationType == typeof(Jobs.Scheduler));
+        Assert.DoesNotContain(withoutDatabase, service => service.ImplementationInstance is Jobs.ScheduledJob);
     }
 
     /// <summary>
