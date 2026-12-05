@@ -7,10 +7,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using OpenIddict.EntityFrameworkCore.Models;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.Turnstile;
@@ -47,7 +49,9 @@ public static class IdentityModule
     /// transaction, and no transaction sets <c>app.user_id</c> (ADR-ARCH-053 decision 4). On that context
     /// it registers ASP.NET Core Identity's core with its EF Core stores, on schema version 3
     /// (ADR-ARCH-042 decision 2, ADR-ARCH-050), and OpenIddict's core with its EF Core stores, with
-    /// <c>Guid</c> keys (ADR-ARCH-053 decision 2). The context is not pooled and its failures are not
+    /// <c>Guid</c> keys (ADR-ARCH-053 decision 2), its token, authorization and application stores replaced
+    /// by the host's, which lock the rows of their bulk statements in ascending identifier and refuse the
+    /// methods no unit of work calls (ADR-ARCH-061 decisions 1 and 3). The context is not pooled and its failures are not
     /// retried. It then registers the contact reader, scoped, built from the destination list and the
     /// container's <c>ILookupNormalizer.NormalizeEmail</c> (ADR-ARCH-052 decision 4), the accounts'
     /// repository, scoped, the accepted Turnstile tokens' store, scoped (ADR-ARCH-055 decision 1), and
@@ -57,7 +61,8 @@ public static class IdentityModule
     /// <para>
     /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
     /// jobs every minute on that clock, each in a unit of work of its own without a subject, its first
-    /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6), then
+    /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6, in
+    /// batches that skip the rows another transaction holds, ADR-ARCH-061 decision 4), then
     /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1). Later work adds a job with
     /// <c>AddScheduledJob</c>. The scheduler is not registered while the host generates its OpenAPI
     /// document, since the host does not call this method then.
@@ -210,13 +215,32 @@ public static class IdentityModule
         services.AddScoped<ITurnstileTokenStore, TurnstileTokenStore>();
 
         services.AddOpenIddict()
-            .AddCore(options => options.UseEntityFrameworkCore()
-                .UseDbContext<IdentityStoreDbContext>()
-                .ReplaceDefaultEntities<Guid>());
+            .AddCore(options =>
+            {
+                options.UseEntityFrameworkCore()
+                    .UseDbContext<IdentityStoreDbContext>()
+                    .ReplaceDefaultEntities<Guid>();
+
+                // The host's token, authorization and application stores, whose bulk statements lock their
+                // rows in ascending identifier (ADR-ARCH-061 decision 3), in place of OpenIddict's, with the
+                // default Scoped lifetime. The order matters: ReplaceDefaultEntities<Guid>() itself replaces
+                // these three closed store interfaces with OpenIddict's own stores (OpenIddict 7.9.0,
+                // OpenIddictEntityFrameworkCoreBuilder.cs lines 77 to 116), and each Replace*Store below
+                // replaces that descriptor in turn (OpenIddictCoreBuilder.cs lines 92, 172 and 332): called
+                // before it, they would be silently overwritten. Each interface keeps one descriptor.
+                options.ReplaceTokenStore<OpenIddictEntityFrameworkCoreToken<Guid>, IdentityTokenStore>()
+                    .ReplaceAuthorizationStore<OpenIddictEntityFrameworkCoreAuthorization<Guid>, IdentityAuthorizationStore>()
+                    .ReplaceApplicationStore<OpenIddictEntityFrameworkCoreApplication<Guid>, IdentityApplicationStore>();
+            });
+
+        // The bound of a prune phase, read by the token and the authorization stores (ADR-ARCH-061
+        // decision 4). Nothing else registers it.
+        services.AddSingleton(OpenIddictPruneBatch.Default);
 
         // The scheduler and its jobs (contract.md §5, #266), each job run in a unit of work of the
-        // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6), then the expired Turnstile tokens
-        // (ADR-ARCH-055 decision 1). Nothing else registers any of them.
+        // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
+        // ADR-ARCH-061 decision 4), then the expired Turnstile tokens (ADR-ARCH-055 decision 1). Nothing
+        // else registers any of them.
         services.AddScheduler()
             .AddScheduledJob<OpenIddictPruning>()
             .AddScheduledJob<TurnstileTokenPruning>();

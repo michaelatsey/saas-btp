@@ -115,9 +115,10 @@ internal sealed partial class Scheduler(
     }
 
     /// <summary>
-    /// Logs a job's failure. An aggregate, which OpenIddict's bulk prune throws with up to about 1000
-    /// errors once one statement fails, is logged by the count of its errors and the first one that holds
-    /// a database error with a SQLSTATE (the first one when none does), not whole every minute.
+    /// Logs a job's failure. An aggregate, which a job may throw (OpenIddict's own bulk prune did, with up
+    /// to about 1000 errors once one statement failed, before the identity host's stores replaced it,
+    /// ADR-ARCH-061 decision 4), is logged by the count of its errors and the first one that holds a
+    /// database error with a SQLSTATE (the first one when none does), not whole every minute.
     /// </summary>
     private void LogFailure(string job, Exception exception)
     {

@@ -68,7 +68,7 @@ internal sealed class FailingOnceJob(JobLog log) : IScheduledJob
 
 /// <summary>
 /// Throws an <see cref="AggregateException"/> of <see cref="Count"/> errors, the second a database error
-/// with a SQLSTATE, as OpenIddict's bulk prune does once a statement fails.
+/// with a SQLSTATE, as OpenIddict's own bulk prune did once a statement failed (before ADR-ARCH-061 decision 4).
 /// </summary>
 internal sealed class AggregateFailingJob(JobLog log) : IScheduledJob
 {

@@ -94,7 +94,7 @@ public sealed class SchedulerTests(IdentityDatabase database)
     }
 
     /// <summary>
-    /// OpenIddict's bulk prune throws, once one statement fails, an aggregate of up to about 1000 errors:
+    /// A job that throws an aggregate (OpenIddict's own bulk prune did, before ADR-ARCH-061 decision 4):
     /// the entry names the job, their count, and the first that holds a database error, and no other.
     /// </summary>
     [Fact]
