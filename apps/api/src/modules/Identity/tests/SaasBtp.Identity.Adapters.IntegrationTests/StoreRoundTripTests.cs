@@ -19,7 +19,7 @@ public sealed class StoreRoundTripTests(IdentityDatabase database)
     {
         await using var module = ModuleServices.Start(database.Identity);
         // Every writer of an Identity user sets its creation audit (sql.md "Audit / lifecycle"), which
-        // #335 makes required.
+        // the record and the schema require.
         var account = new AccountUser
         {
             UserName = $"person-{Guid.NewGuid():N}",

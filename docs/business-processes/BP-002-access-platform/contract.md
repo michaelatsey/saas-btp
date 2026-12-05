@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-11-29
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -40,6 +40,15 @@ Parts of the applied ADRs that are history and not applied here:
   ADR-ARCH-059 decision 10, on the maintainer's explicit acceptance).
 - ADR-ARCH-055 decision 1, the field client's bullet: the sign-in page "loaded in a WebView" (amended
   by ADR-ARCH-059 decision 7).
+- ADR-ARCH-053 decision 6 and ADR-ARCH-044 decision 7, OpenIddict's own pruning statement (partly
+  superseded by ADR-ARCH-061 decisions 3 and 4); ADR-ARCH-044 decision 3, the reuse alone ending a
+  session (extended to a replayed code, and narrowed, by ADR-ARCH-061 decisions 7 and 8), and decision
+  5, "its authorization and its tokens are revoked" (a session ended by its authorization,
+  ADR-ARCH-061 decision 9); ADR-ARCH-057 decision 5, no order within (f) and (g), the reuse's placement
+  and "a deadlock ... is a defect" without exception, and decision 4's re-read `for share` in a unit
+  of work that changes (g) (amended by ADR-ARCH-061 decisions 2, 6 and 8); ADR-ARCH-059 decision 4,
+  the code exchange placed only when it succeeds (extended to a rejected exchange by ADR-ARCH-061
+  decision 7).
 
 ADR-ARCH-041 is not applied: it is superseded wholly by ADR-ARCH-043 from the deployment of the
 identity service, on which BP-002 runs (ADR-ARCH-042 decision 7).
@@ -173,7 +182,10 @@ decision 4). With `code`, `redirect_uri`, `code_verifier`, `client_id` and, for 
 client assertion (`private_key_jwt`). Answered with `access_token` (audience `saasbtp-api`),
 `token_type` Bearer, `expires_in` 600, `refresh_token` and `scope`. A code is valid 5 minutes,
 OpenIddict's default kept by ADR-ARCH-059 decision 4, and redeemed once; a wrong verifier, a used or
-expired code, or a client assertion that fails is answered in OAuth 2.0's format (RFC 6749 §5.2). An
+expired code, or a client assertion that fails is answered in OAuth 2.0's format (RFC 6749 §5.2). A
+code used more than once within its 5 minutes, by a second exchange after the first or racing it,
+also ends the session the first exchange began; presented again after them, it is refused as
+expired and ends no session (ADR-ARCH-061 decision 7). An
 authorization whose code is never exchanged is not a session: it is neither listed nor counted, and
 the scheduler revokes it once its code has expired.
 
@@ -327,7 +339,8 @@ reading it. The proof compares whole responses with and without an account (ADR-
 ## 5. Failure, retry and concurrency
 
 - **Locks.** Every unit of work of the identity host takes its locks in the order of ADR-ARCH-057
-  decision 5, the token endpoint's included, with the sign-in's placement and the code exchange of
+  decision 5, as ADR-ARCH-061 decisions 2 and 5 amend it for OpenIddict's token and authorization
+  rows, the token endpoint's included, with the sign-in's placement and the code exchange of
   ADR-ARCH-059 decision 4.
 - **A code requested twice, or at once.** The challenge row is locked first; one request sends the
   code; the other is answered 429 by the 60-second interval. A later request voids the former code
@@ -348,6 +361,13 @@ reading it. The proof compares whole responses with and without an account (ADR-
   session `for share`, so the ending waits for it, and nothing of that session is written afterwards
   (ADR-ARCH-057 decision 4). On the API, a unit of work whose re-check runs after the session ended
   writes nothing (ADR-ARCH-054 decision 4); one that re-checked before may still commit.
+- **A redeemed token or code presented again whose revocation fails.** The session is ended by
+  revoking its authorization, in the token endpoint's unit of work or, when that one does not commit,
+  in a unit of work of its own; any failure is answered 500 and logged. The session stays active only
+  when that unit of work fails too, a double failure logged at Error level naming the authorization:
+  a reused refresh token presented again retries the ending; a code does so only within its 5
+  minutes, after which it is refused as expired, and the session may stay active until its 30 days
+  end or the person ends every session (ADR-ARCH-061 decisions 7 and 8, a bounded exception).
 - **A notice that fails to send.** Retried as ADR-ARCH-055 decision 6 states.
 - **Siteverify failing.** Refused, fail closed, after one retry (ADR-ARCH-055 decision 1).
 - **A lost answer.** A sign-in whose answer is lost asks for a new code; an authorization code that
@@ -363,7 +383,9 @@ reading it. The proof compares whole responses with and without an account (ADR-
   (ADR-ARCH-050 decision 4), revokes each authorization whose authorization code expired unredeemed,
   in a transaction of its own taking its (g) row `for update`, then revoking only if no other token
   of it exists (ADR-ARCH-059 decision 4), prunes
-  OpenIddict's entries (ADR-ARCH-053 decision 6), resets the daily
+  OpenIddict's entries (ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061 decision 4, whose
+  waits it cannot skip are the one exception to ADR-ARCH-057 decision 5's "a deadlock ... is a
+  defect", ADR-ARCH-061 decision 6), resets the daily
   counts at midnight UTC and raises the daily alerts (ADR-ARCH-055 decisions 5 and 6). A run that
   fails is logged and the next run takes the work again.
 
@@ -708,6 +730,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-056: `.claude-context/context/decisions/architecture/ADR-ARCH-056-how-often-a-recovery-may-be-requested.md`
 - ADR-ARCH-057: `.claude-context/context/decisions/architecture/ADR-ARCH-057-identity-host-person-api.md`
 - ADR-ARCH-059: `.claude-context/context/decisions/architecture/ADR-ARCH-059-client-platforms-and-application-surfaces.md`
+- ADR-ARCH-061: `.claude-context/context/decisions/architecture/ADR-ARCH-061-openiddict-bulk-statements-in-the-lock-order.md`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`
