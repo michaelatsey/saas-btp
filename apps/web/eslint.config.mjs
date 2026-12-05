@@ -1,0 +1,38 @@
+import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
+
+// The generated clients are the server's only (ADR-ARCH-059 decisions 3 and 11): no page or
+// script of the browser imports them. `server-only` in src/server/ fails the build as well.
+const clientPackages = {
+  patterns: [
+    {
+      group: ["@saas-btp/api-client", "@saas-btp/api-client/*", "@saas-btp/identity-client", "@saas-btp/identity-client/*"],
+      message: "The generated clients are imported from src/server/ only (ADR-ARCH-059 decision 11).",
+    },
+  ],
+};
+
+const eslintConfig = defineConfig([
+  ...nextVitals,
+  ...nextTs,
+  {
+    files: ["**/*.{ts,tsx,mts,js,mjs}"],
+    ignores: ["src/server/**"],
+    rules: { "no-restricted-imports": ["error", clientPackages] },
+  },
+  // Override default ignores of eslint-config-next.
+  globalIgnores([
+    // Default ignores of eslint-config-next:
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    // Generated or downloaded output.
+    ".registry/**",
+    "playwright-report/**",
+    "test-results/**",
+  ]),
+]);
+
+export default eslintConfig;

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shadcn": {
+      "command": "pnpm",
+      "args": ["--filter", "@saas-btp/web", "exec", "shadcn", "mcp"]
+    }
+  }
+}

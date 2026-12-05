@@ -35,7 +35,9 @@ Exit criterion: at least one justified split, documented.
 
 ## Palier 3 — Figma in the loop
 
-Status: not started
+Status: replaced by ADR-ARCH-063 (2026-12-05): no design tool is part of how the product's screens
+are made; screens are built from shadcn/ui components against the field interface rules
+(`design/field-interface-rules.md`). The text below is kept as history.
 
 - Bring Figma into the chain for one feature: spec -> wireframe -> maquette.
 - Manual trigger. Learn the spec->design handoff in isolation.

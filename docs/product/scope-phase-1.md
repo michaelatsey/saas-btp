@@ -74,7 +74,7 @@ Secondary — Responsable QHSE / Directeur
   SPS coordination, penal liability — ADR-PROD-001).
 - Reduce reporting time.
 
-### 4.4 User journey (basis for Figma, Palier 3)
+### 4.4 User journey
 
 ```
 Open app -> choose site -> capture photo -> fill minimal constat form
