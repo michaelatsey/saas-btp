@@ -83,7 +83,8 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Api -- --urls http://127.0.0.1:5
   health endpoints included, and the log names the setting. A local run points them at the
   staging project: a local http identity stack is not accepted.
 
-The identity host (ADR-ARCH-042 decision 1) starts with no setting outside Production. Its one
+The identity host (ADR-ARCH-042 decision 1) starts with no setting in Development, and with only
+`ClientAddress__KnownProxy` elsewhere outside Production (below). Its one
 dependency is the database its Identity context connects to, as `saasbtp_identity` (ADR-ARCH-053
 decision 1), through `ConnectionStrings__SaasBtp`, read from its own Doppler project in a
 deployment: `/health/live` answers 200, and `/health/ready` answers 503 until that connection string
@@ -161,8 +162,32 @@ project in a deployment:
   #266): every minute, the first run a minute after the start, each job in a unit of work of its own
   without a subject, a failing job logged and run again by the next run. Its jobs prune OpenIddict's
   entries older than 14 days (ADR-ARCH-053 decision 6), under a lock timeout of half the database's
-  `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens. A job is added
-  in the module with `AddScheduledJob`. It is never registered while the OpenAPI document is generated.
+  `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens; then they send
+  the daily ceiling's alerts and prune the past days' counts once none of their alerts is due. A job is
+  added in the module with `AddScheduledJob`; one that calls a service outside the database, such as the
+  alerts, with `AddScheduledCall`, which claims in a unit of work, calls with none open, and records in
+  a new one, so that no row stays locked while a provider answers. It is never registered while the
+  OpenAPI document is generated.
+- The limits on code requests (ADR-ARCH-055 decisions 4 and 5, #269): 100 code requests an hour per
+  client address, in the host's memory, and a daily ceiling per route, counted per UTC day in
+  `identity.daily_code_counts` and reset at midnight UTC. `CodeCeilings__Sms` (200 when unset) and
+  `CodeCeilings__Email` (1000 when unset) are settings, not secrets, each a positive whole number,
+  checked when the host starts; changing one is a spending decision of the maintainer. When a route's
+  count reaches 50 % and 100 % of its ceiling, the request that reaches it logs a diagnostic Warning
+  (which may repeat after a rollback; it is not the alert), and the scheduler e-mails the operator at `Messages__OperatorEmail` through Resend, at least once, under an
+  `Idempotency-Key` of the route, the day, the threshold and the digest of the exact payload
+  (ADR-ARCH-062); with Resend or that address unset (outside Production), each run with an alert due
+  logs a Warning naming the setting and the alert stays due.
+- `ClientAddress__KnownProxy`: the one IP address of the TLS proxy in front of the identity host, not a
+  secret (ADR-ARCH-055 decision 7). The Forwarded Headers Middleware, first in the pipeline, reads
+  `X-Forwarded-For` from that address only, one hop, and from no other peer, the web application's
+  server included (ADR-ARCH-059 decision 8); `X-Forwarded-Proto` is not processed (contract.md section
+  10). The proxy's address must be stable: through a proxy at another address every request counts
+  against that address. Unset, no forwarded header is read: the host refuses to start outside
+  Development, and in every environment with a value that is not one IP address, naming the setting and
+  never its value. Never set `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, `DOTNET_FORWARDEDHEADERS_ENABLED`
+  or `ForwardedHeaders_Enabled`: each trusts every peer, and the host refuses to start with any of them
+  true. None of these is read while the OpenAPI document is generated.
 - `Delivery__Twilio__BaseAddress` and `Delivery__Resend__BaseAddress` are for tests only: honoured in
   Development as an `http` or `https` origin on a loopback host, where a test runs `ProviderStub`
   (`apps/api/tests/SaasBtp.Testing`). Outside Development, either one set refuses the start; the

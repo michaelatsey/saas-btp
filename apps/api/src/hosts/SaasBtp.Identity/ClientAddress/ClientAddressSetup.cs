@@ -1,0 +1,94 @@
+using Microsoft.AspNetCore.HttpOverrides;
+
+namespace SaasBtp.Identity.ClientAddress;
+
+/// <summary>
+/// The client address the identity host's pipeline settles on (ADR-ARCH-055 decision 7, ADR-ARCH-059
+/// decision 8): the Forwarded Headers Middleware, first in the pipeline, reads <c>X-Forwarded-For</c>
+/// only from the proxy <c>ClientAddress:KnownProxy</c> names, one hop, so that the per-IP limit and
+/// Siteverify's <c>remoteip</c> get the client's address and not the proxy's.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The middleware's options (Microsoft Learn, "Configure ASP.NET Core to work with proxy servers and load
+/// balancers", and "Security considerations for the ASP.NET Core Kestrel web server", Deployment
+/// topologies, read on 2026-12-05): <c>XForwardedFor</c> only, <c>ForwardLimit</c> 1 (the rightmost value,
+/// the one the proxy appended), <c>KnownProxies</c> cleared then holding the proxy's address alone, in
+/// its IPv4-mapped IPv6 form too since a dual-mode socket gives an IPv4 peer in that form, and
+/// <c>KnownIPNetworks</c> cleared (not the obsolete <c>KnownNetworks</c>, ASPDEPR005). Any other peer,
+/// the web application's server among them, is not a known proxy: its header is ignored, and its own
+/// address is the client's.
+/// </para>
+/// <para>
+/// With the setting unset the middleware is not added at all, since both lists cleared would trust every
+/// peer: no forwarded header is honoured from anyone. Outside Development the host then refuses to start,
+/// as it does in every environment with a value that is not one IP address, naming the setting and never
+/// its value. The proxy's address must be stable: a proxy that changes address is not a known proxy, and
+/// every request through it would count against the proxy's own address.
+/// </para>
+/// <para>
+/// ASP.NET Core's own switch of the middleware clears both lists and trusts every peer: the host refuses
+/// to start when it is set to true, whether by <c>ASPNETCORE_FORWARDEDHEADERS_ENABLED</c>,
+/// <c>DOTNET_FORWARDEDHEADERS_ENABLED</c> or the configuration key <c>ForwardedHeaders_Enabled</c>, which
+/// all three set (Microsoft Learn, Kestrel security considerations, Deployment topologies).
+/// </para>
+/// <para>
+/// <c>X-Forwarded-Proto</c> is not processed: the scheme behind the TLS proxy belongs to the identity
+/// host's deployment (contract.md §10), to be added there by decision.
+/// </para>
+/// <para>
+/// None of this is registered while the host generates its OpenAPI document (<c>Program.cs</c>).
+/// </para>
+/// </remarks>
+internal static class ClientAddressSetup
+{
+    /// <summary>The configuration key ASP.NET Core's forwarded headers switch reads, whatever its prefix.</summary>
+    public const string ForwardedHeadersSwitch = "ForwardedHeaders_Enabled";
+
+    public const string SwitchRule =
+        "ForwardedHeaders_Enabled (ASPNETCORE_FORWARDEDHEADERS_ENABLED, DOTNET_FORWARDEDHEADERS_ENABLED) must not be true: it trusts every peer's X-Forwarded-For; set ClientAddress:KnownProxy instead.";
+
+    /// <summary>Registers the client address's settings, checked when the host starts, and the middleware's options.</summary>
+    public static IServiceCollection AddClientAddress(this IServiceCollection services, IHostEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+
+        services.AddOptions<ClientAddressOptions>()
+            .BindConfiguration(ClientAddressOptions.Section)
+            .Validate(options => !options.IsUnset || environment.IsDevelopment(), ClientAddressOptions.RequiredRule)
+            .Validate(options => options.IsUnset || options.Proxy is not null, ClientAddressOptions.AddressRule)
+            .Validate<IConfiguration>(
+                (_, configuration) => !string.Equals(configuration[ForwardedHeadersSwitch], "true", StringComparison.OrdinalIgnoreCase),
+                SwitchRule)
+            .ValidateOnStart();
+
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IOptions<ClientAddressOptions>>((forwarded, client) =>
+            {
+                forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+                forwarded.ForwardLimit = 1;
+                forwarded.KnownProxies.Clear();
+                forwarded.KnownIPNetworks.Clear();
+                if (client.Value.Proxy is { } proxy)
+                {
+                    forwarded.KnownProxies.Add(proxy);
+                    forwarded.KnownProxies.Add(proxy.IsIPv4MappedToIPv6 ? proxy.MapToIPv4() : proxy.MapToIPv6());
+                }
+            });
+
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the Forwarded Headers Middleware when the proxy is set; nothing otherwise. Reading the settings
+    /// here checks them, so that an invalid value refuses the start before the host listens.
+    /// </summary>
+    public static IApplicationBuilder UseClientAddress(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        return app.ApplicationServices.GetRequiredService<IOptions<ClientAddressOptions>>().Value.IsUnset
+            ? app
+            : app.UseForwardedHeaders();
+    }
+}

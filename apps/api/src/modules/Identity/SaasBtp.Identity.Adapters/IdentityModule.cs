@@ -10,8 +10,10 @@ using Microsoft.Extensions.Options;
 using OpenIddict.EntityFrameworkCore.Models;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
+using SaasBtp.Identity.Adapters.Limits;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
@@ -55,16 +57,17 @@ public static class IdentityModule
     /// retried. It then registers the contact reader, scoped, built from the destination list and the
     /// container's <c>ILookupNormalizer.NormalizeEmail</c> (ADR-ARCH-052 decision 4), the accounts'
     /// repository, scoped, the accepted Turnstile tokens' store, scoped (ADR-ARCH-055 decision 1), and
-    /// the system clock unless a clock is registered already. None of these opens a connection when it is
-    /// registered or resolved.
+    /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5). None of these opens a connection when
+    /// it is registered or resolved.
     /// </para>
     /// <para>
     /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
     /// jobs every minute on that clock, each in a unit of work of its own without a subject, its first
     /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6, in
     /// batches that skip the rows another transaction holds, ADR-ARCH-061 decision 4), then
-    /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1). Later work adds a job with
-    /// <c>AddScheduledJob</c>. The scheduler is not registered while the host generates its OpenAPI
+    /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
+    /// and the pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
+    /// <c>AddScheduledJob</c>, or <c>AddScheduledCall</c> for one that calls a service outside the database. The scheduler is not registered while the host generates its OpenAPI
     /// document, since the host does not call this method then.
     /// </para>
     /// <para>
@@ -79,6 +82,12 @@ public static class IdentityModule
     /// verifier of ADR-ARCH-055 decision 1 with its settings and its named client, which needs a secret
     /// and no database. Both are read and validated when first resolved, never at start, so the host
     /// still starts with no setting.
+    /// </para>
+    /// <para>
+    /// In both cases it also registers the system clock unless a clock is registered already, the per-IP
+    /// limit on code requests, a singleton in memory on that clock (ADR-ARCH-055 decision 4), and the
+    /// daily ceilings' settings, <c>CodeCeilings:Sms</c> and <c>CodeCeilings:Email</c>, checked when the
+    /// host starts (ADR-ARCH-055 decision 5).
     /// </para>
     /// <para>
     /// In both cases it also registers the delivery port, its Twilio and Resend adapters, their
@@ -122,6 +131,17 @@ public static class IdentityModule
             DestinationList.Create(provider.GetRequiredService<IOptions<ContactDestinationsOptions>>().Value.Destinations).Value);
 
         services.AddTurnstileVerifier(configuration);
+
+        // The injected clock, the system's unless the host or a test registered one first, and the limits
+        // on code requests that need no database: the per-IP limit, in memory (ADR-ARCH-055 decision 4),
+        // and the daily ceilings' settings (decision 5). Nothing else registers any of them.
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IClientAddressLimit, ClientAddressLimit>();
+        services.AddOptions<CodeCeilingsOptions>()
+            .Bind(configuration.GetSection(CodeCeilingsOptions.Section))
+            .Validate(options => options.Sms > 0, CodeCeilingsOptions.SmsRule)
+            .Validate(options => options.Email > 0, CodeCeilingsOptions.EmailRule)
+            .ValidateOnStart();
 
         // The delivery port and its adapters (ADR-ARCH-045). The host does not call this method while
         // it generates its OpenAPI document (ADR-ARCH-057 decision 9, Program.cs), so none of it is
@@ -209,10 +229,11 @@ public static class IdentityModule
             provider.GetRequiredService<ILookupNormalizer>().NormalizeEmail));
         services.AddScoped<IAccountRepository, AccountRepository>();
 
-        // The accepted Turnstile tokens (ADR-ARCH-055 decision 1), on the injected clock, the system's
-        // unless the host or a test registered one first. Nothing else registers either.
-        services.TryAddSingleton(TimeProvider.System);
+        // The accepted Turnstile tokens (ADR-ARCH-055 decision 1) and the daily ceiling counts (decision
+        // 5), on the injected clock registered above. Nothing else registers either.
         services.AddScoped<ITurnstileTokenStore, TurnstileTokenStore>();
+        services.AddScoped<IDailyCeilingStore, DailyCeilingStore>();
+        services.AddScoped<DailyCountAlerts>();
 
         services.AddOpenIddict()
             .AddCore(options =>
@@ -239,10 +260,13 @@ public static class IdentityModule
 
         // The scheduler and its jobs (contract.md §5, #266), each job run in a unit of work of the
         // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
-        // ADR-ARCH-061 decision 4), then the expired Turnstile tokens (ADR-ARCH-055 decision 1). Nothing
-        // else registers any of them.
+        // ADR-ARCH-061 decision 4), then the expired Turnstile tokens (ADR-ARCH-055 decision 1), then the
+        // operator's daily ceiling alerts and the past days' counts (ADR-ARCH-062). Nothing else registers
+        // any of them.
         services.AddScheduler()
             .AddScheduledJob<OpenIddictPruning>()
-            .AddScheduledJob<TurnstileTokenPruning>();
+            .AddScheduledJob<TurnstileTokenPruning>()
+            .AddScheduledCall<DailyCeilingAlerts, DueAlert>()
+            .AddScheduledJob<DailyCountPruning>();
     }
 }

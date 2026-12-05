@@ -52,6 +52,10 @@ if (withServer)
     // other host calls the Identity module (ADR-ARCH-058).
     builder.Services.AddIdentityModule(builder.Configuration);
     builder.Services.AddOpenIddictServer(builder.Configuration, builder.Environment);
+
+    // The client's address behind the TLS proxy (ADR-ARCH-055 decision 7, #269): X-Forwarded-For read
+    // from the proxy ClientAddress__KnownProxy names only, one hop; required outside Development.
+    builder.Services.AddClientAddress(builder.Environment);
     if (builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
     {
         builder.Services.AddHostedService<FieldClientRegistration>();
@@ -62,10 +66,12 @@ builder.Services.TryAddSingleton(new ServerKeys(Ephemeral: false));
 
 var app = builder.Build();
 
-// OpenIddict handles its endpoints inside the authentication middleware, so the unit of work of its
-// authorization and token requests is opened before it (OpenIddictUnitOfWorkMiddleware).
+// The client's address is settled first, before anything reads it (ClientAddressSetup). OpenIddict
+// handles its endpoints inside the authentication middleware, so the unit of work of its authorization
+// and token requests is opened before it (OpenIddictUnitOfWorkMiddleware).
 if (withServer)
 {
+    app.UseClientAddress();
     app.UseMiddleware<OpenIddictUnitOfWorkMiddleware>();
     app.UseAuthentication();
 }

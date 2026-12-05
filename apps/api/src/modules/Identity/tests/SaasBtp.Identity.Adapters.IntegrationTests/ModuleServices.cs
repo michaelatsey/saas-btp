@@ -19,16 +19,21 @@ internal sealed class ModuleServices : IAsyncDisposable
     /// <paramref name="clock"/>, when given, is registered before the module, whose own registration of
     /// the system clock then adds nothing; <paramref name="configure"/> then adds to this provider only,
     /// after the module, such as a test's handlers on the Siteverify client, a test interceptor or a
-    /// capturing logger.
+    /// capturing logger. <paramref name="settings"/>, when given, are added to <see cref="Configuration"/>'s,
+    /// replacing any of the same key.
     /// </summary>
-    public static ModuleServices Start(string connectionString, Action<IServiceCollection>? configure = null, TimeProvider? clock = null)
+    public static ModuleServices Start(
+        string connectionString,
+        Action<IServiceCollection>? configure = null,
+        TimeProvider? clock = null,
+        IReadOnlyDictionary<string, string?>? settings = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         var services = new ServiceCollection();
         services.AddLogging();
         if (clock is not null)
             services.AddSingleton(clock);
-        services.AddIdentityModule(Configuration(connectionString));
+        services.AddIdentityModule(Configuration(connectionString, settings));
         configure?.Invoke(services);
 
         return new ModuleServices(services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }));
@@ -41,17 +46,21 @@ internal sealed class ModuleServices : IAsyncDisposable
     /// (ADR-ARCH-055 decision 8). A test that needs others sets them with
     /// <c>Configure&lt;TurnstileOptions&gt;</c>.
     /// </summary>
-    public static IConfiguration Configuration(string? connectionString) =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:SaasBtp"] = connectionString,
-                ["Contacts:Destinations:0"] = "+225",
-                ["Contacts:Destinations:1"] = "+33",
-                ["Turnstile:SecretKey"] = TurnstileHarness.AlwaysFailingSecret,
-                ["Turnstile:Hostname"] = TurnstileHarness.Hostname,
-            })
-            .Build();
+    public static IConfiguration Configuration(string? connectionString, IReadOnlyDictionary<string, string?>? settings = null)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:SaasBtp"] = connectionString,
+            ["Contacts:Destinations:0"] = "+225",
+            ["Contacts:Destinations:1"] = "+33",
+            ["Turnstile:SecretKey"] = TurnstileHarness.AlwaysFailingSecret,
+            ["Turnstile:Hostname"] = TurnstileHarness.Hostname,
+        };
+        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+            values[key] = value;
+
+        return new ConfigurationBuilder().AddInMemoryCollection(values.Where(setting => setting.Value is not null)).Build();
+    }
 
     public AsyncServiceScope Scope() => _provider.CreateAsyncScope();
 

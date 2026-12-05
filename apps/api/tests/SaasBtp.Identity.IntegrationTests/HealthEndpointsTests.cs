@@ -5,8 +5,9 @@ namespace SaasBtp.Identity.IntegrationTests;
 /// (<see cref="IsolatedHost"/>) outside Production. Liveness runs no check; readiness checks the
 /// database the Identity context connects to, through <c>ConnectionStrings__SaasBtp</c>, as
 /// <c>saasbtp_identity</c>, that the field client is in the store, and that the host does not run
-/// on ephemeral keys outside Development (#271). With no configuration at all the host still starts
-/// (decision 5).
+/// on ephemeral keys outside Development (#271). With no database and no secret the host still starts
+/// (decision 5): with no configuration at all in Development, and with only the proxy's address
+/// elsewhere, which outside Development it requires (#269).
 /// </summary>
 public sealed class HealthEndpointsTests(ReadinessDatabase database) : IClassFixture<ReadinessDatabase>
 {
@@ -19,7 +20,9 @@ public sealed class HealthEndpointsTests(ReadinessDatabase database) : IClassFix
     [InlineData("Staging")]
     public async Task WithNoConfigurationTheHostStartsAndIsLiveButNotReady(string environment)
     {
-        var answers = await AnswersAsync(environment, variables: null);
+        var answers = await AnswersAsync(
+            environment,
+            environment == "Development" ? null : new Dictionary<string, string> { [HostSettings.KnownProxy] = HostSettings.FakeProxy });
 
         Assert.Equal((HttpStatusCode.OK, "Healthy"), answers.Live);
         Assert.Equal((HttpStatusCode.ServiceUnavailable, "Unhealthy"), answers.Ready);
@@ -80,6 +83,7 @@ public sealed class HealthEndpointsTests(ReadinessDatabase database) : IClassFix
             {
                 [ConnectionStringVariable] = database.Migrated.Database.IdentityConnectionString,
                 [HostSettings.RedirectUri] = HostSettings.FieldRedirectUri,
+                [HostSettings.KnownProxy] = HostSettings.FakeProxy,
             },
             waitForRegistration: true);
 

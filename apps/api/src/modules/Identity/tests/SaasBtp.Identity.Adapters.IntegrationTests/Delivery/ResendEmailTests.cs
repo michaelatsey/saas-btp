@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -44,6 +46,64 @@ public sealed class ResendEmailTests
         Assert.True(result.IsSuccess);
         Assert.True(Guid.TryParse(result.Value.ProviderMessageId, out _));
     }
+
+    /// <summary>
+    /// An idempotency scope, when the caller gives one, is sent in Resend's <c>Idempotency-Key</c> header
+    /// followed by <c>/</c> and the SHA-256, in lower-case hexadecimal, of the exact body sent: one key
+    /// never carries two payloads, which Resend refuses 409 for 24 hours
+    /// (https://resend.com/docs/dashboard/emails/idempotency-keys; #269 diff review, F3). A send without
+    /// one, every message of the delivery port's, carries no such header.
+    /// </summary>
+    [Fact]
+    public async Task AnIdempotencyKeyIsTheScopeAndTheDigestOfTheBodySentOnlyWhenGiven()
+    {
+        await using var bench = await DeliveryBench.StartAsync();
+        var email = bench.Services.GetRequiredService<ResendEmail>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await email.SendAsync("operateur@saasbtp.ci", "Objet", "Texte", cancellationToken);
+        await email.SendAsync("operateur@saasbtp.ci", "Objet", "Texte", "ceiling-alert/sms/2026-12-05/50", cancellationToken);
+        await email.SendAsync("astreinte@saasbtp.ci", "Objet", "Texte", "ceiling-alert/sms/2026-12-05/50", cancellationToken);
+        await bench.SendAsync(DeliveryBench.Address, DeliveryBench.MessageOf("code"));
+
+        var requests = bench.Stub.Requests;
+        Assert.Equal(
+            [null, "ceiling-alert/sms/2026-12-05/50/" + Sha256(requests[1].Body), "ceiling-alert/sms/2026-12-05/50/" + Sha256(requests[2].Body), null],
+            requests.Select(request => request.Header("Idempotency-Key")));
+        Assert.NotEqual(requests[1].Header("Idempotency-Key"), requests[2].Header("Idempotency-Key"));
+    }
+
+    /// <summary>
+    /// A scope is 1 to 191 characters, so that with the digest the key stays within Resend's 256: an
+    /// empty or longer one is refused before any request (#269 diff review).
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(192)]
+    public async Task AScopeThatWouldMakeTheKeyTooLongOrEmptyIsRefusedBeforeAnyRequest(int length)
+    {
+        await using var bench = await DeliveryBench.StartAsync();
+        var email = bench.Services.GetRequiredService<ResendEmail>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            email.SendAsync("operateur@saasbtp.ci", "Objet", "Texte", new string('k', length), TestContext.Current.CancellationToken));
+
+        Assert.Empty(bench.Stub.Requests);
+    }
+
+    /// <summary>The longest scope makes a key of exactly 256 characters, Resend's limit.</summary>
+    [Fact]
+    public async Task TheLongestScopeMakesAKeyOfResendsLimit()
+    {
+        await using var bench = await DeliveryBench.StartAsync();
+        var email = bench.Services.GetRequiredService<ResendEmail>();
+
+        await email.SendAsync("operateur@saasbtp.ci", "Objet", "Texte", new string('k', 191), TestContext.Current.CancellationToken);
+
+        Assert.Equal(256, Assert.Single(bench.Stub.Requests).Header("Idempotency-Key")!.Length);
+    }
+
+    private static string Sha256(string body) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body)));
 
     /// <summary>The body reaches Resend as #263 renders it: paragraphs separated by a blank line, the stop-link sentence before the footer.</summary>
     [Fact]

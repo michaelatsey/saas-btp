@@ -360,7 +360,7 @@ public sealed class PruneTests(IdentityDatabase database)
         var gate = new StatementGate();
         var transactions = new RollbackCounter();
         var logs = new CapturingLoggerProvider();
-        var module = Module(database.Identity, new FakeTimeProvider(now), logs, Prune.WithoutTurnstilePruning(services =>
+        var module = Module(database.Identity, new FakeTimeProvider(now), logs, Prune.OnlyOpenIddictPruning(services =>
         {
             gate.AddTo(services);
             transactions.AddTo(services);
