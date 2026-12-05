@@ -26,8 +26,9 @@ builder.Services.AddHealthChecks()
 // The Identity module, OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and the
 // field client, written to the store once the host has started. None of them is registered when the
 // host runs to generate its OpenAPI document, which needs no certificate, secret or database
-// (ADR-ARCH-057 decision 9: the stores, the delivery adapters and Turnstile are skipped then); the
-// client is written only when the module has a database to write it to.
+// (ADR-ARCH-057 decision 9: the stores, the delivery adapters, Turnstile and the scheduler, which the
+// module registers with its stores, are skipped then); the client is written only when the module has a
+// database to write it to.
 var withServer = !OpenIddictServer.IsDocumentGeneration;
 builder.Services.AddSingleton<FieldClientState>();
 if (withServer)

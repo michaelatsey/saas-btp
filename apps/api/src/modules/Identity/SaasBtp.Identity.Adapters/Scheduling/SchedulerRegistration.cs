@@ -1,0 +1,38 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace SaasBtp.Identity.Adapters.Scheduling;
+
+/// <summary>
+/// Registers the identity host's scheduler and its jobs, explicitly: no assembly scanning and no
+/// discovery by reflection. <see cref="IdentityModule"/> calls both, and only with a connection string,
+/// since a job runs in a unit of work; the identity host does not call the module's entry point while it
+/// generates its OpenAPI document (<c>Program.cs</c>), so neither is registered then.
+/// </summary>
+internal static class SchedulerRegistration
+{
+    /// <summary>
+    /// Registers <see cref="Scheduler"/> as a hosted service, once: <c>AddHostedService</c> adds it with
+    /// <c>TryAddEnumerable</c>, so a second call adds nothing.
+    /// </summary>
+    public static IServiceCollection AddScheduler(this IServiceCollection services) =>
+        services.AddHostedService<Scheduler>();
+
+    /// <summary>
+    /// The way a job joins the scheduler: <typeparamref name="TJob"/> registered scoped, resolved in the
+    /// scope of each of its units of work, and run at every run, after the jobs registered before it.
+    /// Its type name is the one name it is logged by. A second registration of the same type adds nothing.
+    /// </summary>
+    public static IServiceCollection AddScheduledJob<TJob>(this IServiceCollection services)
+        where TJob : class, IScheduledJob
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var name = typeof(TJob).Name;
+        if (services.Any(service => service.ImplementationInstance is ScheduledJob job && job.Name == name))
+            return services;
+
+        services.TryAddScoped<TJob>();
+        return services.AddSingleton(new ScheduledJob(name, static provider => provider.GetRequiredService<TJob>()));
+    }
+}

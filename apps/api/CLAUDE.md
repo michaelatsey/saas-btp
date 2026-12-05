@@ -157,6 +157,12 @@ project in a deployment:
 - The identity host does not register the Identity module at all while it generates its OpenAPI
   document (ADR-ARCH-057 decision 9, `Program.cs`): an endpoint takes a module service with
   `[FromServices]`, or through a parameter object, so that the document does not read it as the body.
+- With `ConnectionStrings__SaasBtp` set, the identity host runs its scheduler (contract.md section 5,
+  #266): every minute, the first run a minute after the start, each job in a unit of work of its own
+  without a subject, a failing job logged and run again by the next run. Its jobs prune OpenIddict's
+  entries older than 14 days (ADR-ARCH-053 decision 6), under a lock timeout of half the database's
+  `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens. A job is added
+  in the module with `AddScheduledJob`. It is never registered while the OpenAPI document is generated.
 - `Delivery__Twilio__BaseAddress` and `Delivery__Resend__BaseAddress` are for tests only: honoured in
   Development as an `http` or `https` origin on a loopback host, where a test runs `ProviderStub`
   (`apps/api/tests/SaasBtp.Testing`). Outside Development, either one set refuses the start; the
