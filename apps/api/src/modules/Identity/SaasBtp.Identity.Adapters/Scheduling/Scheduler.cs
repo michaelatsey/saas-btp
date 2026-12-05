@@ -21,10 +21,13 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// one pending tick, so two runs never overlap.
 /// </para>
 /// <para>
-/// A run takes the jobs in registration order. For each, it opens a scope, resolves the job and the
-/// scope's unit of work, and runs the job in it; it does so again while the job asks for it, each time in
-/// a new scope and unit of work. A job that throws has its unit of work rolled back by MicroKit, is
-/// logged at Error by its name, and the run goes on with the next job; the next run takes it again.
+/// A run takes the jobs in registration order. For an <see cref="IScheduledJob"/>, it opens a scope,
+/// resolves the job and the scope's unit of work, and runs the job in it; it does so again while the job
+/// asks for it, each time in a new scope and unit of work. For an <see cref="IScheduledCall{TClaim}"/>,
+/// which calls a service outside the database, it claims in a unit of work, calls with none, and records
+/// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim}"/>). A job that
+/// throws has its unit of work rolled back by MicroKit, is logged at Error by its name, and the run goes on
+/// with the next job; the next run takes it again.
 /// </para>
 /// </remarks>
 internal sealed partial class Scheduler(
@@ -90,9 +93,8 @@ internal sealed partial class Scheduler(
     }
 
     /// <summary>
-    /// Runs <paramref name="job"/> in a unit of work of its own, again in a new one while it asks for it.
-    /// It catches nothing: the job's exception, as the unit of work rethrows it after its rollback, reaches
-    /// the caller.
+    /// Runs <paramref name="job"/>, again while it asks for it. It catches nothing: the job's exception, as
+    /// its unit of work rethrows it after its rollback, reaches the caller.
     /// </summary>
     internal async Task RunJobAsync(ScheduledJob job, CancellationToken cancellationToken)
     {
@@ -100,18 +102,65 @@ internal sealed partial class Scheduler(
 
         bool again;
         do
-        {
-            var scope = scopes.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                var unitOfWork = scope.ServiceProvider.GetRequiredService<ITransactionalUnitOfWork>();
-                again = await unitOfWork.ExecuteAsync(
-                    static (instance, token) => instance.RunAsync(token),
-                    job.Create(scope.ServiceProvider),
-                    cancellationToken).ConfigureAwait(false);
-            }
-        }
+            again = await job.RunAsync(scopes, cancellationToken).ConfigureAwait(false);
         while (again && !cancellationToken.IsCancellationRequested);
+    }
+
+    /// <summary>One pass of an <see cref="IScheduledJob"/>: in a scope and a unit of work of its own.</summary>
+    internal static Task<bool> RunInUnitOfWorkAsync<TJob>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
+        where TJob : class, IScheduledJob =>
+        InUnitOfWorkAsync<TJob, bool>(scopes, static (job, token) => job.RunAsync(token), cancellationToken);
+
+    /// <summary>
+    /// One pass of an <see cref="IScheduledCall{TClaim}"/>: its claim in a unit of work that commits, its
+    /// calls in a scope with no unit of work and no transaction, then its record in a new unit of work.
+    /// Never run again within the run.
+    /// </summary>
+    internal static async Task<bool> RunCallAsync<TJob, TClaim>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
+        where TJob : class, IScheduledCall<TClaim>
+        where TClaim : class
+    {
+        var claims = await InUnitOfWorkAsync<TJob, IReadOnlyList<TClaim>>(
+            scopes, static (job, token) => job.ClaimAsync(token), cancellationToken).ConfigureAwait(false);
+        if (claims.Count == 0)
+            return false;
+
+        IReadOnlyList<CallOutcome<TClaim>> outcomes;
+        var scope = scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var job = scope.ServiceProvider.GetRequiredService<TJob>();
+            var calls = new List<CallOutcome<TClaim>>(claims.Count);
+            foreach (var claim in claims)
+                calls.Add(new CallOutcome<TClaim>(claim, await job.CallAsync(claim, cancellationToken).ConfigureAwait(false)));
+            outcomes = calls;
+        }
+
+        await InUnitOfWorkAsync<TJob, bool>(
+            scopes,
+            async (job, token) =>
+            {
+                await job.RecordAsync(outcomes, token).ConfigureAwait(false);
+                return false;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return false;
+    }
+
+    /// <summary>Runs <paramref name="step"/> on <typeparamref name="TJob"/> in a scope and a unit of work of its own.</summary>
+    private static async Task<TResult> InUnitOfWorkAsync<TJob, TResult>(
+        IServiceScopeFactory scopes,
+        Func<TJob, CancellationToken, Task<TResult>> step,
+        CancellationToken cancellationToken)
+        where TJob : class
+    {
+        var scope = scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<ITransactionalUnitOfWork>();
+            return await unitOfWork.ExecuteAsync(step, scope.ServiceProvider.GetRequiredService<TJob>(), cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>

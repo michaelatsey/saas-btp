@@ -10,6 +10,12 @@ internal static class HostSettings
 
     public const string RedirectUri = "Identity__FieldClient__RedirectUri";
 
+    /// <summary>The address of the proxy in front of the host, required outside Development (#269).</summary>
+    public const string KnownProxy = "ClientAddress__KnownProxy";
+
+    /// <summary>A fake proxy address.</summary>
+    public const string FakeProxy = "10.0.0.2";
+
     /// <summary>A redirect URI on a hostname other than the identity host's (ADR-ARCH-059 decision 5).</summary>
     public const string FieldRedirectUri = "https://field.example.test/sign-in/callback";
 
@@ -60,14 +66,16 @@ internal static class HostSettings
     };
 
     /// <summary>
-    /// A redirect URI, one valid signing certificate, one valid encryption certificate and the fake
-    /// delivery settings: every setting the host requires in Production but the connection string.
+    /// A redirect URI, one valid signing certificate, one valid encryption certificate, the fake
+    /// delivery settings and a fake proxy address: every setting the host requires in Production but the
+    /// connection string.
     /// </summary>
     public static Dictionary<string, string> Valid()
     {
         var settings = new Dictionary<string, string>
         {
             [RedirectUri] = FieldRedirectUri,
+            [KnownProxy] = FakeProxy,
             [SigningCertificate(0)] = TestCertificates.Signing().Bundle,
             [EncryptionCertificate(0)] = TestCertificates.Encryption().Bundle,
         };

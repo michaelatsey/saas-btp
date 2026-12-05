@@ -12,6 +12,7 @@ global using OpenIddict.Abstractions;
 global using OpenIddict.Server;
 global using SaasBtp.Identity;
 global using SaasBtp.Identity.Adapters;
+global using SaasBtp.Identity.ClientAddress;
 global using SaasBtp.Identity.Clients;
 global using SaasBtp.Identity.Server;
 global using static OpenIddict.Abstractions.OpenIddictConstants;

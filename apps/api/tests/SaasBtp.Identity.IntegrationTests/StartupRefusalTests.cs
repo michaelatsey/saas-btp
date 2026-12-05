@@ -277,6 +277,67 @@ public sealed class StartupRefusalTests
         Assert.NotNull(host.Address);
     }
 
+    /// <summary>
+    /// Outside Development the proxy's address is required (#269): without it every person behind the
+    /// proxy would share one address's code requests, and Siteverify would be given the proxy's address.
+    /// </summary>
+    [Theory]
+    [InlineData("Staging")]
+    [InlineData("Production")]
+    public async Task OutsideDevelopmentTheHostRefusesToStartWithoutTheProxyAddress(string environment)
+    {
+        var settings = HostSettings.Valid();
+        settings.Remove(HostSettings.KnownProxy);
+
+        await AssertRefusedAsync(environment, settings, "ClientAddress:KnownProxy");
+    }
+
+    /// <summary>In every environment, a proxy address that is not one IP address refuses the start, naming the setting and not the value.</summary>
+    [Theory]
+    [InlineData("Development", "proxy-7Qx.internal")]
+    [InlineData("Development", "10.0.0.0/8")]
+    [InlineData("Production", "10.0.0.2, 10.0.0.3")]
+    [InlineData("Production", "167772162")]
+    [InlineData("Production", "010.0.0.2")]
+    public async Task TheHostRefusesToStartWithAProxyAddressThatIsNotAnIPAddress(string environment, string value)
+    {
+        var settings = environment == "Development" ? new Dictionary<string, string>() : HostSettings.Valid();
+        settings[HostSettings.KnownProxy] = value;
+
+        var exit = await RefusedAsync(environment, settings, "ClientAddress:KnownProxy");
+
+        Assert.DoesNotContain(value, exit.AllText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Each of the three switches of ASP.NET Core's own forwarded headers clears the known proxies and
+    /// networks, so that every peer is trusted (Microsoft Learn, "Security considerations for the ASP.NET
+    /// Core Kestrel web server", Deployment topologies): the host refuses to start with any of them set.
+    /// </summary>
+    [Theory]
+    [InlineData("ASPNETCORE_FORWARDEDHEADERS_ENABLED")]
+    [InlineData("DOTNET_FORWARDEDHEADERS_ENABLED")]
+    [InlineData("ForwardedHeaders_Enabled")]
+    public async Task TheHostRefusesToStartWithForwardedHeadersEnabled(string variable)
+    {
+        var settings = HostSettings.Valid();
+        settings[variable] = "true";
+
+        await AssertRefusedAsync("Production", settings, "ForwardedHeaders_Enabled");
+    }
+
+    /// <summary>A daily ceiling that is not a positive whole number refuses the start, naming the setting (#269).</summary>
+    [Theory]
+    [InlineData("CodeCeilings__Sms", "CodeCeilings:Sms")]
+    [InlineData("CodeCeilings__Email", "CodeCeilings:Email")]
+    public async Task TheHostRefusesToStartWithACeilingThatIsNotPositive(string variable, string setting)
+    {
+        var settings = HostSettings.Valid();
+        settings[variable] = "0";
+
+        await AssertRefusedAsync("Production", settings, setting);
+    }
+
     private static string[] GroupOf(string group) => group switch
     {
         "Messages" => HostSettings.MessagesGroup,
@@ -285,7 +346,10 @@ public sealed class StartupRefusalTests
         _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
     };
 
-    private static async Task AssertRefusedAsync(string environment, Dictionary<string, string> settings, string expected)
+    private static async Task AssertRefusedAsync(string environment, Dictionary<string, string> settings, string expected) =>
+        await RefusedAsync(environment, settings, expected);
+
+    private static async Task<HostExit> RefusedAsync(string environment, Dictionary<string, string> settings, string expected)
     {
         using var timeout = NewTimeout();
 
@@ -297,6 +361,7 @@ public sealed class StartupRefusalTests
         Assert.DoesNotContain("PRIVATE KEY", exit.AllText, StringComparison.Ordinal);
         Assert.DoesNotContain(HostSettings.TwilioKeySecret, exit.AllText, StringComparison.Ordinal);
         Assert.DoesNotContain(HostSettings.ResendKey, exit.AllText, StringComparison.Ordinal);
+        return exit;
     }
 
     private static CancellationTokenSource NewTimeout()

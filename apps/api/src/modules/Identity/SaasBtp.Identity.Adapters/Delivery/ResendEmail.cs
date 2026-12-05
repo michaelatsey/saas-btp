@@ -1,5 +1,5 @@
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
@@ -41,6 +41,18 @@ internal sealed class ResendEmail(HttpClient client, IOptions<ResendOptions> opt
     /// <summary>The <c>User-Agent</c> every request carries.</summary>
     public const string UserAgent = "SaasBtp.Identity";
 
+    /// <summary>The header of an idempotent send.</summary>
+    public const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    /// <summary>The longest idempotency key Resend takes.</summary>
+    public const int MaxIdempotencyKeyLength = 256;
+
+    /// <summary>The length of a payload's digest in a key: SHA-256 in hexadecimal.</summary>
+    public const int PayloadDigestLength = 64;
+
+    /// <summary>The longest idempotency scope: with <c>/</c> and the digest, the key is at most 256 characters.</summary>
+    public const int MaxIdempotencyScopeLength = MaxIdempotencyKeyLength - 1 - PayloadDigestLength;
+
     /// <summary>Resend's API (https://resend.com/docs/api-reference/introduction).</summary>
     public static readonly Uri ProviderAddress = new("https://api.resend.com");
 
@@ -52,13 +64,49 @@ internal sealed class ResendEmail(HttpClient client, IOptions<ResendOptions> opt
 
     /// <summary>Sends an e-mail of <paramref name="subject"/> and plain-text <paramref name="text"/> to <paramref name="to"/>.</summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
-    public async Task<ChannelAnswer> SendAsync(string to, string subject, string text, CancellationToken cancellationToken)
+    public Task<ChannelAnswer> SendAsync(string to, string subject, string text, CancellationToken cancellationToken) =>
+        SendAsync(to, subject, text, idempotencyScope: null, cancellationToken);
+
+    /// <summary>
+    /// Sends an e-mail of <paramref name="subject"/> and plain-text <paramref name="text"/> to
+    /// <paramref name="to"/>, idempotently within <paramref name="idempotencyScope"/> when one is given.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a scope, the request carries the <c>Idempotency-Key</c> header
+    /// (https://resend.com/docs/dashboard/emails/idempotency-keys, read on 2026-12-05): 1 to 256
+    /// characters, kept by Resend for 24 hours, within which a request with the same key and payload is
+    /// answered as the first was without sending again, one with another payload refused 409
+    /// (<c>invalid_idempotent_request</c>), and one while the first runs refused 409
+    /// (<c>concurrent_idempotent_requests</c>), each a failed send here. Resend treats a request as the
+    /// same only for the same key and the same payload (https://resend.com/blog/engineering-idempotency-keys).
+    /// </para>
+    /// <para>
+    /// The key is the scope, <c>/</c>, then the SHA-256, in lower-case hexadecimal, of the exact JSON body
+    /// sent (sender, recipient, subject and text): one key never carries two payloads, so that a send
+    /// repeated after a setting changed goes under a new key instead of being refused (F3 of #269's diff
+    /// review). Only the operator's alerts give a scope (ADR-ARCH-062); the delivery port's messages give
+    /// none.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="idempotencyScope"/> is empty or longer than <see cref="MaxIdempotencyScopeLength"/>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public async Task<ChannelAnswer> SendAsync(string to, string subject, string text, string? idempotencyScope, CancellationToken cancellationToken)
     {
+        if (idempotencyScope is { Length: 0 or > MaxIdempotencyScopeLength })
+            throw new ArgumentException("An idempotency scope is 1 to 191 characters long.", nameof(idempotencyScope));
+
         var settings = options.Value;
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Endpoint, "emails"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue(UserAgent, null));
-        request.Content = JsonContent.Create(new SendEmail(settings.From!, [to], subject, text));
+        var body = JsonSerializer.SerializeToUtf8Bytes(new SendEmail(settings.From!, [to], subject, text), JsonSerializerOptions.Web);
+        if (idempotencyScope is not null)
+            request.Headers.Add(IdempotencyKeyHeader, $"{idempotencyScope}/{Convert.ToHexStringLower(SHA256.HashData(body))}");
+        request.Content = new ByteArrayContent(body);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
 
         HttpResponseMessage response;
         try

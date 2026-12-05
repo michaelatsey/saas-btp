@@ -443,10 +443,15 @@ internal static class Rows
 /// <summary>Module helpers for the prune.</summary>
 internal static class Prune
 {
-    /// <summary>The module, with <paramref name="configure"/>, without the Turnstile prune: a run of the scheduler then runs the OpenIddict prune only.</summary>
-    public static Action<IServiceCollection> WithoutTurnstilePruning(Action<IServiceCollection>? configure = null) => services =>
+    /// <summary>
+    /// The module, with <paramref name="configure"/>, with every scheduled registration other than
+    /// <see cref="OpenIddictPruning"/> removed, of both kinds (<c>AddScheduledJob</c> and
+    /// <c>AddScheduledCall</c>, which both register a <see cref="ScheduledJob"/>): a run of the scheduler
+    /// then runs the OpenIddict prune only, whatever job is registered later.
+    /// </summary>
+    public static Action<IServiceCollection> OnlyOpenIddictPruning(Action<IServiceCollection>? configure = null) => services =>
     {
-        foreach (var descriptor in services.Where(descriptor => descriptor.ImplementationInstance is ScheduledJob { Name: nameof(TurnstileTokenPruning) }).ToList())
+        foreach (var descriptor in services.Where(descriptor => descriptor.ImplementationInstance is ScheduledJob job && job.Name != nameof(OpenIddictPruning)).ToList())
             services.Remove(descriptor);
         configure?.Invoke(services);
     };

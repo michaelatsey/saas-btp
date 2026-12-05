@@ -1,6 +1,12 @@
+using Microsoft.Extensions.DependencyInjection;
+
 namespace SaasBtp.Identity.Adapters.Scheduling;
 
-/// <summary>A job the scheduler runs: the one name it is logged by, and how a scope resolves it.</summary>
+/// <summary>A job the scheduler runs: the one name it is logged by, and how one pass of it runs.</summary>
 /// <param name="Name">The job's type name, the only name the scheduler logs for it.</param>
-/// <param name="Create">Resolves the job from the scope its unit of work belongs to.</param>
-internal sealed record ScheduledJob(string Name, Func<IServiceProvider, IScheduledJob> Create);
+/// <param name="RunAsync">
+/// One pass of the job, in scopes of the scheduler's factory (<see cref="Scheduler.RunInUnitOfWorkAsync{TJob}"/>
+/// or <see cref="Scheduler.RunCallAsync{TJob, TClaim}"/>); true when the job is to run again within the
+/// same run.
+/// </param>
+internal sealed record ScheduledJob(string Name, Func<IServiceScopeFactory, CancellationToken, Task<bool>> RunAsync);

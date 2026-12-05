@@ -24,7 +24,24 @@ internal static class SchedulerRegistration
     /// Its type name is the one name it is logged by. A second registration of the same type adds nothing.
     /// </summary>
     public static IServiceCollection AddScheduledJob<TJob>(this IServiceCollection services)
-        where TJob : class, IScheduledJob
+        where TJob : class, IScheduledJob =>
+        services.AddJob<TJob>(Scheduler.RunInUnitOfWorkAsync<TJob>);
+
+    /// <summary>
+    /// The way a job that calls a service outside the database joins the scheduler:
+    /// <typeparamref name="TJob"/> registered scoped, resolved in the scope of each of its steps (claim,
+    /// calls, record), and run once at every run, after the jobs registered before it. Its type name is
+    /// the one name it is logged by. A second registration of the same type adds nothing.
+    /// </summary>
+    public static IServiceCollection AddScheduledCall<TJob, TClaim>(this IServiceCollection services)
+        where TJob : class, IScheduledCall<TClaim>
+        where TClaim : class =>
+        services.AddJob<TJob>(Scheduler.RunCallAsync<TJob, TClaim>);
+
+    private static IServiceCollection AddJob<TJob>(
+        this IServiceCollection services,
+        Func<IServiceScopeFactory, CancellationToken, Task<bool>> run)
+        where TJob : class
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -33,6 +50,6 @@ internal static class SchedulerRegistration
             return services;
 
         services.TryAddScoped<TJob>();
-        return services.AddSingleton(new ScheduledJob(name, static provider => provider.GetRequiredService<TJob>()));
+        return services.AddSingleton(new ScheduledJob(name, run));
     }
 }

@@ -3,16 +3,22 @@
   <!--
     The identity host's tests (ADR-ARCH-034 §6, ADR-ARCH-057 decision 11): the host run as its own
     process (IsolatedHost), with no configuration or with the connection string its readiness check
-    reads, and its committed OpenAPI document. The database its readiness reaches is PostgreSQL
+    reads, and its committed OpenAPI document; and its pipeline in process (WebApplicationFactory),
+    for the client address it settles on. The database its readiness reaches is PostgreSQL
     migrated by the runner, through SaasBtp.Testing (ADR-ARCH-034 §6).
   -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- CA1707: test names carry the identifier they prove (ADR_ARCH_055_...), as
+         issues-convention.md §12 states and as the module's adapter tests do. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- The host's real pipeline in process, for the client address it settles on (#269). -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
