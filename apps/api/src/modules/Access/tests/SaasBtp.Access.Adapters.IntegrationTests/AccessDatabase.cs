@@ -20,6 +20,9 @@ public sealed class AccessDatabase : IAsyncLifetime
 
     internal string Api => Database.ApiConnectionString;
 
+    /// <summary>The identity host's role, <c>saasbtp_identity</c>, which reads one fact of Access (ADR-ARCH-054 decision 1).</summary>
+    internal string Identity => Database.IdentityConnectionString;
+
     internal string Migrator => Database.MigratorConnectionString;
 
     internal string Superuser => Database.SuperuserConnectionString;
