@@ -45,7 +45,7 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
 
         Assert.All(tables, table => Assert.Contains($"relation:{table}", run.AccessSchemaAfterFirstRun));
         Assert.Equal(
-            ["function:current_profile_id", "function:may_act_in"],
+            ["function:account_has_profile", "function:current_profile_id", "function:may_act_in"],
             run.AccessSchemaAfterFirstRun.Where(name => name.StartsWith("function:", StringComparison.Ordinal)));
     }
 

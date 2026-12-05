@@ -70,7 +70,8 @@ public sealed class CatalogTests(AccessDatabase database)
 
         var actual = await ReadAsync(sql);
 
-        Assert.Equal(["current_profile_id:false:true", "may_act_in:false:true"], actual);
+        // account_has_profile is published to saasbtp_identity alone (ADR-ARCH-054 decision 1).
+        Assert.Equal(["account_has_profile:false:false", "current_profile_id:false:true", "may_act_in:false:true"], actual);
     }
 
     private async Task<List<string>> ReadAsync(string sql)

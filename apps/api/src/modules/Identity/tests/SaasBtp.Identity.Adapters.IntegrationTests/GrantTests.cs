@@ -125,8 +125,11 @@ public sealed class GrantTests(IdentityDatabase database)
     /// <summary>
     /// <c>saasbtp_identity</c> holds nothing outside <c>identity</c> (ADR-ARCH-053 decision 1,
     /// Consequences): no usage on any other schema, no privilege on their tables, columns, sequences or
-    /// functions, and no membership in any role. ADR-ARCH-054's sub-issue adds its one exception, the
-    /// read of <c>access.profiles(user_id)</c>, here.
+    /// functions, and no membership in any role, but its one exception, ADR-ARCH-054 decision 1's: usage
+    /// on <c>access</c>, the select of <c>access.profiles(user_id)</c> and the execution of
+    /// <c>access.account_has_profile</c>. A column privilege is read one privilege at a time, so that
+    /// the select of that column admits no other privilege on it. Access's own grant test
+    /// (<c>AccountHasProfileTests</c>) checks that exception in full.
     /// </summary>
     [Fact]
     public async Task TheIdentityRoleHoldsNothingOutsideIdentity()
@@ -154,12 +157,13 @@ public sealed class GrantTests(IdentityDatabase database)
             where n.nspname = any(@schemas) and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_table_privilege('saasbtp_identity', c.oid, privilege)
             union all
-            select 'a column privilege on ' || n.nspname || '.' || c.relname || '.' || a.attname
+            select privilege || ' on ' || n.nspname || '.' || c.relname || '.' || a.attname
             from pg_attribute a
             join pg_class c on c.oid = a.attrelid
             join pg_namespace n on n.oid = c.relnamespace
+            cross join unnest(array['select', 'insert', 'update', 'references']) privilege
             where n.nspname = any(@schemas) and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
-              and case when c.relkind in ('r', 'p', 'v', 'm', 'f') then has_column_privilege('saasbtp_identity', c.oid, a.attnum, 'select, insert, update, references') else false end
+              and case when c.relkind in ('r', 'p', 'v', 'm', 'f') then has_column_privilege('saasbtp_identity', c.oid, a.attnum, privilege) else false end
             union all
             select 'usage on sequence ' || n.nspname || '.' || c.relname
             from pg_class c
@@ -180,10 +184,12 @@ public sealed class GrantTests(IdentityDatabase database)
             """,
             ("schemas", schemas.ToArray()));
 
-        Assert.Empty(held);
+        Assert.Equal(
+            ["execute on access.account_has_profile", "select on access.profiles.user_id", "usage on schema access"],
+            held);
 
         var refusal = await Assert.ThrowsAsync<PostgresException>(() =>
-            IdentityDatabase.ExecuteAsync(database.Identity, "select user_id from access.profiles"));
+            IdentityDatabase.ExecuteAsync(database.Identity, "select id from access.profiles"));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refusal.SqlState);
     }
 
