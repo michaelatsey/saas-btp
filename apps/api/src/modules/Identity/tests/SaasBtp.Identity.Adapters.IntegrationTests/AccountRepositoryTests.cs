@@ -141,6 +141,7 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
     /// The account's audit columns have no database default (sql.md "Audit / lifecycle": the values
     /// come from the domain; the maintainer's decision on F7): MappingMatchesMigratedSchema compares
     /// no default, and the repository always writes them, so this reads the migrated schema itself.
+    /// The creation pair is required (0010), the update pair nullable until the first modification.
     /// </summary>
     [Fact]
     public async Task TheAccountAuditColumnsHaveNoDatabaseDefault()
@@ -154,7 +155,26 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
             order by column_name
             """);
 
-        Assert.Equal(["created_at:YES:none", "created_by:YES:none", "updated_at:YES:none", "updated_by:YES:none"], columns);
+        Assert.Equal(["created_at:NO:none", "created_by:NO:none", "updated_at:YES:none", "updated_by:YES:none"], columns);
+    }
+
+    /// <summary>
+    /// An account row never lacks its creation audit (sql.md "Audit / lifecycle"): the database refuses
+    /// either creation column set to null, whoever writes it.
+    /// </summary>
+    [Theory]
+    [InlineData("created_at")]
+    [InlineData("created_by")]
+    public async Task TheAccountsTableRefusesAnAccountWithoutItsCreationAudit(string column)
+    {
+        var email = NewEmail();
+        var id = await IdentityAccounts.SeedAsync(database.Identity, At, new SeededContact("email", email, email.ToUpperInvariant()));
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => IdentityDatabase.ExecuteAsync(
+            database.Superuser, $"update identity.accounts set {column} = null where id = @id", ("id", id)));
+
+        Assert.Equal(PostgresErrorCodes.NotNullViolation, refused.SqlState);
+        Assert.Equal(column, refused.ColumnName);
     }
 
     /// <summary>The account row is an Identity user Identity's own manager accepts.</summary>
@@ -341,9 +361,11 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
         Assert.Equal("ck_contacts__kind", refused.ConstraintName);
     }
 
+    /// <summary>
+    /// The update pairs this code never writes; a row without its creation audit is refused by the
+    /// database itself (<see cref="TheAccountsTableRefusesAnAccountWithoutItsCreationAudit"/>).
+    /// </summary>
     public static readonly TheoryData<string> InconsistentAudits = new(
-        "created_at = null",
-        "created_by = null",
         "updated_at = created_at + interval '1 hour'",
         "updated_by = 'account-repository-tests-updater'",
         "updated_at = created_at - interval '1 hour', updated_by = 'account-repository-tests-updater'");

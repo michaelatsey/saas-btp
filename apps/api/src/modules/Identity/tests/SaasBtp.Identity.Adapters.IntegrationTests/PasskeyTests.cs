@@ -16,7 +16,7 @@ public sealed class PasskeyTests(IdentityDatabase database)
     {
         await using var module = ModuleServices.Start(database.Identity);
         // Every writer of an Identity user sets its creation audit (sql.md "Audit / lifecycle"), which
-        // #335 makes required.
+        // the record and the schema require.
         var operatorAccount = new AccountUser
         {
             UserName = $"operator-{Guid.NewGuid():N}",
