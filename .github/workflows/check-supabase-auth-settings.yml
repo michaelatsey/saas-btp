@@ -181,7 +181,7 @@ jobs:
       # log; none is exported to the job's environment.
       - name: Fetch the check's credential from Doppler
         id: doppler
-        uses: dopplerhq/secrets-fetch-action@451892f16195f9ac360e1a5bcbf0b5fd0e957534 # v2.0.0
+        uses: dopplerhq/secrets-fetch-action@b2b4eeeab4991d60546bcba16f46a189eda9e764 # v2.0.1
         with:
           doppler-token: ${{ secrets.DOPPLER_SETTINGS_CHECK_TOKEN }}
           inject-env-vars: false
