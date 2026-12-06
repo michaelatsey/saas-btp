@@ -1,0 +1,209 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+import {
+  boundaryRatio,
+  clippedText,
+  compose,
+  focusIndicatorRatio,
+  horizontalOverflow,
+  iconRatio,
+  interactive,
+  settled,
+  targetSizes,
+  textSizes,
+} from "./rules";
+
+const STUB = "http://127.0.0.1:4010";
+const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
+const item = JSON.parse(readFileSync(REGISTRY, "utf8")).items[0] as {
+  cssVars: { light: Record<string, string>; dark: Record<string, string> };
+};
+
+// How long the stub waits before answering, when a test needs the page while it waits: under
+// readApiStatus's 3s timeout. The checks never race it: they run on a frozen copy (see `frozen`).
+const SLOW_MS = 2500;
+
+async function setApi(available: boolean, delayMs = 0) {
+  const res = await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ available, delayMs }) });
+  expect(res.status).toBe(204);
+}
+
+/**
+ * A still copy of the page, taken the moment `selector` matches: the match and the copy happen in the
+ * same task, so the copy is that state, whatever the machine's speed. Its scripts are removed, so
+ * nothing changes it afterwards; it is served at the application's own origin, where its stylesheets
+ * load as they do for the page, and the checks then take as long as they need. The theme class
+ * next-themes set on <html> is in the copy.
+ */
+async function frozen(page: Page, selector: string): Promise<Page> {
+  const copy = await page.waitForFunction((sel) => {
+    if (!document.querySelector(sel)) return null;
+    const root = document.documentElement.cloneNode(true) as HTMLElement;
+    root.querySelectorAll("script").forEach((s) => s.remove());
+    return `<!DOCTYPE html>${root.outerHTML}`;
+  }, selector);
+  const html = (await copy.jsonValue()) as string;
+  const still = await page.context().newPage();
+  const url = new URL("/__frozen", page.url()).href;
+  await still.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+  await still.goto(url);
+  return still;
+}
+
+function offOrigin(requests: string[], baseURL: string | undefined): string[] {
+  const origin = new URL(baseURL!).origin;
+  return requests.filter((url) => /^https?:/.test(url) && new URL(url).origin !== origin);
+}
+
+/** The page, loaded and hydrated, with every request the browser made. */
+async function open(page: Page, expected: "available" | "unavailable") {
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await page.goto("/");
+  await expect(page.locator(`[data-api-status="${expected}"]`)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  return requests;
+}
+
+/** axe-core on the page as it stands: its violations, and the colour contrasts it could not decide. */
+async function axeDefects(page: Page) {
+  await settled(page);
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  return { violations: axe.violations, undecidedContrast: axe.incomplete.filter((r) => r.id === "color-contrast") };
+}
+
+/** Every rule a tool can check, on the page as it stands. */
+async function ruleDefects(page: Page): Promise<string[]> {
+  const defects = [
+    ...(await horizontalOverflow(page)),
+    ...(await clippedText(page)),
+    ...(await targetSizes(page)),
+    ...(await textSizes(page)),
+  ];
+  for (const control of await interactive(page).all()) {
+    const name = (await control.textContent())?.trim();
+    const atRest = await boundaryRatio(control);
+    if (atRest.ratio < 3) defects.push(`boundary at rest below 3:1: ${name} ${atRest.ratio.toFixed(2)} (${atRest.detail})`);
+    await control.hover();
+    const hovered = await boundaryRatio(control);
+    if (hovered.ratio < 3) defects.push(`boundary on hover below 3:1: ${name} ${hovered.ratio.toFixed(2)} (${hovered.detail})`);
+    await page.mouse.move(0, 0);
+  }
+  for (const icon of await page.locator("[data-status-icon]").all()) {
+    const { ratio, detail } = await iconRatio(icon);
+    if (ratio < 3) defects.push(`status icon below 3:1: ${ratio.toFixed(2)} (${detail})`);
+  }
+  return defects;
+}
+
+for (const state of ["available", "unavailable"] as const) {
+  test(`the first page meets the rules, API ${state}`, async ({ page, baseURL }, testInfo) => {
+    const scheme = testInfo.project.name as "light" | "dark";
+    await setApi(state === "available");
+    const requests = await open(page, state);
+
+    await page.screenshot({ path: `test-results/screens/${scheme}-api-${state}.png`, fullPage: true });
+
+    // French first, and the theme's tokens in use for this scheme.
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bienvenue");
+    expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(scheme === "dark");
+    const vars = scheme === "light" ? item.cssVars.light : { ...item.cssVars.light, ...item.cssVars.dark };
+    const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(compose(body)).toBe(compose(vars.background));
+
+    // A status by its colour, an icon and a French word.
+    const status = page.locator(`[data-api-status="${state}"]`);
+    await expect(status.locator("[data-status-icon]")).toHaveCount(1);
+    await expect(status).toContainText(state === "available" ? "Disponible" : "Indisponible");
+
+    // One primary action.
+    await expect(page.getByRole("button")).toHaveCount(1);
+
+    expect(await ruleDefects(page)).toEqual([]);
+
+    // The focus indicator of each target, reached by the keyboard.
+    for (const control of await interactive(page).all()) {
+      await page.keyboard.press("Tab");
+      await expect(control).toBeFocused();
+        const { ratio, detail } = await focusIndicatorRatio(control);
+      expect(ratio, detail).toBeGreaterThanOrEqual(3);
+    }
+
+    // Automated accessibility check: no violation, and no colour contrast axe could not decide.
+    expect(await axeDefects(page)).toEqual({ violations: [], undecidedContrast: [] });
+
+    // The browser calls the web application's server only (ADR-ARCH-059 decision 3).
+    expect(offOrigin(requests, baseURL)).toEqual([]);
+  });
+}
+
+test("the page while the API is being read meets the rules", async ({ page, baseURL }, testInfo) => {
+  const scheme = testInfo.project.name as "light" | "dark";
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await setApi(true, SLOW_MS);
+  await page.goto("/", { waitUntil: "commit" });
+
+  // The waiting state, frozen as the browser showed it.
+  const still = await frozen(page, '[data-api-status="pending"]');
+  still.on("request", (r) => requests.push(r.url()));
+  const pending = still.locator('[data-api-status="pending"]');
+  await expect(pending).toContainText("Vérification en cours");
+  expect(await still.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(scheme === "dark");
+
+  await still.screenshot({ path: `test-results/screens/${scheme}-api-pending.png`, fullPage: true });
+  const defects = [
+    ...(await horizontalOverflow(still)),
+    ...(await clippedText(still)),
+    ...(await textSizes(still)),
+  ];
+  const { ratio, detail } = await iconRatio(pending.locator("svg"));
+  if (ratio < 3) defects.push(`loading icon below 3:1: ${ratio.toFixed(2)} (${detail})`);
+  expect(defects).toEqual([]);
+  // The same automated accessibility check as the final states, on the waiting state.
+  expect(await axeDefects(still)).toEqual({ violations: [], undecidedContrast: [] });
+  await still.close();
+
+  // The live page then shows the answer.
+  await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(offOrigin(requests, baseURL)).toEqual([]);
+});
+
+test("the primary action reads the API again, through the web application's server only", async ({ page, baseURL }) => {
+  await setApi(true);
+  const requests = await open(page, "available");
+  await setApi(false, SLOW_MS);
+  const button = page.getByRole("button", { name: "Vérifier à nouveau" });
+  await button.click();
+
+  // While it reads: the button says so, and its spinning icon stays at 3:1, measured on the page
+  // frozen the moment the button is busy.
+  const still = await frozen(page, '[data-slot="button"][aria-busy="true"]');
+  const { ratio, detail } = await iconRatio(still.locator('[data-slot="button"] svg'));
+  expect(ratio, detail).toBeGreaterThanOrEqual(3);
+  await still.close();
+
+  await expect(page.locator('[data-api-status="unavailable"]')).toBeVisible();
+  await expect(page.locator('[data-api-status="unavailable"]')).toContainText("Indisponible");
+  await expect(button).toHaveAttribute("aria-busy", "false");
+  await page.waitForLoadState("networkidle");
+  expect(offOrigin(requests, baseURL)).toEqual([]);
+});
+
+test("a control boundary below 3:1 fails the rules", async ({ page }) => {
+  await setApi(true);
+  await open(page, "available");
+  // The button drawn in the card's own colour, with no border: no visible edge.
+  await page.addStyleTag({
+    content: '[data-slot="button"] { background-color: var(--card) !important; border-color: transparent !important; }',
+  });
+  const defects = await ruleDefects(page);
+  expect(defects.some((d) => d.startsWith("boundary at rest below 3:1"))).toBe(true);
+  expect(defects.some((d) => d.startsWith("boundary on hover below 3:1"))).toBe(true);
+});

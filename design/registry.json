@@ -1,0 +1,293 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "saas-btp",
+  "homepage": "https://github.com/michaelatsey/saas-btp/tree/main/design",
+  "items": [
+    {
+      "name": "saas-btp-theme",
+      "type": "registry:theme",
+      "title": "SaaS BTP theme (provisional)",
+      "description": "The web application's theme, its only hand-written source (ADR-ARCH-063). Every value is provisional until the brand is decided by the marketing work: see meta.",
+      "cssVars": {
+        "theme": {
+          "font-sans": "ui-sans-serif, system-ui, sans-serif",
+          "font-mono": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+          "font-heading": "ui-sans-serif, system-ui, sans-serif"
+        },
+        "light": {
+          "background": "oklch(1 0 0)",
+          "foreground": "oklch(0.145 0 0)",
+          "card": "oklch(1 0 0)",
+          "card-foreground": "oklch(0.145 0 0)",
+          "popover": "oklch(1 0 0)",
+          "popover-foreground": "oklch(0.145 0 0)",
+          "primary": "oklch(0.205 0 0)",
+          "primary-foreground": "oklch(0.985 0 0)",
+          "secondary": "oklch(0.97 0 0)",
+          "secondary-foreground": "oklch(0.205 0 0)",
+          "muted": "oklch(0.97 0 0)",
+          "muted-foreground": "oklch(0.5 0 0)",
+          "accent": "oklch(0.97 0 0)",
+          "accent-foreground": "oklch(0.205 0 0)",
+          "destructive": "oklch(0.53 0.21 27)",
+          "border": "oklch(0.62 0 0)",
+          "input": "oklch(0.62 0 0)",
+          "ring": "oklch(0.55 0 0)",
+          "chart-1": "oklch(0.87 0 0)",
+          "chart-2": "oklch(0.556 0 0)",
+          "chart-3": "oklch(0.439 0 0)",
+          "chart-4": "oklch(0.371 0 0)",
+          "chart-5": "oklch(0.269 0 0)",
+          "radius": "0.625rem",
+          "sidebar": "oklch(0.985 0 0)",
+          "sidebar-foreground": "oklch(0.145 0 0)",
+          "sidebar-primary": "oklch(0.205 0 0)",
+          "sidebar-primary-foreground": "oklch(0.985 0 0)",
+          "sidebar-accent": "oklch(0.97 0 0)",
+          "sidebar-accent-foreground": "oklch(0.205 0 0)",
+          "sidebar-border": "oklch(0.62 0 0)",
+          "sidebar-ring": "oklch(0.55 0 0)",
+          "destructive-foreground": "oklch(0.985 0 0)",
+          "success": "oklch(0.48 0.12 150)",
+          "success-foreground": "oklch(0.985 0 0)",
+          "warning": "oklch(0.52 0.13 60)",
+          "warning-foreground": "oklch(0.985 0 0)"
+        },
+        "dark": {
+          "background": "oklch(0.145 0 0)",
+          "foreground": "oklch(0.985 0 0)",
+          "card": "oklch(0.205 0 0)",
+          "card-foreground": "oklch(0.985 0 0)",
+          "popover": "oklch(0.205 0 0)",
+          "popover-foreground": "oklch(0.985 0 0)",
+          "primary": "oklch(0.922 0 0)",
+          "primary-foreground": "oklch(0.205 0 0)",
+          "secondary": "oklch(0.269 0 0)",
+          "secondary-foreground": "oklch(0.985 0 0)",
+          "muted": "oklch(0.269 0 0)",
+          "muted-foreground": "oklch(0.708 0 0)",
+          "accent": "oklch(0.269 0 0)",
+          "accent-foreground": "oklch(0.985 0 0)",
+          "destructive": "oklch(0.704 0.191 22.216)",
+          "border": "oklch(0.55 0 0)",
+          "input": "oklch(0.55 0 0)",
+          "ring": "oklch(0.556 0 0)",
+          "chart-1": "oklch(0.87 0 0)",
+          "chart-2": "oklch(0.556 0 0)",
+          "chart-3": "oklch(0.439 0 0)",
+          "chart-4": "oklch(0.371 0 0)",
+          "chart-5": "oklch(0.269 0 0)",
+          "sidebar": "oklch(0.205 0 0)",
+          "sidebar-foreground": "oklch(0.985 0 0)",
+          "sidebar-primary": "oklch(0.488 0.243 264.376)",
+          "sidebar-primary-foreground": "oklch(0.985 0 0)",
+          "sidebar-accent": "oklch(0.269 0 0)",
+          "sidebar-accent-foreground": "oklch(0.985 0 0)",
+          "sidebar-border": "oklch(0.55 0 0)",
+          "sidebar-ring": "oklch(0.556 0 0)",
+          "destructive-foreground": "oklch(0.145 0 0)",
+          "success": "oklch(0.72 0.15 150)",
+          "success-foreground": "oklch(0.145 0 0)",
+          "warning": "oklch(0.8 0.15 75)",
+          "warning-foreground": "oklch(0.145 0 0)"
+        }
+      },
+      "meta": {
+        "provisional": true,
+        "provisionalReason": "The brand (colours, fonts, logo, product name) belongs to the product's marketing work and is not decided; every value below is provisional and is replaced by a later issue once it is (issue #314, ADR-ARCH-063).",
+        "provisionalKeys": {
+          "theme": [
+            "font-heading",
+            "font-mono",
+            "font-sans"
+          ],
+          "light": [
+            "accent",
+            "accent-foreground",
+            "background",
+            "border",
+            "card",
+            "card-foreground",
+            "chart-1",
+            "chart-2",
+            "chart-3",
+            "chart-4",
+            "chart-5",
+            "destructive",
+            "destructive-foreground",
+            "foreground",
+            "input",
+            "muted",
+            "muted-foreground",
+            "popover",
+            "popover-foreground",
+            "primary",
+            "primary-foreground",
+            "radius",
+            "ring",
+            "secondary",
+            "secondary-foreground",
+            "sidebar",
+            "sidebar-accent",
+            "sidebar-accent-foreground",
+            "sidebar-border",
+            "sidebar-foreground",
+            "sidebar-primary",
+            "sidebar-primary-foreground",
+            "sidebar-ring",
+            "success",
+            "success-foreground",
+            "warning",
+            "warning-foreground"
+          ],
+          "dark": [
+            "accent",
+            "accent-foreground",
+            "background",
+            "border",
+            "card",
+            "card-foreground",
+            "chart-1",
+            "chart-2",
+            "chart-3",
+            "chart-4",
+            "chart-5",
+            "destructive",
+            "destructive-foreground",
+            "foreground",
+            "input",
+            "muted",
+            "muted-foreground",
+            "popover",
+            "popover-foreground",
+            "primary",
+            "primary-foreground",
+            "ring",
+            "secondary",
+            "secondary-foreground",
+            "sidebar",
+            "sidebar-accent",
+            "sidebar-accent-foreground",
+            "sidebar-border",
+            "sidebar-foreground",
+            "sidebar-primary",
+            "sidebar-primary-foreground",
+            "sidebar-ring",
+            "success",
+            "success-foreground",
+            "warning",
+            "warning-foreground"
+          ]
+        },
+        "origin": "Colours and radius as generated by shadcn 4.24.1 init (style base-nova, base colour neutral), except the keys in changedFromGenerated. Fonts: system font stacks, because a registry:theme item cannot load a web font and the CLI's generated --font-sans resolved to nothing.",
+        "changedFromGenerated": {
+          "light": {
+            "destructive": {
+              "generated": "oklch(0.577 0.245 27.325)",
+              "value": "oklch(0.53 0.21 27)",
+              "reason": "destructive-foreground on it below 4.5:1 as generated"
+            },
+            "destructive-foreground": {
+              "generated": null,
+              "value": "oklch(0.985 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "success": {
+              "generated": null,
+              "value": "oklch(0.48 0.12 150)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "success-foreground": {
+              "generated": null,
+              "value": "oklch(0.985 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "warning": {
+              "generated": null,
+              "value": "oklch(0.52 0.13 60)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "warning-foreground": {
+              "generated": null,
+              "value": "oklch(0.985 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "border": {
+              "generated": "oklch(0.922 0 0)",
+              "value": "oklch(0.62 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            },
+            "input": {
+              "generated": "oklch(0.922 0 0)",
+              "value": "oklch(0.62 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            },
+            "sidebar-border": {
+              "generated": "oklch(0.922 0 0)",
+              "value": "oklch(0.62 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            },
+            "ring": {
+              "generated": "oklch(0.708 0 0)",
+              "value": "oklch(0.55 0 0)",
+              "reason": "below 3:1 against its surface as generated (focus indicator)"
+            },
+            "sidebar-ring": {
+              "generated": "oklch(0.708 0 0)",
+              "value": "oklch(0.55 0 0)",
+              "reason": "below 3:1 against its surface as generated (focus indicator)"
+            },
+            "muted-foreground": {
+              "generated": "oklch(0.556 0 0)",
+              "value": "oklch(0.5 0 0)",
+              "reason": "below 4.5:1 on muted as generated"
+            }
+          },
+          "dark": {
+            "destructive-foreground": {
+              "generated": null,
+              "value": "oklch(0.145 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "success": {
+              "generated": null,
+              "value": "oklch(0.72 0.15 150)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "success-foreground": {
+              "generated": null,
+              "value": "oklch(0.145 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "warning": {
+              "generated": null,
+              "value": "oklch(0.8 0.15 75)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "warning-foreground": {
+              "generated": null,
+              "value": "oklch(0.145 0 0)",
+              "reason": "added: a status pair the field interface rules need"
+            },
+            "border": {
+              "generated": "oklch(1 0 0 / 10%)",
+              "value": "oklch(0.55 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            },
+            "input": {
+              "generated": "oklch(1 0 0 / 15%)",
+              "value": "oklch(0.55 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            },
+            "sidebar-border": {
+              "generated": "oklch(1 0 0 / 10%)",
+              "value": "oklch(0.55 0 0)",
+              "reason": "below 3:1 against its surface as generated (control boundary)"
+            }
+          }
+        },
+        "rules": "design/field-interface-rules.md"
+      }
+    }
+  ]
+}

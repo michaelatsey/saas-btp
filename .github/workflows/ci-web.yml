@@ -1,0 +1,98 @@
+name: CI web
+
+# The web application, apps/web (ADR-ARCH-059 decisions 1 and 3, ADR-ARCH-063): its lint, type
+# check and unit tests (the theme's contrast and single source among them), the check that its
+# stylesheet is what `shadcn add` installs from the theme's registry item, its production build,
+# and the screens at 390px wide in light and dark against the field interface rules, with their
+# screenshots kept as the run's artefacts. Any failing step fails the job.
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - 'design/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.mcp.json'
+      - 'scripts/ci/check-web-theme.sh'
+      - '.github/workflows/ci-web.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - 'design/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.mcp.json'
+      - 'scripts/ci/check-web-theme.sh'
+      - '.github/workflows/ci-web.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  web-check:
+    name: web-check
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm version of the root package.json's packageManager field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # Vitest 5 needs Node.js 24.15 or later on the 24 line (Next.js docs, Vitest guide).
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm --filter @saas-btp/web run lint
+
+      - name: Type check
+        run: pnpm --filter @saas-btp/web run typecheck
+
+      - name: Unit tests
+        run: pnpm --filter @saas-btp/web run test
+
+      # Builds the registry (shadcn build) and installs the theme into apps/web (shadcn add); fails
+      # when that changes apps/web. Needs network access: shadcn add checks the shadcn registry.
+      - name: Check the stylesheet against the theme's registry item
+        run: scripts/ci/check-web-theme.sh
+
+      - name: Production build
+        run: pnpm --filter @saas-btp/web run build
+
+      - name: Install Chromium for the screen tests
+        run: pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
+
+      - name: Screen tests at 390px, light and dark
+        run: pnpm --filter @saas-btp/web run test:e2e
+        env:
+          CI: 'true'
+
+      - name: Keep the screenshots and the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-screens
+          path: |
+            apps/web/test-results/
+            apps/web/playwright-report/
+          if-no-files-found: error
+          retention-days: 30

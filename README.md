@@ -11,7 +11,7 @@ apps/
   web/        Next.js + TypeScript + Shadcn/ui + TailwindCSS
   mobile/     React Native (Expo), Phase 2 — offline-first via PowerSync
 packages/     Shared JS packages (api-client generated JIT from apps/api/openapi/v1.json)
-design/       Figma <-> code bridge (tokens + exports), AI OS Palier 3
+design/       The web theme (one shadcn registry item) and the field interface rules (ADR-ARCH-063)
 infra/        Docker, Coolify, Supabase
 scripts/      setup / db / ci utilities
 docs/         product / architecture / runbooks

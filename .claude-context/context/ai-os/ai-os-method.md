@@ -41,8 +41,9 @@ One subsection per connection, added when the connection is built:
 
 - Notion -> Claude Code
 - Claude Code -> Git
-- Spec -> Figma
-- Figma -> code
+- Spec -> Figma (replaced by ADR-ARCH-063: no design tool; kept as history)
+- Figma -> code (replaced by ADR-ARCH-063: screens are built from shadcn/ui against
+  `design/field-interface-rules.md`; kept as history)
 - n8n orchestration
 
 (to be filled incrementally — Paliers 1 to 5)

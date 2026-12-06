@@ -1,23 +1,34 @@
 # design/
 
-The Figma <-> code bridge for SaaS BTP.
+How the product's screens look, and the rules they follow (ADR-ARCH-063). Screens are built from
+shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made mock-up.
 
-This folder is the boundary between design source-of-truth (Figma) and the
-codebase. It is populated at **AI OS Palier 3** (design-to-code integration);
-it is intentionally empty scaffolding for now.
+| Path | What it holds |
+|------|---------------|
+| `registry.json` | A shadcn registry with one item, `saas-btp-theme` (`registry:theme`): every colour, font and radius of the theme, in light and dark. It is the theme's only hand-written source. |
+| `field-interface-rules.md` | The rules every screen follows, their sources, and the check that enforces each one. |
 
-## Layout
+## The theme
 
-| Path             | Purpose                                                        |
-|------------------|---------------------------------------------------------------|
-| `tokens/`        | Design tokens exported from Figma (colors, type, spacing, ...) consumed by `apps/web` (Tailwind/Shadcn) and `apps/mobile`. |
-| `exports/`       | Static assets exported from Figma (icons, illustrations, logos). |
+- Every value is provisional: the brand (colours, fonts, logo, product name) belongs to the product's
+  marketing work and is not decided. The item's `meta` lists every provisional key, the values that
+  differ from what the shadcn CLI generated, and why each one changed.
+- To change a value: edit `registry.json`, then install it into the web application and commit both:
 
-## Source of truth
+  ```bash
+  pnpm --filter @saas-btp/web run theme:install
+  ```
 
-- Figma file: TODO — add the SaaS BTP Figma file URL here.
+  `theme:install` builds the registry with `shadcn build` (into `apps/web/.registry/`, ignored by
+  Git) and installs the item with `shadcn add`, which writes the values into
+  `apps/web/src/app/globals.css`. Never edit the values in `globals.css` by hand: the CI fails when
+  the stylesheet differs from what `shadcn add` installs (`scripts/ci/check-web-theme.sh`) or holds a
+  value the item does not (`apps/web/tests/theme/single-source.test.ts`).
+- The CI checks every colour pair of the item against the ratios of the rules, in light and dark
+  (`apps/web/tests/theme/contrast.test.ts`).
 
-## Status
+## Components
 
-- Palier: not started (activated at AI OS Palier 3).
-- Token pipeline (Figma export -> `tokens/` -> app theme) to be defined then.
+Claude Code adds shadcn/ui components through the shadcn MCP server declared in the repository's
+`.mcp.json`, then brings each one to the rules (target sizes, opaque boundaries and focus
+indicators); `apps/web/CLAUDE.md` says how.
