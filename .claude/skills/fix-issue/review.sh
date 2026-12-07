@@ -11,8 +11,9 @@
 #       scan, copy of the working tree, auth record, guard, codex exec on the copy under a
 #       permission profile that denies the repository, guard, check.
 #       0 approve or block (read the verdict), 2 refused (a .codex/ entry, an unusable
-#       path), 3 secret, 4 write, 5 invalid, 6 second reviewer unavailable, 7 validator
-#       failed.
+#       path, unreadable run bounds), 3 secret, 4 write, 5 invalid, 6 second reviewer
+#       unavailable, 7 validator failed, 8 the call exceeded minutes_per_codex_review
+#       (.claude/run-bounds.json, issue #370; RUN_BOUNDS_FILE overrides it, for tests).
 #
 # Paths are resolved once, from the caller's directory. Every path this script writes or
 # validates (guard records, outputs, codex prefixes and inputs) must be outside the
@@ -22,6 +23,7 @@ set -euo pipefail
 
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
 SCHEMA=".claude-context/context/ai-os/review-output.schema.json"
+BOUNDS="${RUN_BOUNDS_FILE:-$REPO/.claude/run-bounds.json}"
 
 die() { echo "review.sh: $2" >&2; exit "$1"; }
 
@@ -239,6 +241,10 @@ cmd_codex() {
   # Nothing reaches codex, not even `codex login status`, before the scan.
   cmd_scan "$input" || return 3
 
+  local minutes
+  minutes="$(jq -er '.minutes_per_codex_review | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
+    || die 2 "cannot read a positive minutes_per_codex_review from $BOUNDS"
+
   # The denied paths go to Codex as TOML keys, through -c only, never in the prompt. They
   # are collected first, so that a failure while finding them (a git call in repo_roots,
   # a mount in mount_paths, both reaching here through pipefail) stops the run instead of
@@ -258,7 +264,8 @@ cmd_codex() {
   cmd_guard "$prefix.before"
   make_copy "$(dirname "$prefix")"
 
-  (cd "$COPY" && codex exec --ephemeral --ignore-user-config --skip-git-repo-check -C "$COPY" \
+  (cd "$COPY" && timeout --kill-after=10s "${minutes}m" \
+      codex exec --ephemeral --ignore-user-config --skip-git-repo-check -C "$COPY" \
       -c "permissions.$PROFILE.extends=\":read-only\"" \
       -c "permissions.$PROFILE.filesystem={$fs}" \
       -c "default_permissions=\"$PROFILE\"" \
@@ -277,6 +284,10 @@ cmd_codex() {
   echo "codex: tokens used $(grep -A1 -m1 -E '^tokens used' "$prefix.stderr" | tail -1 | tr -d '[:space:]' || true)"
 
   [ "$wrc" -eq 0 ] || return 4
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    echo "codex: TIMED OUT, bound minutes_per_codex_review reached: limit $minutes min, STOP, not retried"
+    return 8
+  fi
   if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
     echo "codex: UNAVAILABLE (exit $rc, output $( [ -s "$out" ] && echo present || echo missing )), STOP, not retried"
     tail -5 "$prefix.stderr" | sed 's/^/codex stderr: /'

@@ -20,6 +20,16 @@ gh issue view $ARGUMENTS
 Read its Goal, Scope, Out of scope, Done when and Proof. If a point is ambiguous, or
 "Done when" cannot be verified as written, ask before changing a file.
 
+Then check the attempts bound (Bounds of a run, below):
+
+```bash
+.claude/skills/fix-issue/attempts.sh $ARGUMENTS
+```
+
+Exit `9`: the issue has reached its attempts; declare the stop with reason `attempts`, the
+value and the limit its output line gives, and stop for the maintainer. Exit `2`: the
+count could not be made; stop and say so.
+
 ## 2. Plan the change, unless it is trivial
 
 If the diff can be described in one sentence, skip this step and say so.
@@ -133,6 +143,38 @@ Do not merge. Report, in the pull request body and in the conversation:
 - the pull request URL (conversation only);
 - what the issue's Proof asks for that only the maintainer can observe.
 
+## Bounds of a run
+
+A run is bounded by attempts per issue, by its duration and by the time of each call to
+the second reviewer. The values are in `.claude/run-bounds.json`, a protected path
+(ADR-ORG-009): never change it, nor any hook, to get past a bound. Nothing here reads the
+status line.
+
+- Attempts: step 1 counts, with `attempts.sh`, the pull requests closed without merge
+  that close this issue and the stops declared on it.
+- Duration: the hooks in `.claude/settings.json` note when the run started and, once it
+  has lasted its minutes, refuse every tool call with a reason that begins "Run bound
+  reached: duration". Run only the command that reason gives, which declares the stop,
+  then report the same in the conversation and stop. Never look for another way to run a
+  refused command.
+- Second reviewer: `review.sh codex` stops a call that exceeds its minutes and exits `8`
+  (One cycle, step 4).
+
+Every stop before the pull request is opened, whatever its cause, is declared on the
+issue, so that it counts as an attempt:
+
+```bash
+.claude/skills/fix-issue/declare-stop.sh <issue> <reason> <value> <limit> "<what was done>"
+```
+
+`<reason>` is `attempts`, `duration` or `codex-review` for a bound; `review` for the review
+cap, a disagreement or a reviewer that did not run or come back; `decision` for an open
+decision or a question only the maintainer or the client can answer; `failure` for
+anything else. `<value>` and `<limit>` are the bound's, or `-` when no bound is involved.
+`<what was done>` names the branch, the commits, the pull request if any, and the last
+step reached. The format of the comment is fixed in `declare-stop.sh`.
+`.claude/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
+
 ## Agreement review (steps 2 and 7)
 
 A step that needs approval advances without the maintainer when both reviewers keep no
@@ -199,7 +241,8 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
      changed during a review), `6` (the second reviewer is unavailable: non-zero exit
      or no output, an exhausted usage limit or a default model the account rejects
      included), `7` (the validator itself could not run: `pnpm` or `ajv-cli` failed,
-     which is not the reviewer's output): stop for the maintainer. Never retry with
+     which is not the reviewer's output), `8` (the call exceeded its minutes; declare the
+     stop with reason `codex-review`): stop for the maintainer. Never retry with
      another tool or model, never pass `-m`, and never edit the input to get past the
      scan.
    - `5` from `check` (the output is not JSON, fails the schema, or has a verdict that
@@ -237,5 +280,5 @@ non-blocking finding and what was done with it.
 A blocking finding is resolved only when the same reviewer, reviewing the revised plan
 or diff, keeps no blocking finding.
 
-To stop for the maintainer: state the reason, the ledger and the scratch directory, and
-wait.
+To stop for the maintainer: state the reason, the ledger and the scratch directory,
+declare the stop on the issue (Bounds of a run), and wait.
