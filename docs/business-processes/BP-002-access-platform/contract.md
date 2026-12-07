@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -677,10 +677,10 @@ Cited, not decided here:
   closing an account; adding outside a recovery a contact held by an account without a profile; how
   the new holder of a recycled number says the account is not theirs.
 - The named open parts of ADR-ARCH-059: how the sign-in pages carry a request across their steps
-  (decision 4); where the BFF keeps its sessions (decision 6); the client address of the code
-  requests the BFF forwards (decision 8); PowerSync's hosting (decision 9); how long another person's
-  captures are kept on a shared device (decision 10). A rooted or compromised device is decision 10's
-  residual risk, not an open point.
+  (decision 4); the client address of the code requests the BFF forwards (decision 8); PowerSync's
+  hosting (decision 9); how long another person's captures are kept on a shared device
+  (decision 10). A rooted or compromised device is decision 10's residual risk, not an open point.
+  Where the BFF keeps its sessions (decision 6) is decided by ADR-ARCH-064.
 - The legal conformity of the records' retention (ADR-ARCH-050 decision 4).
 - The build, publication, deployment and health check of the identity host (ADR-ARCH-042,
   Consequences).
@@ -762,6 +762,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-057: `.claude-context/context/decisions/architecture/ADR-ARCH-057-identity-host-person-api.md`
 - ADR-ARCH-059: `.claude-context/context/decisions/architecture/ADR-ARCH-059-client-platforms-and-application-surfaces.md`
 - ADR-ARCH-061: `.claude-context/context/decisions/architecture/ADR-ARCH-061-openiddict-bulk-statements-in-the-lock-order.md`
+- ADR-ARCH-064: `.claude-context/context/decisions/architecture/ADR-ARCH-064-bff-session-store-sqlite-on-the-web-hosts-volume.md`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`

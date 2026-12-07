@@ -27,7 +27,9 @@ pnpm --filter @saas-btp/web run test:e2e
 - These are the commands of `.github/workflows/ci-web.yml`. Keep the two in step.
 - `typecheck` runs `next typegen` first: on a fresh checkout the route types do not exist yet.
 - `test` runs the unit tests, `tests/**` (Vitest): the theme's contrast and single source, the
-  hard-coded colours, and the server's configuration and clients.
+  hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
+  CSRF header and forwarding (`tests/server/session-store.test.ts`, `session-cookie.test.ts`,
+  `csrf.test.ts`, `forward.test.ts`).
 - `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
   `build` first. It starts `next start` on port 3100 and a stub of the API and the identity host
   (`e2e/stub-api.mjs`) on port 4010, and writes a screenshot of each screen in light and dark to
@@ -50,9 +52,11 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm --filter @saas-btp/web run dev
 ```
 
-- The server reads `API_BASE_URL` and `IDENTITY_BASE_URL` (`src/server/config.ts`) where it runs:
-  `.env.local` locally, the deployment's environment in staging and production. Neither is a secret.
-  A server started without one logs the variable and answers every request with a 500.
+- The server reads `API_BASE_URL`, `IDENTITY_BASE_URL` and `SESSION_DATABASE_PATH`
+  (`src/server/config.ts`) where it runs: `.env.local` locally, the deployment's environment in
+  staging and production. `SESSION_DATABASE_PATH` is the absolute path of the BFF's SQLite session
+  file (ADR-ARCH-064), its directory created at first use; `.env.example` gives a local one. None is
+  a secret. A server started without one logs the variable and answers every request with a 500.
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
 
