@@ -824,6 +824,16 @@ xrun x20 --agreed "$W/x20-c.json" "$W/x20-x.json"; gated x20 "GitHub gave no id 
 xfresh x21; out "$W/x21-c.json" approve "$dg"; printf 'not json' > "$W/x21-x.json"
 xrun x21 --agreed "$W/x21-c.json" "$W/x21-x.json"; gated x21 "x21-x.json is not a review output"
 xfresh x22; xrun x22 --approved "$W/x21-c.json"; gated x22 "usage: create"
+# Outputs in the shape of ADR-ORG-010 (#396): an approval that resolves its earlier finding
+# passes the gate; one that leaves it unresolved (verdict block) does not.
+xfresh x40; out "$W/x40-c.json" approve "$dg"; out "$W/x40-x.json" approve "$dg"
+for f in "$W/x40-c.json" "$W/x40-x.json"; do
+  jq '. + {verification_obligations: [], resolutions: [{finding_id: "X1", status: "resolved", evidence: "e"}]}' "$f" > "$f.t" && mv "$f.t" "$f"
+done
+xrun x40 --agreed "$W/x40-c.json" "$W/x40-x.json"; expect "create on an approval with resolutions" 0 $rc
+xfresh x41; out "$W/x41-c.json" approve "$dg"; out "$W/x41-x.json" approve "$dg"
+jq '. + {verdict: "block", verification_obligations: [], resolutions: [{finding_id: "X1", status: "unresolved", evidence: "e"}]}' "$W/x41-x.json" > "$W/x41-x.t" && mv "$W/x41-x.t" "$W/x41-x.json"
+xrun x41 --agreed "$W/x41-c.json" "$W/x41-x.json"; gated x41 "does not approve"
 # A blocker that cannot be added to an existing sub-issue: a partial creation (9).
 xfresh x23; touch "$GHS/fail-add-blocked"; out "$W/x23-c.json" approve "$dg"; out "$W/x23-x.json" approve "$dg"
 xrun x23 --agreed "$W/x23-c.json" "$W/x23-x.json"; expect "create: a failed blocker addition is a partial creation" 9 $rc

@@ -35,9 +35,15 @@ cat > "$F/convention-blocking.json" <<'EOF'
       "detail": "CLAUDE.md requires reading the provider's current documentation before wiring an external service.",
       "location": "Plan, opening paragraph",
       "basis": { "kind": "convention", "reference": "CLAUDE.md, Working rules" },
+      "priority": "P1",
+      "trigger": "The service is wired.",
+      "consequence": "A configuration from memory.",
+      "regression": false,
       "recommendation": "Cite the documentation read."
     }
   ],
+  "verification_obligations": [],
+  "resolutions": [],
   "non_blocking_findings": []
 }
 EOF
@@ -51,9 +57,15 @@ cat > "$F/verdict-disagrees.json" <<'EOF'
       "detail": "The plan has no step for it.",
       "location": null,
       "basis": { "kind": "requirement", "reference": "Issue Done when, item 2" },
+      "priority": "P1",
+      "trigger": "Any run of the change.",
+      "consequence": "Done when item 2 is not met.",
+      "regression": false,
       "recommendation": "Add a step."
     }
   ],
+  "verification_obligations": [],
+  "resolutions": [],
   "non_blocking_findings": []
 }
 EOF
@@ -62,6 +74,8 @@ cat > "$F/valid-approve.json" <<'EOF'
   "verdict": "approve",
   "summary": "Fixture: a valid, consistent approval.",
   "blocking_findings": [],
+  "verification_obligations": [],
+  "resolutions": [],
   "non_blocking_findings": []
 }
 EOF
@@ -264,6 +278,7 @@ wt="$W/wt"
 if git -C "$REPO" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1; then
   made_worktree=1
   cp "$R" "$wt/.claude/skills/fix-issue/review.sh"; rm -f "$W/args"
+  cp "$REPO/.claude-context/context/ai-os/review-output.schema.json" "$wt/.claude-context/context/ai-os/review-output.schema.json"
   PATH="$W/bin:$PATH" bash "$wt/.claude/skills/fix-issue/review.sh" codex "$W/clean.in" "$W/wt-out.json" "$W/wtp" >"$W/24.log" 2>&1; expect "codex from a linked worktree" 0 $?
   wfs="$(grep -m1 '^permissions\.fix-issue-review\.filesystem=' "$W/args" 2>/dev/null)"
   ok "linked worktree denied" 'grep -qF "\"$wt\"=\"deny\"" <<< "$wfs"'
@@ -373,6 +388,132 @@ if git -C "$REPO" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1; then
 else
   echo "FAIL could not create a temporary worktree"; fail=$((fail+1))
 fi
+
+# 35-58. the agreement rule of ADR-ORG-010 (issue #396): the output's priorities,
+# dispositions and resolutions (check), and the decision of a cycle (decide).
+# rv <file> <verdict> <blocking> <obligations> <resolutions>: each list a JSON array of
+# short forms, expanded here: a blocking finding [priority, regression, title], an
+# obligation [priority, title], a resolution [id, status].
+rv() {
+  jq -n --arg v "$2" --argjson b "$3" --argjson o "$4" --argjson r "$5" '{
+    verdict: $v, summary: "Fixture.",
+    blocking_findings: [$b[] | {title: .[2], detail: "d", location: "Plan, step 1",
+      basis: {kind: "requirement", reference: "Issue Done when, item 1"}, priority: .[0],
+      trigger: "t", consequence: "c", regression: .[1], recommendation: "x"}],
+    verification_obligations: [$o[] | {title: .[1], detail: "d", location: "Plan, step 2",
+      basis: {kind: "decision", reference: "ADR-ARCH-055, decision 5"}, priority: .[0],
+      criterion: "A test shows it."}],
+    resolutions: [$r[] | {finding_id: .[0], status: .[1], evidence: "e"}],
+    non_blocking_findings: []}' > "$F/$1"
+}
+# 35. check: an output of the earlier shape (no obligations, no resolutions) -> 5
+cat > "$F/earlier-shape.json" <<'EOF'
+{ "verdict": "approve", "summary": "Fixture: the shape before ADR-ORG-010.", "blocking_findings": [], "non_blocking_findings": [] }
+EOF
+bash "$R" check "$F/earlier-shape.json" >"$W/35.log" 2>&1; expect "check earlier output shape" 5 $?
+# 36. check: a blocking finding without a priority -> 5
+jq 'del(.blocking_findings[0].priority)' "$F/verdict-disagrees.json" | jq '.verdict = "block"' > "$F/no-priority.json"
+bash "$R" check "$F/no-priority.json" >"$W/36.log" 2>&1; expect "check blocking finding without priority" 5 $?
+# 37. check: a P0 left as an obligation, not blocking -> 5
+rv p0-obligation.json approve '[]' '[["P0","Tenant isolation left to a test"]]' '[]'
+bash "$R" check "$F/p0-obligation.json" >"$W/37.log" 2>&1; expect "check P0 as an obligation" 5 $?
+ok "check names the P0 obligation" 'grep -q "P0" "$W/37.log"'
+# 38. check: a P1 obligation, verdict approve -> 0
+rv p1-obligation.json approve '[]' '[["P1","Day boundary at midnight UTC"]]' '[]'
+bash "$R" check "$F/p1-obligation.json" >"$W/38.log" 2>&1; expect "check P1 obligation" 0 $?
+# 39-42. check with the earlier identifiers a cycle-2 output must resolve, one per line
+printf 'C1\tFirst finding\nC2\tSecond finding\n' > "$W/ids-c"
+rv resolves-one.json approve '[]' '[]' '[["C1","resolved"]]'
+bash "$R" check "$F/resolves-one.json" "$W/ids-c" >"$W/39.log" 2>&1; expect "check omits an earlier identifier" 5 $?
+ok "check names the omitted identifier" 'grep -q "C2" "$W/39.log"'
+rv resolves-extra.json approve '[]' '[]' '[["C1","resolved"],["C2","resolved"],["C3","resolved"]]'
+bash "$R" check "$F/resolves-extra.json" "$W/ids-c" >"$W/40.log" 2>&1; expect "check resolves an unknown identifier" 5 $?
+rv resolves-all.json approve '[]' '[]' '[["C1","resolved"],["C2","resolved"]]'
+bash "$R" check "$F/resolves-all.json" "$W/ids-c" >"$W/41.log" 2>&1; expect "check resolves every earlier identifier" 0 $?
+bash "$R" check "$F/resolves-all.json" >"$W/42.log" 2>&1; expect "check resolutions without earlier identifiers" 5 $?
+# 43. check: an unresolved earlier finding with verdict approve -> inconsistent (5)
+rv unresolved-approve.json approve '[]' '[]' '[["C1","resolved"],["C2","unresolved"]]'
+bash "$R" check "$F/unresolved-approve.json" "$W/ids-c" >"$W/43.log" 2>&1; expect "check unresolved with approve" 5 $?
+rv unresolved-block.json block '[]' '[]' '[["C1","resolved"],["C2","unresolved"]]'
+bash "$R" check "$F/unresolved-block.json" "$W/ids-c" >"$W/43b.log" 2>&1; expect "check unresolved with block" 0 $?
+
+# 44-56. decide <plan|diff|breakdown> <cycle> <claude.json|invalid> <codex.json|invalid>
+dec() { # name expected-decision args...
+  local name="$1" want="$2"; shift 2
+  bash "$R" decide "$@" >"$W/dec-$name.log" 2>&1; local rc=$?
+  local got; got="$(sed -n 's/^decide: //p' "$W/dec-$name.log" | head -1)"
+  if [ "$rc" -eq 0 ] && [ "$got" = "$want" ]; then echo "PASS decide $name ($got)"; pass=$((pass+1))
+  else echo "FAIL decide $name (expected $want, got '${got}', exit $rc)"; sed 's/^/  /' "$W/dec-$name.log"; fail=$((fail+1)); fi
+}
+rv approve.json approve '[]' '[]' '[]'
+rv c-block-p1.json block '[["P1",false,"Done when item 2 has no step"]]' '[]' '[]'
+# 44. historical, #363 7493481325 F4: in step 2 cycle 2, a new implementation-level P1 (which
+# block of curl's header dump gives the status) becomes an obligation; earlier findings resolved
+rv h363-claude.json approve '[]' '[]' '[]'
+rv h363-codex.json approve '[]' '[["P1","Which header block of curl gives the status"]]' '[["X1","resolved"],["X2","resolved"]]'
+dec hist-363-F4 continue plan 2 "$F/h363-claude.json" "$F/h363-codex.json"
+ok "decide reports the obligation it carries" 'grep -q "obligations: 1" "$W/dec-hist-363-F4.log"'
+# 45. historical, #270 7486790597: cycle-1 findings F1 and F2 resolved; the new F3 and F4 at
+# midnight UTC can be met without changing the approach: obligations, the plan continues
+rv h270-codex.json approve '[]' '[["P1","The unit of work marks the new day after a rolled-back refusal"],["P1","Retry-After beyond the time left until midnight"]]' '[["X1","resolved"],["X2","resolved"]]'
+dec hist-270 continue plan 2 "$F/approve.json" "$F/h270-codex.json"
+ok "decide reports both obligations" 'grep -q "obligations: 2" "$W/dec-hist-270.log"'
+# 46. every earlier finding resolved, nothing new -> continue
+rv resolved.json approve '[]' '[]' '[["C1","resolved"]]'
+dec all-resolved continue plan 2 "$F/resolved.json" "$F/approve.json"
+# 47. a new P0 in cycle 2 on an unchanged part (not a regression) -> stop, at either step
+rv p0-late.json block '[["P0",false,"A tenant reads another tenant'"'"'s counters"]]' '[]' '[]'
+dec p0-late-plan stop plan 2 "$F/approve.json" "$F/p0-late.json"
+dec p0-late-diff stop diff 2 "$F/approve.json" "$F/p0-late.json"
+# 48. a new P1 in step 2 cycle 2 that needs another approach (blocking at step 2) -> stop
+rv p1-design.json block '[["P1",false,"In-memory counters cannot hold a global ceiling across instances"]]' '[]' '[]'
+dec p1-design-late stop plan 2 "$F/approve.json" "$F/p1-design.json"
+# 49. step 7 with an obligation of step 2 left without evidence: never continue
+printf 'O1\tDay boundary at midnight UTC\n' > "$W/ids-o"
+rv o1-open.json block '[]' '[]' '[["O1","unresolved"]]'
+rv o1-done.json approve '[]' '[]' '[["O1","resolved"]]'
+dec obligation-open-c1 revise diff 1 "$F/o1-done.json" "$F/o1-open.json"
+dec obligation-open-c2 stop diff 2 "$F/o1-open.json" "$F/o1-done.json"
+# 50. a new P1 in step 7 cycle 2, not a regression -> a draft pull request for arbitration
+rv p1-diff-late.json block '[["P1",false,"Port 65536 accepted by the URL pattern"]]' '[]' '[]'
+dec p1-diff-late draft diff 2 "$F/p1-diff-late.json" "$F/approve.json"
+ok "decide lists the open P1 for the draft" 'grep -qF "Port 65536 accepted by the URL pattern" "$W/dec-p1-diff-late.log"'
+# 51. a regression introduced by the revision, in cycle 2 -> stop
+rv p1-regression.json block '[["P1",true,"The revision drops the retry header"]]' '[]' '[]'
+dec p1-regression stop diff 2 "$F/approve.json" "$F/p1-regression.json"
+# 52. cycle 1: a blocking finding -> revise; nothing blocking -> continue
+dec c1-block revise plan 1 "$F/c-block-p1.json" "$F/approve.json"
+dec c1-clean continue plan 1 "$F/approve.json" "$F/p1-obligation.json"
+# 53. an invalid output counts as a blocking finding: revise in cycle 1, stop in cycle 2
+dec invalid-c1 revise plan 1 invalid "$F/approve.json"
+dec invalid-c2 stop diff 2 "$F/approve.json" invalid
+# 54. the issue breakdown has no draft: a P1 left in cycle 2 stops for the maintainer
+dec breakdown-p1 stop breakdown 2 "$F/approve.json" "$F/p1-diff-late.json"
+# 55. obligations belong to step 2: at step 7 one counts as a blocking P1
+dec diff-obligation-c1 revise diff 1 "$F/p1-obligation.json" "$F/approve.json"
+dec diff-obligation-c2 draft diff 2 "$F/p1-obligation.json" "$F/approve.json"
+# 56. usage: an unknown step or cycle -> 2
+bash "$R" decide review 1 "$F/approve.json" "$F/approve.json" >"$W/56.log" 2>&1; expect "decide unknown step" 2 $?
+bash "$R" decide plan 3 "$F/approve.json" "$F/approve.json" >"$W/56b.log" 2>&1; expect "decide third cycle" 2 $?
+
+# 57. ids and obligations: the identifiers a cycle-2 input gives each reviewer
+bash "$R" ids C "$F/c-block-p1.json" >"$W/57.log" 2>&1; expect "ids of blocking findings" 0 $?
+ok "ids numbered from the prefix" '[ "$(cat "$W/57.log")" = "$(printf "C1\tDone when item 2 has no step")" ]'
+bash "$R" ids X invalid >"$W/57b.log" 2>&1; expect "ids of an invalid output" 0 $?
+ok "no identifier for an invalid output" '[ ! -s "$W/57b.log" ]'
+bash "$R" obligations "$F/h363-codex.json" "$F/h270-codex.json" >"$W/57c.json" 2>"$W/57c.err"; expect "obligations of step 2" 0 $?
+ok "obligations numbered across outputs" '[ "$(jq -r "map(.id) | join(\",\")" "$W/57c.json")" = "O1,O2,O3" ]'
+ok "obligations keep their criterion" '[ "$(jq -r ".[0].criterion" "$W/57c.json")" = "A test shows it." ]'
+# 58. codex passes the earlier identifiers to check
+cat > "$W/bin/codex" <<STUB
+#!/usr/bin/env bash
+case "\$1" in --version) echo "codex-cli 0.0.0-stub";; login) echo "Logged in using ChatGPT";;
+  *) out=""; while [ \$# -gt 0 ]; do [ "\$1" = "-o" ] && out="\$2"; shift; done
+     cp "$F/resolves-all.json" "\$out";; esac
+STUB
+chmod +x "$W/bin/codex"
+PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/c2-out.json" "$W/c2" "$W/ids-c" >"$W/58.log" 2>&1; expect "codex cycle 2 with identifiers" 0 $?
+PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/c2b-out.json" "$W/c2b" >"$W/58b.log" 2>&1; expect "codex cycle 2 without identifiers" 5 $?
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
