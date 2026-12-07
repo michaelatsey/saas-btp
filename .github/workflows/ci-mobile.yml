@@ -1,0 +1,149 @@
+name: CI mobile
+
+# The field application, apps/mobile (ADR-ARCH-059 decisions 1, 2 and 11; ADR-ARCH-063): its lint,
+# type check and unit tests (the theme read from design/registry.json, its contrast, the
+# configuration per variant, the first screen), Expo CLI's evaluation of its development config, its
+# Android bundle, and the first screen at 390px wide in light and dark rendered by react-native-web,
+# with the field interface rules and axe-core, its screenshots kept as the run's artefacts. Any
+# failing step fails the job.
+#
+# On a push to main, the delivery-decision job also records whether the push changed the application,
+# a client package or the theme's registry item, for deliver-mobile-staging.yml (#313).
+#
+# Known limit, accepted by the maintainer on #313 as for ci-web.yml: GitHub's `paths` filter reads a
+# limited number of a push's or a pull request's changed files (workflow syntax, "git diff
+# comparisons"); a change beyond them may not start this workflow.
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/mobile/**'
+      - 'design/**'
+      - 'packages/**'
+      - 'apps/web/e2e/rules.ts'
+      - 'scripts/ci/mobile-delivery-needed.sh'
+      - 'scripts/ci/mobile-delivery-needed.test.sh'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/ci-mobile.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/mobile/**'
+      - 'design/**'
+      - 'packages/**'
+      - 'apps/web/e2e/rules.ts'
+      - 'scripts/ci/mobile-delivery-needed.sh'
+      - 'scripts/ci/mobile-delivery-needed.test.sh'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/ci-mobile.yml'
+
+permissions:
+  contents: read
+
+# No concurrency group: a run on main is never cancelled, since its success is what delivers it.
+
+jobs:
+  mobile-check:
+    name: mobile-check
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm version of the root package.json's packageManager field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the delivery gate
+        run: bash scripts/ci/mobile-delivery-needed.test.sh
+
+      - name: Lint
+        run: pnpm --filter @saas-btp/mobile run lint
+
+      - name: Type check
+        run: pnpm --filter @saas-btp/mobile run typecheck
+
+      - name: Unit tests
+        run: pnpm --filter @saas-btp/mobile run test
+
+      # Expo CLI evaluates app.config.ts with no dotenv file and no variable, as an EAS build of the
+      # development profile does.
+      - name: Check the development config
+        run: pnpm --filter @saas-btp/mobile run check:dev-config
+
+      - name: Android bundle
+        run: pnpm --filter @saas-btp/mobile run export:android
+
+      - name: Web export for the screen check
+        run: pnpm --filter @saas-btp/mobile run export:web
+
+      - name: Install Chromium for the screen tests
+        run: pnpm --filter @saas-btp/mobile exec playwright install --with-deps chromium
+
+      - name: Screen tests at 390px, light and dark
+        run: pnpm --filter @saas-btp/mobile run test:screens
+        env:
+          CI: 'true'
+
+      - name: Keep the screenshots and the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-screens
+          path: |
+            apps/mobile/test-results/
+            apps/mobile/playwright-report/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Whether this push spends an EAS build: every commit of the push, from the push event's own
+  # range (scripts/ci/mobile-delivery-needed.sh). Part of the run whose success triggers delivery, so
+  # the decision is bound to that run; deliver-mobile-staging.yml reads it from there.
+  delivery-decision:
+    name: delivery-decision
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Decide
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          decision=$(scripts/ci/mobile-delivery-needed.sh "$BEFORE" "$AFTER")
+          echo "$decision"
+          printf 'decision=%s\nbefore=%s\nafter=%s\nreason=%s\n' "${decision%%:*}" "$BEFORE" "$AFTER" "${decision#*: }" > delivery-decision.txt
+
+      # overwrite: a re-run of this job replaces the decision instead of failing on the name.
+      - name: Keep the decision
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-delivery-decision
+          path: delivery-decision.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30

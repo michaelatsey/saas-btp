@@ -57,6 +57,38 @@ maintainer verifies it.
    error code shown alone.
    Checked: the first page's `lang="fr"`. Review: the wording of every screen.
 
+## The field application
+
+`apps/mobile` (Android, React Native on Expo) follows the rules above, and adds what a phone used
+outdoors with work gloves needs. Its sizes are named once, in `apps/mobile/src/ui/field.ts`.
+
+1. **Main actions 56px high.** Above rule 1's 48: a gloved thumb on a site.
+   Source: Android's 48dp minimum (rule 1), raised for gloves (#313).
+   Checked: `apps/mobile/tests/HomeScreen.test.tsx` (its style) and
+   `apps/mobile/e2e/first-screen.spec.ts` (the rendered height).
+2. **Body text 18px.** Read outdoors, in sunlight: no text of the field application is smaller.
+   Checked: the same two tests, on every text of the screen.
+3. **Icons 24px.**
+   Checked: the same two tests, on every status icon.
+4. **One primary action, at the bottom, full width, inside the safe area.** Rule 6's one primary
+   action, where the thumb reaches it.
+   Checked: the same two tests (its position after the content, its width, its container at the
+   bottom of the screen). Review: the safe area, on the field device's screenshots.
+5. **The connection and synchronisation state always visible, in words, never blocking the work.**
+   Each by its colour, an icon and a French word (rule 5), above the content, never a modal; the
+   screen and its primary action stay usable offline.
+   Checked: `apps/mobile/tests/HomeScreen.test.tsx` (every state, the content and the action enabled
+   offline) and the screen test (online, offline and not known yet, each at 390px in light and dark,
+   the action usable offline). Review: the wording.
+
+A state not known yet (the service being read, the connection not reported yet) is drawn in the
+`warning` pair, told apart by its own icon and word: rule 5 has no other pair.
+
+The screen tests render the application with react-native-web, at 390px wide in light and dark, with
+axe-core and the measurements of `apps/web/e2e/rules.ts`. They prove the theme's values, the layout
+and the labels as the web renderer exposes them, not Android's own drawing or accessibility tree,
+which the field device's screenshots in light and dark show.
+
 ## The theme
 
 Every colour, font and radius a screen uses comes from the theme, `design/registry.json`, through
@@ -66,6 +98,14 @@ Checked: `apps/web/tests/theme/no-hard-coded-colour.test.ts` (palette classes, h
 functional colours, named colours, in classes, inline styles and the stylesheet outside the theme's
 blocks), and the theme's single source, `apps/web/tests/theme/single-source.test.ts` (no variable,
 font or colour outside the item's blocks, `@apply` included) with `scripts/ci/check-web-theme.sh`.
+
+The field application reads the item at build time (`apps/mobile/src/theme/theme.ts`): each
+`oklch()` colour mapped into the sRGB gamut and written as hex, since React Native draws no `oklch()`
+(https://reactnative.dev/docs/colors); the radius from rem to dp; the system font, for the font stacks
+it maps family by family. No value is copied.
+Checked: `apps/mobile/tests/theme.test.ts` (each value against the item, the converted pairs at the
+ratios of rule 2, a font stack other than the mapped one failing) and
+`apps/mobile/tests/no-hard-coded-theme-value.test.ts`.
 
 ## For each pull request that changes a screen
 

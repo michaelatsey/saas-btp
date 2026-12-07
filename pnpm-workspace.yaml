@@ -7,6 +7,16 @@ packages:
   - "apps/mobile"
   - "packages/*"
 
+# Dependency install scripts that pnpm asks about, all refused: none is needed by the field
+# application (apps/mobile, #313). esbuild (through tsx) and @parcel/watcher take their binary from
+# an optional platform package; protobufjs's script only checks its version; dtrace-provider is an
+# optional native probe of eas-cli's logger.
+allowBuilds:
+  '@parcel/watcher': false
+  dtrace-provider: false
+  esbuild: false
+  protobufjs: false
+
 # One generator, at one exact version, for both client packages (ADR-ARCH-059 decision 11).
 # @hey-api/openapi-ts is in initial development and asks for an exact pin; TypeScript is the
 # version that generator release is developed with.
