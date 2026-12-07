@@ -141,6 +141,11 @@ project in a deployment:
   - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and
     `Messages__IdentityOrigin`: the placeholders of contract.md section 7 (`{nom}` at most 12
     characters, `{tél}` in E.164, `{e-mail}`) and the identity host's `https` origin. Not secrets.
+    `Messages__OperatorPhone` and `Messages__OperatorEmail` are the operator's contact information
+    (ADR-ARCH-050 decision 1), the one source for the notices and for the sign-in pages:
+    `GET /api/v1/operator` answers them anonymously as `phone` and `email` (#393). With the group
+    unset (outside Production), that endpoint answers 500 with no body and logs a Warning naming
+    `Messages`.
   - `Delivery__Twilio__AccountSid` (`AC` then 32 hexadecimal digits), `Delivery__Twilio__ApiKeySid`
     (`SK` then 32), `Delivery__Twilio__ApiKeySecret`, a secret, and `Delivery__Twilio__SenderId`, the
     registered alphanumeric sender ID (1 to 11 ASCII letters, digits and spaces, at least one letter).

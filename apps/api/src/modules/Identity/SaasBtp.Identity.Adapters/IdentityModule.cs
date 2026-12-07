@@ -20,6 +20,7 @@ using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Features;
 using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters;
@@ -95,6 +96,10 @@ public static class IdentityModule
     /// depend on the host's environment, which it reads from the configuration's <c>environment</c>
     /// key; the host refuses to start when that key and its own environment differ (<c>Program.cs</c>).
     /// </para>
+    /// <para>
+    /// In both cases it also registers the handler of the operator's contact information, the module's
+    /// one slice, which reads the <c>Messages</c> settings and needs no database (#393).
+    /// </para>
     /// </remarks>
     /// <param name="services">The identity host's service collection.</param>
     /// <param name="configuration">The identity host's configuration.</param>
@@ -148,6 +153,10 @@ public static class IdentityModule
         // registered then.
         services.AddDelivery(configuration, environmentName);
 
+        // The slices' handlers (ADR-ARCH-034 decision 2): the operator's contact information reads the
+        // delivery's settings above and needs no database.
+        services.AddFeatures();
+
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -171,8 +180,9 @@ public static class IdentityModule
         configuration[HostDefaults.EnvironmentKey] is { Length: > 0 } name ? name : Environments.Production;
 
     /// <summary>
-    /// Maps the routes of the Identity module on the given route builder. The module has no slice
-    /// yet, so it maps none.
+    /// Maps the routes of the Identity module's slices on the given route builder, each explicitly:
+    /// <c>GET /operator</c>, the operator's contact information (contract.md §3.1). The host maps them in
+    /// every run, the generation of its OpenAPI document included, where the module is not registered.
     /// </summary>
     /// <param name="endpoints">The route builder of the identity host's major version.</param>
     /// <returns>The same route builder.</returns>
@@ -180,7 +190,7 @@ public static class IdentityModule
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapFeatures();
     }
 
     /// <summary>

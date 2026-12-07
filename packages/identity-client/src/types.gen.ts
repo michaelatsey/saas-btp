@@ -3,3 +3,31 @@
 export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
+
+export type OperatorResponse = {
+    phone: string;
+    email: string;
+};
+
+export type ReadOperatorData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/operator';
+};
+
+export type ReadOperatorErrors = {
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type ReadOperatorResponses = {
+    /**
+     * OK
+     */
+    200: OperatorResponse;
+};
+
+export type ReadOperatorResponse = ReadOperatorResponses[keyof ReadOperatorResponses];

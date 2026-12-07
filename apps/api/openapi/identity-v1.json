@@ -4,5 +4,53 @@
     "title": "SaasBtp.Identity | v1",
     "version": "1.0.0"
   },
-  "paths": { }
+  "paths": {
+    "/api/v1/operator": {
+      "get": {
+        "tags": [
+          "Operator"
+        ],
+        "operationId": "ReadOperator",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "OperatorResponse": {
+        "required": [
+          "phone",
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Operator"
+    }
+  ]
 }

@@ -1,0 +1,16 @@
+using Microsoft.AspNetCore.Routing;
+using SaasBtp.Identity.Features.Operator.Read;
+
+namespace SaasBtp.Identity.Features;
+
+/// <summary>
+/// The endpoints of the Identity module's slices, each mapped explicitly, with no scanning
+/// (ADR-ARCH-034 decision 2). Their handlers are registered by <see cref="FeatureRegistration"/>.
+/// </summary>
+internal static class FeatureEndpoint
+{
+    /// <summary>Maps the slices' endpoints on the route builder of the identity host's major version.</summary>
+    public static IEndpointRouteBuilder MapFeatures(this IEndpointRouteBuilder endpoints) =>
+        endpoints
+            .MapReadOperator();
+}
