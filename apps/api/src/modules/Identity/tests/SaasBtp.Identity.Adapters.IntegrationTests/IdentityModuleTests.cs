@@ -220,6 +220,38 @@ public sealed class IdentityModuleTests
     }
 
     /// <summary>
+    /// With a connection string, the module registers the code hasher over Identity's password hasher,
+    /// the two code handlers and the challenges' repository once each, all resolvable (#394, #262's
+    /// ports, ADR-ARCH-042 decision 2); without one, none of them, since each needs the store.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_042_TheCodeHasherTheHandlersAndTheChallengesAreRegisteredOnce()
+    {
+        var withDatabase = new ServiceCollection().AddLogging()
+            .AddIdentityModule(ModuleServices.Configuration("Host=identity-module-tests.invalid;Database=none"));
+        var withoutDatabase = new ServiceCollection().AddIdentityModule(new ConfigurationBuilder().Build());
+        Type[] codeServices =
+        [
+            typeof(ICodeHasher),
+            typeof(Features.Codes.Issue.IssueCodeHandler),
+            typeof(Features.Codes.Verify.VerifyCodeHandler),
+            typeof(Domain.Codes.ICodeChallengeRepository),
+        ];
+
+        foreach (var type in codeServices)
+        {
+            Assert.Single(withDatabase, service => service.ServiceType == type);
+            Assert.DoesNotContain(withoutDatabase, service => service.ServiceType == type);
+        }
+
+        await using var provider = withDatabase.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        Assert.IsType<Adapters.Codes.PasswordCodeHasher>(scope.ServiceProvider.GetRequiredService<ICodeHasher>());
+        foreach (var type in codeServices)
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService(type));
+    }
+
+    /// <summary>
     /// Without a connection string the verifier, which needs a secret and no database, is still
     /// registered; the store, which needs the database, is not.
     /// </summary>

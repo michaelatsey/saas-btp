@@ -8,19 +8,24 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenIddict.EntityFrameworkCore.Models;
+using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Limits;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Features;
+using SaasBtp.Identity.Features.Codes.Issue;
+using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters;
@@ -58,7 +63,9 @@ public static class IdentityModule
     /// retried. It then registers the contact reader, scoped, built from the destination list and the
     /// container's <c>ILookupNormalizer.NormalizeEmail</c> (ADR-ARCH-052 decision 4), the accounts'
     /// repository, scoped, the accepted Turnstile tokens' store, scoped (ADR-ARCH-055 decision 1), and
-    /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5). None of these opens a connection when
+    /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5), and the code challenges: their
+    /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
+    /// decision 2) and the two code handlers, each scoped (#394). None of these opens a connection when
     /// it is registered or resolved.
     /// </para>
     /// <para>
@@ -244,6 +251,15 @@ public static class IdentityModule
         services.AddScoped<ITurnstileTokenStore, TurnstileTokenStore>();
         services.AddScoped<IDailyCeilingStore, DailyCeilingStore>();
         services.AddScoped<DailyCountAlerts>();
+
+        // The code challenges (contract.md §2, ADR-ARCH-057 decision 5 (b)), the code hasher over the
+        // IPasswordHasher<AccountUser> AddIdentityCore registers (ADR-ARCH-042 decision 2), and the
+        // handlers that issue and verify codes on them (#262's ports), on the injected clock registered
+        // above. Nothing else registers any of them.
+        services.AddScoped<ICodeChallengeRepository, CodeChallengeRepository>();
+        services.AddScoped<ICodeHasher, PasswordCodeHasher>();
+        services.AddScoped<IssueCodeHandler>();
+        services.AddScoped<VerifyCodeHandler>();
 
         services.AddOpenIddict()
             .AddCore(options =>
