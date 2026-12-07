@@ -32,6 +32,17 @@ count could not be made; stop and say so.
 
 ## 2. Plan the change, unless it is trivial
 
+First read the plan an earlier attempt left on the issue (issue #398):
+
+```bash
+.claude/skills/fix-issue/run-plan.sh latest $ARGUMENTS
+```
+
+Exit `0`: plan from that comment. Start from its plan, revise it for each blocking finding
+its ledger leaves open and for each direction of the maintainer in the issue body, and say
+in the conversation which comment it came from and what changed. Exit `1`: there is none.
+Exit `2`: the comments could not be read; stop and say so.
+
 If the diff can be described in one sentence, skip this step and say so.
 
 Otherwise - the approach is uncertain, the change spans several files, or the code is
@@ -42,7 +53,25 @@ files to touch, the order of work, the tests, and the decisions in
 Then run the agreement review (below) on the plan, against the issue and the decisions
 index. The plan reaches the reviewers through a scratch file outside the repository.
 Create the branch only when the review's decision is `continue`; otherwise stop for the
-maintainer. Keep the plan's verification obligations (`$R obligations`, Deciding): step 7
+maintainer.
+
+Before creating the branch or stopping, whatever the decision, post the plan on the issue,
+so that a later attempt starts from it. Write to the scratch directory a file with three
+sections, each heading on its own line: `## Plan` (the plan as last given to the
+reviewers), `## Obligations` (the
+`$R obligations` output, or `none`) and `## Ledger` (the step's ledger, The ledger below).
+Then:
+
+```bash
+.claude/skills/fix-issue/run-plan.sh post $ARGUMENTS <continue|stop> <file>
+```
+
+Exit `3` or `9` (`review.sh scan` refused the file): rebuild it without the value, or with
+the repository root replaced by `.`, and post once more. Refused again, or exit `2`: say
+so in the conversation and in the declared stop if there is one; that alone does not stop
+the run. `run-plan.test.sh` tests the script.
+
+Keep the plan's verification obligations (`$R obligations`, Deciding): step 7
 checks each of them.
 
 ## 3. Create the branch
@@ -152,6 +181,7 @@ Do not merge. Report, in the pull request body and in the conversation:
 - each reviewer's verdict in each cycle of steps 2 and 7, whether a first cycle blocked,
   and the `decide` line of each cycle;
 - the verification obligations of step 2, and the evidence step 7 found for each;
+- the `Run plan:` comment step 2 started from, if any, and the one it posted;
 - every finding of the three reviews (the `reviewer` subagent, `/code-review`, the
   second reviewer) and what was done with each; for each blocking finding, its
   identifier, its origin, its priority, its basis, the author's change and its resolution
@@ -197,8 +227,9 @@ issue, so that it counts as an attempt:
 cap, a disagreement or a reviewer that did not run or come back; `decision` for an open
 decision or a question only the maintainer or the client can answer; `failure` for
 anything else. `<value>` and `<limit>` are the bound's, or `-` when no bound is involved.
-`<what was done>` names the branch, the commits, the pull request if any, and the last
-step reached. The format of the comment is fixed in `declare-stop.sh`.
+`<what was done>` names the branch, the commits, the pull request if any, the last step
+reached, and the `Run plan:` comment step 2 posted, if any. The format of the comment is
+fixed in `declare-stop.sh`.
 `.claude/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
 
 ## Agreement review (steps 2 and 7)
