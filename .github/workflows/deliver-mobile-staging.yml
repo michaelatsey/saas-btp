@@ -1,0 +1,136 @@
+name: Deliver mobile to staging
+
+# Starts an EAS build of the field application's staging profile (#313) for the commit of a push to
+# main whose CI mobile run succeeded, when that push changed apps/mobile/, a client package or
+# design/registry.json: the decision CI mobile's delivery-decision job recorded for the run. The
+# pattern of deliver-api-staging.yml (ADR-ARCH-030): started by GitHub when a CI mobile run
+# completes, whatever its event and conclusion; only the conditions below decide that anything runs.
+# Never from a branch, a pull request or a fork; no manual trigger.
+#
+# A green run means "build triggered" (`eas build --no-wait`): the build's result and the APK's
+# install link are on the EAS build page the build step prints. The build runs on Expo's servers
+# with the EAS environment "preview" (eas.json, staging profile).
+#
+# What is not delivered by a later run, and how to recover:
+# - an app change whose CI mobile run on main failed: re-run that run once it passes; its success
+#   delivers that commit. When the fix is a later commit outside the gate's paths (this workflow,
+#   ci-mobile.yml, apps/web/e2e/rules.ts, the lockfile, scripts/ci), the re-run still fails and the
+#   later run skips: the maintainer's interactive staging build, or the next change under
+#   apps/mobile/, a client package or design/registry.json, delivers it (apps/mobile/CLAUDE.md);
+# - a push whose range cannot be known (no previous commit): the gate skips and logs why; the same
+#   recovery applies.
+# Known limit: two app changes whose CI runs finish in reverse order leave the newest APK built from
+# the older commit (unlike ADR-ARCH-030 decision 15 for the API); the next app change or an
+# interactive build corrects it.
+#
+# A workflow_run run takes this file, GITHUB_REF and GITHUB_SHA from the default branch, not from
+# the triggering run: the commit built is the triggering run's head_sha.
+on:
+  workflow_run:
+    workflows: [CI mobile]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  # Reads the triggering run's decision; needs no secret and no Environment. The branches filter
+  # matches the triggering run's branch name only, which a pull request from a fork can share: the
+  # event, the head repository and the workflow file are checked too.
+  gate:
+    name: gate
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci-mobile.yml'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+    steps:
+      - name: Download the triggering run's decision
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-delivery-decision
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check and log the decision
+        id: decide
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [ -f delivery-decision.txt ] || { echo "::error::the triggering run recorded no delivery decision"; exit 1; }
+          decision=$(sed -n 's/^decision=//p' delivery-decision.txt)
+          after=$(sed -n 's/^after=//p' delivery-decision.txt)
+          reason=$(sed -n 's/^reason=//p' delivery-decision.txt)
+          if [ "$after" != "$HEAD_SHA" ]; then
+            echo "::error::the decision is for $after, not for the run's commit $HEAD_SHA"
+            exit 1
+          fi
+          case "$decision" in
+            build) echo "EAS build of $HEAD_SHA: $reason" ;;
+            skip) echo "$reason" ;;
+            *) echo "::error::unknown decision: $decision"; exit 1 ;;
+          esac
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+
+  # Holds EXPO_TOKEN: runs only on a build decision. The mobile-staging Environment, restricted to
+  # main and created by the maintainer, holds the secret EXPO_TOKEN and the variable EAS_PROJECT_ID.
+  build:
+    name: build
+    needs: gate
+    if: >-
+      needs.gate.outputs.decision == 'build' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci-mobile.yml'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: mobile-staging
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the run's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      # No token in the install's environment.
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the Environment's project ID
+        env:
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+        run: |
+          [ -n "$EAS_PROJECT_ID" ] || { echo "::error::EAS_PROJECT_ID is not set in the mobile-staging Environment (apps/mobile/CLAUDE.md, Delivery)"; exit 1; }
+
+      # EAS CLI evaluates app.config.ts on this machine before it uploads: the selected EAS
+      # environment's plain-text and sensitive variables (API_BASE_URL, IDENTITY_BASE_URL) are
+      # available when it resolves the build configuration, secret ones are not
+      # (https://docs.expo.dev/eas/environment-variables/usage/). APP_VARIANT is set here
+      # explicitly, as the interactive build sets it, so the config resolves to the staging
+      # application ID whatever reaches that evaluation from eas.json's profile env.
+      - name: Trigger the EAS build (staging; a green step means "build triggered")
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+          APP_VARIANT: staging
+        run: pnpm exec eas build --platform android --profile staging --non-interactive --no-wait

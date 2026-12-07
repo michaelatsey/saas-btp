@@ -1,0 +1,140 @@
+# Field application - Expo (Android)
+
+Conventions specific to `apps/mobile`. Repository-wide rules are in the root `CLAUDE.md`. The
+application's surface is ADR-ARCH-059 (decisions 1, 2 and 11): Android only, Expo SDK 58 (React Native
+0.88), Android 7 and later, a development build (expo-dev-client), never Expo Go. Its theme and field
+interface rules are ADR-ARCH-063.
+
+Run every command from the repository root.
+
+## Every screen follows the field interface rules
+
+Read `design/field-interface-rules.md` before writing or changing a screen, its section "The field
+application" included (56px main actions, 18px body text, 24px icons, one primary action at the
+bottom, the connection and synchronisation state always visible in words). Each rule names the check
+that enforces it; the rules no tool checks are verified on the pull request's screenshots and on the
+field device.
+
+## Build and test
+
+```bash
+pnpm install --frozen-lockfile
+bash scripts/ci/mobile-delivery-needed.test.sh
+pnpm --filter @saas-btp/mobile run lint
+pnpm --filter @saas-btp/mobile run typecheck
+pnpm --filter @saas-btp/mobile run test
+pnpm --filter @saas-btp/mobile run check:dev-config
+pnpm --filter @saas-btp/mobile run export:android
+pnpm --filter @saas-btp/mobile run export:web
+pnpm --filter @saas-btp/mobile exec playwright install --with-deps chromium
+pnpm --filter @saas-btp/mobile run test:screens
+```
+
+- These are the commands of `.github/workflows/ci-mobile.yml`. Keep the two in step.
+- `test` runs the unit tests, `tests/**` (Jest, preset `jest-expo/android`, React Native Testing
+  Library): the theme read from the registry item and its contrast, no theme value written by hand,
+  the configuration per variant, the API status through the generated client, the first screen, the
+  EAS build profiles' Node and pnpm in step with the root `package.json`.
+- `check:dev-config` runs Expo CLI's own evaluation of `app.config.ts` with no dotenv file and no
+  variable, as an EAS build of the development profile does.
+- `export:android` bundles the application for Android (Metro resolves the client packages and
+  `design/registry.json`); `export:web` builds the react-native-web export the screen tests serve,
+  with `SCREEN_CHECK=1` and the test addresses.
+- `test:screens` runs `e2e/**` (Playwright, axe-core, and `apps/web/e2e/rules.ts`'s measurements) at
+  390 by 844 in light and dark against `expo serve dist/web`, and writes a screenshot of each state to
+  `test-results/screens/`: each service state online, then offline (Playwright's network emulation)
+  and the connection not known yet (a browser that reports no `navigator.onLine`). It proves the theme's values, the layout and the labels as the web renderer
+  exposes them, not Android's drawing or accessibility tree: the field device's screenshots do.
+- Chromium needs system libraries; without `sudo`, run the screen tests in Playwright's image, at the
+  version of `@playwright/test`:
+
+  ```bash
+  docker run --rm -v "$PWD:$PWD" -w "$PWD/apps/mobile" -u "$(id -u):$(id -g)" -e HOME=/tmp \
+    mcr.microsoft.com/playwright:v1.65.2-noble bash -c 'PATH=$PWD/node_modules/.bin:$PATH playwright test'
+  ```
+
+## Variants and configuration
+
+`app.config.ts` passes `process.env` to `config/resolve.ts`, which Jest tests:
+
+- `APP_VARIANT` unset or `development`: application ID `com.atseandco.rocelis.dev`. A missing
+  `API_BASE_URL` or `IDENTITY_BASE_URL` takes the local defaults written there,
+  `http://127.0.0.1:5080` and `http://127.0.0.1:5081`.
+- `APP_VARIANT=staging`: application ID `com.atseandco.rocelis.staging`; `API_BASE_URL`,
+  `IDENTITY_BASE_URL` (https only) and `EAS_PROJECT_ID` are required, or the config throws.
+- In every variant, an address with a user name, a password, a query string or a fragment throws,
+  and no address error echoes the value: `extra` is public, embedded in the bundle.
+- The base ID `com.atseandco.rocelis` is provisional until the first Google Play upload.
+- No dotenv file is committed: the root `.gitignore` ignores them. Neither address is a secret.
+
+## Development session
+
+```bash
+pnpm --filter @saas-btp/mobile start
+```
+
+- It serves the development build (`expo start --dev-client`), whose config at run time is the one
+  this session serves (`Constants.expoConfig`).
+- 127.0.0.1 on a device or an emulator is the device itself. Reach the machine's API with
+  `adb reverse tcp:5080 tcp:5080` and `adb reverse tcp:5081 tcp:5081`, or set the machine's LAN
+  address in the shell (`API_BASE_URL=http://<lan-ip>:5080 ...`) or in an `.env.development.local` of
+  your own machine, which Expo loads in development mode and git ignores.
+- The development build itself, through EAS: its profile uses the EAS environment `development`
+  (eas.json). Set `EAS_PROJECT_ID` there once, as a plain-text variable: EAS CLI reads the selected
+  environment's plain-text and sensitive variables when it resolves the config
+  (https://docs.expo.dev/eas/environment-variables/usage/), and `app.config.ts` is dynamic, so EAS CLI
+  cannot write the ID into it. With no address set there, the build takes the development defaults:
+
+  ```bash
+  pnpm --filter @saas-btp/mobile exec eas build --platform android --profile development
+  ```
+
+  or build it locally with `pnpm --filter @saas-btp/mobile run android` (Android SDK required).
+  `android/` is generated, never committed.
+
+## The theme
+
+- `src/theme/theme.ts` imports `design/registry.json` and converts it: each `oklch()` colour into the
+  sRGB gamut as hex (React Native draws no `oklch()`), the radius (held once, in the light block) from
+  rem to dp. A change to a colour or to the radius reaches the application at its next build without
+  editing it. The body and the headings are drawn in the platform's system font: each font stack of
+  the item is compared, family by family, with the one the application maps (`MAPPED_FONTS`), so a
+  font change fails `tests/theme.test.ts` until the application is changed to draw it.
+- Never write a colour or a radius in `apps/mobile`: draw `useTheme().colours.<key>` and
+  `useTheme().radius`. `tests/no-hard-coded-theme-value.test.ts` fails otherwise. Sizes of the field
+  rules live in `src/ui/field.ts`.
+- A status uses `src/ui/status.ts`: a tone of rule 5 (`success`, `warning`), an icon and a French word.
+
+## The client packages
+
+- `@saas-btp/api-client` and `@saas-btp/identity-client` export TypeScript source with extensionless
+  relative imports: Metro and Jest (babel-preset-expo) transpile and resolve them as the
+  application's own files, with no extra configuration. Calls go through the generated clients on the
+  platform's `fetch` (`src/clients.ts`): no HTTP library.
+
+## Delivery
+
+Each build profile of `eas.json` names the Node and pnpm the EAS build image installs with (the SDK 58
+image's own Node is 22, below the repository's engines; https://docs.expo.dev/eas/json/);
+`tests/eas-profiles.test.ts` keeps them in step with the root `package.json`.
+
+`.github/workflows/deliver-mobile-staging.yml` starts an EAS build of the `staging` profile (an APK,
+internal distribution) after a successful CI mobile run on a push to main that changed `apps/mobile/`,
+a client package or `design/registry.json` (`scripts/ci/mobile-delivery-needed.sh`). Nothing else
+spends a build of the Free plan's monthly quota.
+
+- An app change whose CI mobile run on main failed is not delivered by a later run that skips: re-run
+  that CI run once it passes. If the fix is a later commit outside those paths, the re-run still
+  fails: run the interactive staging build below, or deliver with the next change under those paths.
+  A push whose range cannot be known skips and logs why; the same recovery applies.
+- The maintainer's steps, once: create the Expo account and project, read its project ID; set
+  `API_BASE_URL`, `IDENTITY_BASE_URL` (plain text, https) and `EAS_PROJECT_ID` in EAS's `preview`
+  environment; run the first staging build interactively from main, so that EAS creates the Android
+  keystore:
+
+  ```bash
+  APP_VARIANT=staging EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile exec eas build --platform android --profile staging
+  ```
+
+  then create `EXPO_TOKEN` (Bitwarden first), and set it as the secret and `EAS_PROJECT_ID` as a
+  variable of the `mobile-staging` GitHub Environment, restricted to main.
