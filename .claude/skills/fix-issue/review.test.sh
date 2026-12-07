@@ -10,6 +10,7 @@ set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
 R="$REPO/.claude/skills/fix-issue/review.sh"
 W="$(mktemp -d)"; F="$W/fixtures"; mkdir -p "$F"
+export RUN_LOG_DIR="$W/runlog"   # keep the run record log of the tests out of the repository (#371)
 made_codex_dir=0; made_fixtures=0; made_worktree=0
 cleanup() {
   rm -f "$REPO/review-guard-fixture.tmp" "$REPO/rel-out.json" "$REPO/guard-record"
@@ -318,6 +319,7 @@ t0=$(date +%s)
 RUN_BOUNDS_FILE="$W/bounds-short.json" PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/slow-out.json" "$W/slow" >"$W/28.log" 2>&1; expect "codex review bound" 8 $?
 ok "review bound: stopped well before the stub's 30 s" '[ $(( $(date +%s) - t0 )) -lt 25 ]'
 ok "review bound: reported with its limit" 'grep -qF "TIMED OUT, bound minutes_per_codex_review reached: limit 0.05 min" "$W/28.log"'
+ok "review bound: the call is logged for the run record" 'grep -qE "\"exit\":(124|137)" "$RUN_LOG_DIR/codex-calls.jsonl"'
 # 29. codex: unreadable bounds -> refused (2) before codex runs
 rm -f "$W/codex-called"
 RUN_BOUNDS_FILE="$W/no-such-bounds.json" PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/nobounds-out.json" "$W/nobounds" >"$W/29.log" 2>&1; expect "codex without readable bounds" 2 $?
