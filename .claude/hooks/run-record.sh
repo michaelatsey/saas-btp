@@ -14,7 +14,9 @@
 # A workspace, a Claude Code session, a run (one /fix-issue invocation, its run_id) and an
 # attempt (#370) are distinct. State lives in .claude/logs/runs/ (ignored by git;
 # RUN_LOG_DIR overrides it, for tests): <session>.cost.json, run-<run_id>.json,
-# codex-calls.jsonl (written by review.sh). A record is published once, as a comment on
+# codex-calls.jsonl (written by review.sh), and errors.log, where the standard error of gh
+# and attempts.sh is kept, since a hook's own output is not shown. A record is published
+# once, as a comment on
 # the run's issue: first line "Run record: <outcome> on #<N>, ...", then a JSON block in the
 # format "run-record/1" (issues-convention.md). Publication is idempotent on run_id; a
 # record that could not be published stays pending and is retried at the next session start.
@@ -32,8 +34,10 @@ ATTEMPTS="$(dirname "$(realpath "$0")")/../skills/fix-issue/attempts.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "run-record: jq is required" >&2; exit 1; }
 mkdir -p "$STATE" 2>/dev/null || { echo "run-record: cannot create $STATE" >&2; exit 1; }
+LOG="$STATE/errors.log"
 
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+log() { printf '%s run-record %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${MODE:-}" "$*" >>"$LOG"; }
 now() { date +%s; }
 read_input() { input="$(cat)"; session="$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)"
   case "$session" in ''|*[!A-Za-z0-9._-]*) session="" ;; esac; }
@@ -70,15 +74,21 @@ close_run() { # file end_epoch end_source
 }
 
 # Reads the run's outcome from GitHub: a pull request that closes the issue, opened after the
-# run started, else a stop declared after it started, else interrupted.
+# run started, else a stop declared after it started, else interrupted. The timeline and the
+# comments reach jq through files: an issue's timeline can pass the size Linux allows a single
+# command-line argument (128 KiB), and jq then fails with "Argument list too long".
 resolve_outcome() { # file repo -> prints JSON {outcome, pull_request, stop_reason}
-  local f="$1" repo="$2" issue started ended timeline comments
+  local f="$1" repo="$2" issue started ended tl cm rc
   issue="$(jq -r .issue "$f")"; started="$(jq -r .started_at "$f")"; ended="$(jq -r .ended_at "$f")"
-  timeline="$(gh api --paginate --slurp "repos/$repo/issues/$issue/timeline?per_page=100" | jq 'add // []')" || return 1
-  comments="$(gh api --paginate --slurp "repos/$repo/issues/$issue/comments?per_page=100" | jq 'add // []')" || return 1
-  jq -n --argjson t "$timeline" --argjson c "$comments" --arg repo "$repo" --arg n "$issue" \
+  tl="$(mktemp)"; cm="$(mktemp)"
+  if ! gh api --paginate --slurp "repos/$repo/issues/$issue/timeline?per_page=100" 2>>"$LOG" | jq 'add // []' > "$tl" \
+     || ! gh api --paginate --slurp "repos/$repo/issues/$issue/comments?per_page=100" 2>>"$LOG" | jq 'add // []' > "$cm"; then
+    log "cannot read the timeline or the comments of #$issue"; rm -f "$tl" "$cm"; return 1
+  fi
+  jq -n --slurpfile t "$tl" --slurpfile c "$cm" --arg repo "$repo" --arg n "$issue" \
         --arg s "$started" --arg e "$ended" '
-    ([ $t[] | select(.event == "cross-referenced") | .source.issue
+    $t[0] as $t | $c[0] as $c
+    | ([ $t[] | select(.event == "cross-referenced") | .source.issue
        | select(.pull_request != null and .repository.full_name == $repo)
        | select((.body // "") | test("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #" + $n + "\\b"))
        | select(.created_at >= $s and .created_at <= $e) ] | sort_by(.created_at) | first) as $pr
@@ -87,7 +97,10 @@ resolve_outcome() { # file repo -> prints JSON {outcome, pull_request, stop_reas
        | last) as $stop
     | if $pr != null then {outcome: "pr-opened", pull_request: $pr.number, stop_reason: null}
       elif $stop != null then {outcome: "stopped", pull_request: null, stop_reason: $stop}
-      else {outcome: "interrupted", pull_request: null, stop_reason: null} end'
+      else {outcome: "interrupted", pull_request: null, stop_reason: null} end' 2>>"$LOG"
+  rc=$?; rm -f "$tl" "$cm"
+  [ "$rc" -eq 0 ] || log "cannot resolve the outcome of #$issue (jq exit $rc)"
+  return "$rc"
 }
 
 publish() {
@@ -95,16 +108,18 @@ publish() {
   shopt -s nullglob
   local files=("$STATE"/run-*.json)
   [ ${#files[@]} -gt 0 ] || return 0
-  repo="$(cd "$ROOT" && gh api "repos/{owner}/{repo}" --jq .full_name 2>/dev/null)" || { echo "run-record: cannot resolve the repository; records stay pending" >&2; return 1; }
+  repo="$(cd "$ROOT" && gh api "repos/{owner}/{repo}" --jq .full_name 2>>"$LOG")" || {
+    log "cannot resolve the repository; records stay pending"
+    echo "run-record: cannot resolve the repository; records stay pending" >&2; return 1; }
   for f in "${files[@]}"; do
     [ "$(jq -r .status "$f")" = closed ] || continue
     local id issue outcome existing body tmp
     id="$(jq -r .run_id "$f")"; issue="$(jq -r .issue "$f")"
     outcome="$(resolve_outcome "$f" "$repo")" || { failed=$((failed+1)); continue; }
     # Idempotent: a record already on the issue is not posted again.
-    existing="$(gh api --paginate --slurp "repos/$repo/issues/$issue/comments?per_page=100" \
+    existing="$(gh api --paginate --slurp "repos/$repo/issues/$issue/comments?per_page=100" 2>>"$LOG" \
       | jq --arg id "$id" '[ add // [] | .[] | select((.body // "") | contains("\"run_id\": \"" + $id + "\"")) ] | length')" \
-      || { failed=$((failed+1)); continue; }
+      || { log "cannot read the comments of #$issue to check run $id"; failed=$((failed+1)); continue; }
     tmp="$(mktemp)"
     jq --argjson o "$outcome" --arg repo "$repo" '. + $o + {repository: $repo}
       | {schema, run_id, repository, issue, workspace, session_id, started_at, ended_at, end_source,
@@ -113,7 +128,8 @@ publish() {
     if [ "$existing" -eq 0 ]; then
       body="$(jq -r '"Run record: \(.outcome)\(if .pull_request then " #\(.pull_request)" elif .stop_reason then " (\(.stop_reason))" else "" end) on #\(.issue), \(.duration_seconds / 60 | floor) min, run \(.run_id)"' "$tmp.json")"
       { printf '%s\n\n```json\n' "$body"; jq . "$tmp.json"; printf '```\n'; } > "$tmp"
-      if ! gh api "repos/$repo/issues/$issue/comments" -F "body=@$tmp" >/dev/null; then
+      if ! gh api "repos/$repo/issues/$issue/comments" -F "body=@$tmp" >/dev/null 2>>"$LOG"; then
+        log "cannot post the record of run $id on #$issue"
         failed=$((failed+1)); rm -f "$tmp" "$tmp.json"; continue
       fi
     fi
@@ -123,7 +139,8 @@ publish() {
   [ "$failed" -eq 0 ] || { echo "run-record: $failed record(s) not published; they stay pending" >&2; return 1; }
 }
 
-case "${1:-}" in
+MODE="${1:-}"
+case "$MODE" in
   statusline)
     read_input
     if [ -n "$session" ]; then
@@ -144,7 +161,10 @@ case "${1:-}" in
       [ -e "$f" ] || continue
       [ "$(jq -r '.status + " " + .session_id' "$f")" = "open $session" ] && close_run "$f" "$t" "next-run"
     done
-    before="$(timeout 20 bash "$ATTEMPTS" "$issue" 2>/dev/null | sed -n 's/^attempts: \([0-9]*\) on.*/\1/p')"
+    # From the repository root, as publish resolves the repository; the script's error is kept.
+    counted="$(cd "$ROOT" && timeout 20 bash "$ATTEMPTS" "$issue" 2>>"$LOG")"; rc=$?
+    before="$(sed -n 's/^attempts: \([0-9]*\) on.*/\1/p' <<<"$counted")"
+    [ -n "$before" ] || log "attempts.sh gave no count for #$issue (exit $rc)"
     limit="$(jq -r '.attempts_per_issue // empty' "$BOUNDS" 2>/dev/null)"
     cstart="null"; base="assumed-zero"
     if [ -s "$STATE/$session.cost.json" ] && [ "$(jq -r '.cost_usd // empty' "$STATE/$session.cost.json")" != "" ]; then
