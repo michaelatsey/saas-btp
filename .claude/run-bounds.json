@@ -1,0 +1,6 @@
+{
+  "$comment": "Bounds of an agent run (issue #370). A protected path of class 6 (ADR-ORG-009): only an issue the maintainer created or approved changes it. Values are recalibrated on the measures of #371. Read by .claude/hooks/run-bounds.sh, .claude/skills/fix-issue/attempts.sh and .claude/skills/fix-issue/review.sh; no skill or hook holds a value itself.",
+  "attempts_per_issue": 2,
+  "minutes_per_run": 180,
+  "minutes_per_codex_review": 15
+}

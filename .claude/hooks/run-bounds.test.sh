@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Tests for the run bounds of issue #370: the duration hook (run-bounds.sh), the attempts
+# count (attempts.sh, from saved JSON) and the argument checks of declare-stop.sh. Every
+# fixture is built at runtime in a temporary directory; nothing reaches GitHub.
+#
+#   bash .claude/hooks/run-bounds.test.sh      # from the repository root
+set -u
+REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
+H="$REPO/.claude/hooks/run-bounds.sh"
+A="$REPO/.claude/skills/fix-issue/attempts.sh"
+D="$REPO/.claude/skills/fix-issue/declare-stop.sh"
+W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+pass=0; fail=0
+expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi; }
+ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+
+P="$W/project"; mkdir -p "$P"
+printf '{"attempts_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}\n' > "$W/bounds.json"
+hook() { # mode json [bounds]
+  CLAUDE_PROJECT_DIR="$P" RUN_BOUNDS_FILE="${3:-$W/bounds.json}" bash "$H" "$1" <<<"$2"
+}
+tool() { printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"command":%s}}' "$1" "$2" "$(jq -Rn --arg c "$3" '$c')"; }
+
+# 1. SessionStart notes the start of the run
+hook session-start '{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}' >"$W/1.out"; expect "session-start" 0 $?
+ok "start noted" '[ -s "$P/.claude/logs/runs/s1.start" ]'
+ok "session-start prints nothing into the context" '[ ! -s "$W/1.out" ]'
+# 2. A resumed session keeps its start
+echo 1000 > "$P/.claude/logs/runs/s1.start"
+hook session-start '{"session_id":"s1","hook_event_name":"SessionStart","source":"resume"}' >/dev/null
+ok "resume keeps the start" '[ "$(cat "$P/.claude/logs/runs/s1.start")" = 1000 ]'
+# 3. Within the bound: the tool call goes on, with no output
+date +%s > "$P/.claude/logs/runs/s2.start"
+hook pre-tool-use "$(tool s2 Bash 'dotnet test')" >"$W/3.out"; expect "within the bound" 0 $?
+ok "within the bound: no decision" '[ ! -s "$W/3.out" ]'
+# 4. Past the bound: refused, with the bound, its value and its limit, for Claude and the user
+echo $(( $(date +%s) - 181*60 )) > "$P/.claude/logs/runs/s3.start"
+hook pre-tool-use "$(tool s3 Bash 'dotnet test')" >"$W/4.out"; expect "past the bound" 0 $?
+ok "past the bound: deny" '[ "$(jq -r .hookSpecificOutput.permissionDecision "$W/4.out")" = deny ]'
+ok "past the bound: reason names the bound, value and limit" 'jq -r .hookSpecificOutput.permissionDecisionReason "$W/4.out" | grep -qE "^Run bound reached: duration\. This run has lasted 181 minutes; the limit is 180 minutes"'
+ok "past the bound: the user sees it" 'jq -r .systemMessage "$W/4.out" | grep -qF "duration 181 min, limit 180 min"'
+# 5. Past the bound, any tool is refused, not only Bash
+hook pre-tool-use '{"session_id":"s3","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"x"}}' >"$W/5.out"
+ok "past the bound: Edit refused" '[ "$(jq -r .hookSpecificOutput.permissionDecision "$W/5.out")" = deny ]'
+# 6. Past the bound, the declared stop still runs
+hook pre-tool-use "$(tool s3 Bash '.claude/skills/fix-issue/declare-stop.sh 270 duration "181 min" "180 min" "branch feat/x, step 6"')" >"$W/6.out"; expect "declare-stop allowed" 0 $?
+ok "declare-stop allowed: no decision" '[ ! -s "$W/6.out" ]'
+# 7. ...but not chained with another command
+for c in '.claude/skills/fix-issue/declare-stop.sh 270 duration a b c; git push' \
+         '.claude/skills/fix-issue/declare-stop.sh 270 duration a b c && git push' \
+         '.claude/skills/fix-issue/declare-stop.sh 270 duration a b "$(git push)"' \
+         'echo .claude/skills/fix-issue/declare-stop.sh 270 duration a b c'; do
+  hook pre-tool-use "$(tool s3 Bash "$c")" >"$W/7.out"
+  ok "refused: $c" '[ "$(jq -r .hookSpecificOutput.permissionDecision "$W/7.out")" = deny ]'
+done
+# 8. No start recorded (SessionStart did not run): bounded from the first tool call
+hook pre-tool-use "$(tool s4 Bash 'ls')" >/dev/null; expect "no start recorded" 0 $?
+ok "start noted at the first tool call" '[ -s "$P/.claude/logs/runs/s4.start" ]'
+# 9. Unreadable bounds: the tool call is refused, loudly
+hook pre-tool-use "$(tool s2 Bash 'ls')" "$W/missing.json" 2>"$W/9.err"; expect "unreadable bounds" 2 $?
+ok "unreadable bounds: message" 'grep -qF "cannot read a positive minutes_per_run" "$W/9.err"'
+# 10. A session id that is not a plain name is refused
+hook pre-tool-use "$(tool '../x' Bash 'ls')" 2>/dev/null; expect "unsafe session id" 2 $?
+
+# Attempts, from saved JSON
+pr() { # number state merged_at body
+  jq -n --argjson n "$1" --arg s "$2" --arg m "$3" --arg b "$4" \
+    '{event:"cross-referenced", source:{issue:{number:$n, state:$s, body:$b, repository:{full_name:"o/r"},
+      pull_request:{merged_at:(if $m == "" then null else $m end)}}}}'
+}
+cm() { jq -n --arg b "$1" '{body:$b}'; }
+attempts() { RUN_BOUNDS_FILE="$W/bounds.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270; }
+# 11. No earlier attempt
+echo '[]' > "$W/t.json"; echo '[]' > "$W/c.json"
+attempts >"$W/11.out"; expect "no attempt" 0 $?
+ok "no attempt: reported" 'grep -qF "attempts: 0 on #270" "$W/11.out"'
+# 12. One closed PR that closes the issue, one merged, one that only mentions it: 1 attempt
+jq -s . <(pr 401 closed "" $'Fix it.\n\nCloses #270') <(pr 402 closed "2026-12-01T00:00:00Z" "Closes #270") <(pr 403 closed "" "Refs #270") > "$W/t.json"
+attempts >"$W/12.out"; expect "one attempt" 0 $?
+ok "one attempt: only #401 counted" 'grep -qF "pull requests closed without merge: 1 (#401)" "$W/12.out"'
+# 13. Plus a declared stop on duration: 2 attempts, the bound is reached
+jq -s . <(cm $'Run stopped: duration\n\n- Value: 181 min\n- Limit: 180 min') <(cm "Run stopped: attempts") <(cm "Looks good, Run stopped: review") > "$W/c.json"
+attempts >"$W/13.out"; expect "bound reached" 9 $?
+ok "bound reached: one declared stop counted" 'grep -qF "declared stops: 1" "$W/13.out"'
+ok "bound reached: the limit is read from the bounds file" 'grep -qF "limit 2 (attempts_per_issue" "$W/13.out"'
+# 14. A PR of another repository is not counted
+jq -s . <(jq -n '{event:"cross-referenced", source:{issue:{number:9, state:"closed", body:"Closes #270", repository:{full_name:"x/y"}, pull_request:{merged_at:null}}}}') > "$W/t.json"
+echo '[]' > "$W/c.json"
+attempts >"$W/14.out"; expect "other repository" 0 $?
+ok "other repository: not counted" 'grep -qF "attempts: 0 on #270" "$W/14.out"'
+# 15. Unreadable bounds: refused
+RUN_BOUNDS_FILE="$W/missing.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270 2>/dev/null; expect "attempts without bounds" 2 $?
+
+# declare-stop.sh refuses bad arguments before anything is posted
+bash "$D" 270 slow "1" "2" "x" 2>/dev/null; expect "declare-stop: unknown reason" 2 $?
+bash "$D" abc duration "1" "2" "x" 2>/dev/null; expect "declare-stop: issue not a number" 2 $?
+bash "$D" 270 duration "" "2" "x" 2>/dev/null; expect "declare-stop: empty value" 2 $?
+
+echo "== $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
