@@ -2,7 +2,8 @@
 # Mechanical checks of the fix-issue agreement review (ADR-ORG-004, section 2).
 # SKILL.md says when each one runs; this file only says what each one does.
 #
-#   review.sh scan    <input>                  0 clean, 3 secret-shaped value found
+#   review.sh scan    <input>                  0 clean, 3 secret-shaped value found,
+#                                              9 a path of the repository found
 #   review.sh guard   <record>                 writes the working-tree fingerprint
 #   review.sh compare <before> <after>         0 identical, 4 different
 #   review.sh check   <output.json>            0 valid and consistent, 5 invalid or
@@ -13,7 +14,8 @@
 #       0 approve or block (read the verdict), 2 refused (a .codex/ entry, an unusable
 #       path, unreadable run bounds), 3 secret, 4 write, 5 invalid, 6 second reviewer
 #       unavailable, 7 validator failed, 8 the call exceeded minutes_per_codex_review
-#       (.claude/run-bounds.json, issue #370; RUN_BOUNDS_FILE overrides it, for tests).
+#       (.claude/run-bounds.json, issue #370; RUN_BOUNDS_FILE overrides it, for tests),
+#       9 the input holds a path of the repository (issue #381).
 #
 # Paths are resolved once, from the caller's directory. Every path this script writes or
 # validates (guard records, outputs, codex prefixes and inputs) must be outside the
@@ -67,7 +69,33 @@ cmd_scan() {
     echo "scan: STOP, input not sent"
     return 3
   fi
+  scan_repo_paths "$input" || return 9
   echo "scan: clean ($input)"
+}
+
+# The repository's paths reach Codex only as the keys of the profile that denies them
+# (issue #381): an input holding one, typically in test or build output, is refused. The
+# paths are those the profile denies (repo_paths, below). A path counts when it is followed
+# by a character that cannot continue a file name, so that a sibling such as <root>-dv2
+# is not taken for the root.
+scan_repo_paths() {
+  local input="$1" paths p lines hits=""
+  paths="$(repo_paths)" || die 2 "could not list the paths to deny for $REPO"
+  [ -n "$paths" ] || die 2 "no path to deny for $REPO"
+  while IFS= read -r p; do
+    # A literal search (index), never a pattern: the path is passed through the
+    # environment, which awk does not unescape.
+    lines="$(P="$p" awk '{ s = $0; p = ENVIRON["P"]
+        while ((i = index(s, p)) > 0) {
+          if (substr(s, i + length(p), 1) !~ /[A-Za-z0-9._-]/) { print NR; break }
+          s = substr(s, i + 1) } }' "$input" | paste -sd, -)" || true
+    if [ -n "$lines" ]; then hits="$hits${hits:+,}$lines"; fi
+  done <<< "$paths"
+  [ -n "$hits" ] || return 0
+  hits="$(tr ',' '\n' <<< "$hits" | sort -nu | paste -sd, -)"
+  echo "scan: repository path at line(s) $hits of $input"
+  echo "scan: input not sent; rebuild it with the repository root replaced by ."
+  return 1
 }
 
 # Fingerprint: git status of tracked and untracked files, and the sha256 of every file
@@ -256,8 +284,9 @@ cmd_codex() {
   case "$out" in *.json) ;; *) die 2 "output must end in .json: $out" ;; esac
   rm -f -- "$out"
 
-  # Nothing reaches codex, not even `codex login status`, before the scan.
-  cmd_scan "$input" || return 3
+  # Nothing reaches codex, not even `codex login status`, before the scan: 3 for a
+  # secret-shaped value, 9 for a path of the repository.
+  cmd_scan "$input" || return $?
 
   local minutes
   minutes="$(jq -er '.minutes_per_codex_review | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \

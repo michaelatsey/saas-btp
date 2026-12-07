@@ -87,8 +87,9 @@ run step 6 again.
 
 Against the issue: mark every new file with `git add -N <file>`, so that `git diff main`
 contains it. Then run the agreement review (below) on `git diff main` with the latest
-output of step 6, focused on the issue's "Done when": every item addressed, each change
-in behaviour covered by a test, and nothing changed outside the issue's scope.
+output of step 6, the repository root replaced by `.` (One cycle, item 1), focused on
+the issue's "Done when": every item addressed, each change in behaviour covered by a
+test, and nothing changed outside the issue's scope.
 
 A review that fails or does not come back is not a clean review: stop and say so.
 
@@ -224,9 +225,16 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    (`gh issue view N --json body -q .body`); then, when the maintainer has directed a
    change of scope during the run, that direction, verbatim; then the plan (step 2) or
    `git diff main`
-   (step 7); then, in step 7, the latest output of step 6; then, from the second cycle
-   on, that reviewer's own earlier blocking findings, under their identifiers, each with
-   what the author changed for it. Within a cycle, neither input holds the other
+   (step 7); then, in step 7, the latest output of step 6, with every occurrence of the
+   repository root replaced by `.`, since test and build output carries absolute paths:
+
+   ```bash
+   root="$(git rev-parse --show-toplevel)"; out="$(cat <step 6 output>)"
+   printf '%s\n' "${out//"$root"/.}"
+   ```
+
+   then, from the second cycle on, that reviewer's own earlier blocking findings, under
+   their identifiers, each with what the author changed for it. Within a cycle, neither input holds the other
    reviewer's output.
 2. The `reviewer` subagent:
    - `$R guard <dir>/<step>-c<n>-claude.before`;
@@ -249,7 +257,9 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    `default_permissions`) and no `--sandbox`, which would drop the profile;
    `--output-schema <copy>/.claude-context/context/ai-os/review-output.schema.json
    -o <output> - < <input>`; removes the copy; and checks the output. The repository
-   path reaches Codex only through `-c`: never put it in an input.
+   path reaches Codex only through `-c`: never put it in an input. The scan also refuses
+   (`9`), before anything reaches Codex, an input holding any path the profile denies,
+   and names its lines.
 4. Read the exit codes:
    - `3` (a secret-shaped value in the input; it was not sent), `4` (the working tree
      changed during a review), `6` (the second reviewer is unavailable: non-zero exit
@@ -258,7 +268,11 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
      which is not the reviewer's output), `8` (the call exceeded its minutes; declare the
      stop with reason `codex-review`): stop for the maintainer. Never retry with
      another tool or model, never pass `-m`, and never edit the input to get past the
-     scan.
+     secret scan.
+   - `9` (the input holds a path of the repository, at the lines `review.sh` names; it
+     was not sent): not a stop. Rebuild that input with the repository root replaced by
+     `.` (item 1), then run the call again; the cycle is the same cycle. A rebuilt input
+     refused with `9` again: stop for the maintainer.
    - `5` from `check` (the output is not JSON, fails the schema, or has a verdict that
      disagrees with `blocking_findings`): one blocking finding of that reviewer in that
      cycle. The cycle goes on, and the finding is decided like any other (Deciding,

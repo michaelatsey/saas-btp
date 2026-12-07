@@ -324,5 +324,55 @@ ok "review bound: the call is logged for the run record" 'grep -qE "\"exit\":(12
 rm -f "$W/codex-called"
 RUN_BOUNDS_FILE="$W/no-such-bounds.json" PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/nobounds-out.json" "$W/nobounds" >"$W/29.log" 2>&1; expect "codex without readable bounds" 2 $?
 
+# 30-34. an input holding a path of the repository is refused (9) before anything reaches
+# codex, not even `codex login status` (issue #381); the same input with the root replaced
+# by `.` passes. The stub records every call, so that a call shows.
+cat > "$W/bin/codex" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >> "$W/codex-called"
+case "\$1" in --version) echo "codex-cli 0.0.0-stub";; login) echo "Logged in using ChatGPT";;
+  *) out=""; while [ \$# -gt 0 ]; do [ "\$1" = "-o" ] && out="\$2"; shift; done
+     cp "$F/valid-approve.json" "\$out";; esac
+STUB
+chmod +x "$W/bin/codex"
+# 30. the repository root, in a line of test output (line 3)
+printf '## Issue\ntext\nPASS %s/apps/api/tests/A.cs:12\n' "$REPO" > "$W/root.in"
+bash "$R" scan "$W/root.in" >"$W/30.log" 2>&1; expect "scan repository root" 9 $?
+ok "scan names the line holding the root" 'grep -q "^scan: repository path at line(s) 3 of " "$W/30.log"'
+rm -f "$W/codex-called"
+PATH="$W/bin:$PATH" bash "$R" codex "$W/root.in" "$W/root-out.json" "$W/root" >"$W/30b.log" 2>&1; expect "codex stops on the repository root" 9 $?
+ok "codex not called, not even its login status" '[ ! -e "$W/codex-called" ]'
+# 31. every path the review denies (the root and its other mount points, from the call of
+# test 20) is refused in an input; on WSL this includes /mnt/wslg/distro<root>
+n=0
+while IFS= read -r p; do
+  n=$((n+1)); printf 'line one\nsee %s/x\n' "$p" > "$W/mount-$n.in"
+  bash "$R" scan "$W/mount-$n.in" >"$W/31-$n.log" 2>&1; expect "scan denied path $p" 9 $?
+done < <(grep -oE '"[^"]+"="deny"' <<< "$fsarg" | sed -E 's/^"(.*)"="deny"$/\1/')
+ok "at least one denied path was tried" '[ "$n" -ge 1 ]'
+# 32. the same input with the root replaced by `.` passes, and so does a path that only
+# starts with the root's name (a sibling clone such as <root>-dv2)
+r="$(cat "$W/root.in")"; printf '%s\n' "${r//"$REPO"/.}" > "$W/relative.in"
+bash "$R" scan "$W/relative.in" >"$W/32.log" 2>&1; expect "scan root replaced by ." 0 $?
+rm -f "$W/codex-called"
+PATH="$W/bin:$PATH" bash "$R" codex "$W/relative.in" "$W/relative-out.json" "$W/relative" >"$W/32b.log" 2>&1; expect "codex on the relative input" 0 $?
+printf 'see %s-dv2/apps and %s.bak\n' "$REPO" "$REPO" > "$W/sibling.in"
+bash "$R" scan "$W/sibling.in" >"$W/32c.log" 2>&1; expect "scan sibling of the root" 0 $?
+# 33. a secret-shaped value and the root in one input: the secret's code (3) wins
+printf '%s\nin %s\n' "${SHAPES[github-token]}" "$REPO" > "$W/both.in"
+bash "$R" scan "$W/both.in" >"$W/33.log" 2>&1; expect "scan secret and root" 3 $?
+# 34. from a linked worktree, the main checkout's path and the worktree's own are refused
+wt="$W/wt"   # the path the EXIT trap removes; test 24 removed its own worktree
+if git -C "$REPO" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1; then
+  made_worktree=1
+  cp "$R" "$wt/.claude/skills/fix-issue/review.sh"
+  printf 'at %s/apps\n' "$REPO" > "$W/main-from-wt.in"; printf 'at %s/apps\n' "$wt" > "$W/wt-own.in"
+  bash "$wt/.claude/skills/fix-issue/review.sh" scan "$W/main-from-wt.in" >"$W/34.log" 2>&1; expect "scan main checkout from a linked worktree" 9 $?
+  bash "$wt/.claude/skills/fix-issue/review.sh" scan "$W/wt-own.in" >"$W/34b.log" 2>&1; expect "scan linked worktree's own root" 9 $?
+  git -C "$REPO" worktree remove --force "$wt"; made_worktree=0
+else
+  echo "FAIL could not create a temporary worktree"; fail=$((fail+1))
+fi
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
