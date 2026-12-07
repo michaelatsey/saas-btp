@@ -22,7 +22,9 @@ cat > "$W/bin/gh" <<STUB
 args="\$*"
 case "\$args" in
   *"repos/{owner}/{repo} --jq .full_name"*) echo o/r ;;
-  *"--paginate --slurp repos/o/r/issues/"*"/timeline"*) printf '['; cat "$G/timeline.json"; printf ']' ;;
+  *"--paginate --slurp repos/o/r/issues/"*"/timeline"*)
+     [ -e "$G/fail-timeline" ] && { echo "stub gh: timeline refused" >&2; exit 1; }
+     printf '['; cat "$G/timeline.json"; printf ']' ;;
   *"--paginate --slurp repos/o/r/issues/"*"/comments"*) printf '['; cat "$G/comments.json"; printf ']' ;;
   *"repos/o/r/issues/"*"/comments -F body=@"*)
      [ -e "$G/fail-post" ] && exit 1
@@ -98,6 +100,25 @@ jq -n '{cost_usd: 0.9, measured_epoch: 1}' > "$L/s6.cost.json"
 rr session-end <<<'{"session_id":"s6","reason":"other"}'
 sed -n '/^```json$/,/^```$/p' "$G/posts/3.md" | sed '1d;$d' > "$j"
 ok "stale cost" '[ "$(jq -r ".claude_cost.status + \" \" + (.claude_cost.estimated_usd|tostring)" "$j")" = "stale null" ]'
+# 10. An issue whose timeline is larger than one command-line argument may be (128 KiB on
+#     Linux) is published: the timeline never reaches jq as an argument
+echo '[]' > "$G/comments.json"
+rr expansion <<<'{"session_id":"s7","command_name":"fix-issue","command_args":"274"}'
+s7iso="$(jq -r .started_at "$(runfile)")"
+head -c 200000 /dev/zero | tr '\0' x > "$W/pad.txt"
+jq -n --arg t "$s7iso" --rawfile pad "$W/pad.txt" '[{event:"commented", body:$pad}, {event:"cross-referenced", source:{issue:{number:380, state:"open", created_at:$t, body:"Closes #274", repository:{full_name:"o/r"}, pull_request:{merged_at:null}}}}]' > "$G/timeline.json"
+ok "long timeline: larger than 128 KiB" '[ "$(wc -c < "$G/timeline.json")" -gt 131072 ]'
+rr session-end <<<'{"session_id":"s7","reason":"other"}' 2>"$W/10.err"; expect "long timeline: session-end" 0 $?
+ok "long timeline: published with its pull request" 'head -1 "$G/posts/4.md" 2>/dev/null | grep -qE "^Run record: pr-opened #380 on #274, [0-9]+ min"'
+ok "long timeline: nothing pending" '[ -z "$(runfile)" ]'
+echo '[]' > "$G/timeline.json"
+# 11. A count attempts.sh cannot make is recorded as null, and its error is kept in the log
+touch "$G/fail-timeline"
+rr expansion <<<'{"session_id":"s8","command_name":"fix-issue","command_args":"275"}'; expect "attempts unavailable" 0 $?
+ok "attempts unavailable: recorded as null" '[ "$(jq -r .attempts_before "$(runfile)")" = null ]'
+ok "attempts unavailable: the error is logged" 'grep -qF "stub gh: timeline refused" "$L/errors.log" 2>/dev/null'
+ok "attempts unavailable: the log names the issue" 'grep -qE "attempts.sh gave no count for #275" "$L/errors.log" 2>/dev/null'
+rm -f "$G/fail-timeline"
 
 # feature-report.sh from saved JSON
 D="$W/feature"; mkdir -p "$D"
