@@ -64,6 +64,37 @@ pnpm --filter @saas-btp/web run dev
   and `server-only` fails the build if a client component imports a module of `src/server/`.
 - Turbopack transpiles the client packages' TypeScript source itself: no `transpilePackages`.
 
+## The BFF and its session
+
+The web application's server is the BFF of ADR-ARCH-059 decision 6. Its session store, cookie,
+CSRF header and forwarding are ADR-ARCH-064's.
+
+- A person's tokens stay on the server, in a session of the store (`src/server/session/`): one
+  SQLite file through Node.js's `node:sqlite`, at `SESSION_DATABASE_PATH`, an absolute path whose
+  directory is created at first use. The server reads it from its environment as it reads the base
+  URLs (`src/server/config.ts`, `.env.example`), and refuses to serve without it; it is not a
+  secret. Staging and production put it on the deployment's volume, so
+  sessions survive a restart and are shared during a rolling update. A change to its table stays
+  readable and writable by the previous release: additive only.
+- The browser holds only the session's identifier, in the cookie `__Host-Http-session`
+  (`src/server/session/cookie.ts`). Never put a token, or anything from the session but its
+  identifier, in a cookie, a page or an answer.
+- Every request whose method is not GET, HEAD or OPTIONS carries `X-CSRF: 1`, or `src/proxy.ts`
+  refuses it with a 403 before any route runs. A state-changing Route Handler checks it again
+  (`csrfRefusal`, `src/server/bff/csrf.ts`). Server Functions and form actions send no such header,
+  so they are refused by design: change state through the BFF's Route Handlers, with the header.
+- The browser reaches the API and the identity host only through `/bff/api/<path>` and
+  `/bff/identity/<path>`, forwarded to each host's `/api/v1/<path>` by `src/server/bff/forward.ts`
+  (so `API_BASE_URL` and `IDENTITY_BASE_URL` are each the host's origin alone, with no path),
+  with the session's token for that host and nothing of the browser's but `Content-Type` and
+  `Accept`. A body of 10 MiB or more is refused 413: past that size the proxy passes it on cut short.
+  Its answer is JSON only, checked for the session's tokens; anything else is a 502.
+- The identity host's `me/codes` and `sign-in` paths are refused until the ADR of ADR-ARCH-059
+  decision 8 (issue 321) carries the browser's address to the identity host
+  (`REFUSED_IDENTITY_PATHS`).
+- Unit tests of the session, the cookie, the CSRF header and the forwarding are in `tests/server/`;
+  `e2e/bff.spec.ts` checks the same rules in the built server.
+
 ## The theme and the components
 
 - The theme's values live in `design/registry.json` only. To change one, edit the item, then run

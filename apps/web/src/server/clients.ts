@@ -13,7 +13,7 @@ import { readServerConfig, type ServerConfig } from "./config";
 // browser never imports them (eslint.config.mjs, `server-only`).
 export type ServerClients = { api: ApiClient; identity: IdentityClient };
 
-export function createServerClients(config: ServerConfig, fetchImpl?: typeof fetch): ServerClients {
+export function createServerClients(config: Pick<ServerConfig, "apiBaseUrl" | "identityBaseUrl">, fetchImpl?: typeof fetch): ServerClients {
   return {
     api: createApiClient(createApiConfig({ baseUrl: config.apiBaseUrl, ...(fetchImpl && { fetch: fetchImpl }) })),
     identity: createIdentityClient(createIdentityConfig({ baseUrl: config.identityBaseUrl, ...(fetchImpl && { fetch: fetchImpl }) })),
