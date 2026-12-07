@@ -2,7 +2,7 @@
 id: BP-002-contract
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-11-29
+validated_on: 2026-12-07
 issue: 249
 applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
@@ -418,7 +418,10 @@ Consequences). Placeholders, in braces:
 - `{date}`, `{échéance}`: `JJ/MM/AAAA à HH:MM GMT`.
 - `{contact}`: masked. A phone number is its country code and its last four digits (`+225 ****8432`);
   an e-mail address is its first character, `***`, then `@` and its domain, cut to its last 20
-  characters (`a***@exemple.com`); at most 25 characters.
+  characters (`a***@exemple.com`); at most 25 characters. The address is masked in its composed
+  form (NFC) and cut by Unicode character, never inside one; a cut that falls between a character
+  and a combining mark with no precomposed form for the two starts the domain with that mark. This
+  edge is accepted.
 - `{lien}`: the stop link (ADR-ARCH-049 decision 3), at most 50 characters.
 - `{tél}`, `{e-mail}`: the operator's phone number in E.164, at most 16 characters, and e-mail
   address, at most 25 characters (ADR-ARCH-050 decision 1).
@@ -435,6 +438,24 @@ or « â »; single segment 160 characters, 153 per segment beyond). A test rend
 way and counts its segments with the encoding its characters require as Twilio's documentation
 states it, read by the delivery; it asserts the count given here. A text whose count the test does
 not confirm is corrected in this contract by a pull request of its own.
+
+The counts given hold with every placeholder at its maximum and every character in GSM-7's basic
+set; a shorter value may take fewer segments. A value outside that set, which a contact, a
+configured value such as `{nom}`, or a link may carry, is sent and counted as rendered; no text
+is changed to fit. A character outside GSM-7 makes the whole SMS UCS-2, and an extension character
+(such as `{`, `|`, `}`, `~` or `^`) costs two septets; either may take the SMS beyond the count
+given (a contact masked `ê***@abcdefghijklmnop.com` makes "Contact added" UCS-2, in 3 segments).
+As Twilio's documentation states it:
+
+- https://www.twilio.com/docs/glossary/what-is-gsm-7-character-encoding (modified 2025-12-09):
+  "These escape characters count as two characters in a GSM-7-encoded message."
+- https://www.twilio.com/docs/glossary/what-is-ucs-2-character-encoding (modified 2026-08-13): "If
+  you include *any* non GSM-7 characters in your message body, we will automatically fall back to
+  UCS-2 encoding".
+- https://www.twilio.com/docs/glossary/what-sms-character-limit (modified 2026-09-16): UCS-2, 70
+  characters in one segment and 67 per segment beyond; "Twilio bills SMS per message segment sent."
+  Smart Encoding, which replaces some characters with GSM-7 ones, is a feature to turn on; the
+  delivery does not turn it on.
 
 | Message | Text | Segments |
 |---|---|---|
@@ -547,8 +568,18 @@ is `SaasBtp.Api.IntegrationTests`; "Access integration" is `SaasBtp.Access.Adapt
 "Host (identity)" also covers the sign-in pages, which the identity host serves (ADR-ARCH-059 decision
 4). "Client (field)", "Client (web)" and "Client (both)" mark a part carried by the field application,
 the web application or both (ADR-ARCH-059 decision 13), proved by that application's tests, which the
-sub-issues that build it derive. Messages are delivered
-through a fake of the delivery port; the test reads what was sent, and to whom.
+sub-issues that build it derive. The "Domain" level sends no message: it renders each message and
+counts its segments. At the "Features" level, messages are delivered through the in-process fake of
+the delivery port, `FakeMessageDelivery`, which records what was sent, and to whom. At the
+"Integration" level, they are delivered through the real delivery port and its adapters against
+`ProviderStub`, a local stub of each provider's endpoint; the test reads from the stub what was
+sent, and to whom. `ProviderStub` is reached only through the settings `Delivery:Twilio:BaseAddress`
+and `Delivery:Resend:BaseAddress` (`Delivery__Twilio__BaseAddress` and
+`Delivery__Resend__BaseAddress` as variables), honoured only in Development, on a loopback address.
+"Host (identity)" runs the host either as its own process (`IsolatedHost`) or in process
+(`WebApplicationFactory<Program>`); in neither does a fake replace the delivery port, and a host test
+that delivers points the host at `ProviderStub` through those settings and reads from it what was
+sent, and to whom.
 
 ### Invariants
 
