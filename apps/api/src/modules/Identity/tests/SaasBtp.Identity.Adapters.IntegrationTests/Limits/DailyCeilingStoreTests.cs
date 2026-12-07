@@ -226,6 +226,28 @@ public sealed class DailyCeilingStoreTests(IdentityDatabase database)
             (await TableAsync(database)).Select(row => (row.Day, row.Count)));
     }
 
+    /// <summary>
+    /// A clock that steps back across midnight UTC once the day's row is held fails the count: it locks
+    /// no row of the earlier day, so (h) stays in ascending order of the day (ADR-ARCH-057 decision 5),
+    /// changes no row, and its unit of work commits nothing (#392).
+    /// </summary>
+    [Fact]
+    public async Task ACountWhoseClockStepsBackAcrossMidnightOnceItsRowIsHeldFails()
+    {
+        await EmptyTableAsync(database);
+        await InsertAsync(database, "sms", Today, 1);
+        var clock = new SettableClock(NextMidnight.AddMilliseconds(1));
+        var commands = new DailyCountCommands(atFirstLock: () => clock.Now = NextMidnight - TimeSpan.FromMilliseconds(1));
+        await using var module = Module(database.Identity, clock, sms: 2, configure: commands.AddTo);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CountAsync(module, ContactKind.Phone));
+
+        Assert.Equal([Today.AddDays(1), Today.AddDays(1)], commands.Days);
+        Assert.Equal(
+            [(Today, 1)],
+            (await TableAsync(database)).Select(row => (row.Day, row.Count)));
+    }
+
     /// <summary>The ceilings are ADR-ARCH-055 decision 5's when unset: 200 SMS and 1,000 e-mails a day.</summary>
     [Fact]
     public async Task TheDefaultCeilingsAre200SmsAnd1000Emails()
@@ -270,6 +292,65 @@ public sealed class DailyCeilingStoreTests(IdentityDatabase database)
             }
 
             return ValueTask.FromResult(result);
+        }
+
+        public void AddTo(IServiceCollection services) =>
+            services.ConfigureDbContext<IdentityStoreDbContext>(options => options.AddInterceptors(this));
+    }
+
+    /// <summary>A clock that may be set to any instant, an earlier one included, which <see cref="Microsoft.Extensions.Time.Testing.FakeTimeProvider"/> refuses.</summary>
+    private sealed class SettableClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    /// <summary>
+    /// The day each statement on <c>identity.daily_code_counts</c> carries, in the order they run; runs
+    /// <paramref name="atFirstLock"/> just before the store's first locking select.
+    /// </summary>
+    private sealed class DailyCountCommands(Action atFirstLock) : DbCommandInterceptor
+    {
+        private readonly List<DateOnly> _days = [];
+        private int _locks;
+
+        public IReadOnlyList<DateOnly> Days
+        {
+            get
+            {
+                lock (_days)
+                    return [.. _days];
+            }
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            if (command.CommandText.Contains("daily_code_counts", StringComparison.Ordinal)
+                && command.CommandText.Contains("for update", StringComparison.Ordinal)
+                && Interlocked.Increment(ref _locks) == 1)
+            {
+                atFirstLock();
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(DbCommand command)
+        {
+            if (!command.CommandText.Contains("daily_code_counts", StringComparison.Ordinal))
+                return;
+            lock (_days)
+                _days.AddRange(command.Parameters.Cast<DbParameter>().Select(parameter => parameter.Value).OfType<DateOnly>());
         }
 
         public void AddTo(IServiceCollection services) =>
