@@ -17,6 +17,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // The variant in the launcher's name, in French (rule 7), so a staging and a development build
     // installed side by side are told apart.
     name: resolved.variant === "staging" ? `${PRODUCT_NAME} recette` : `${PRODUCT_NAME} développement`,
+    // The publisher's Expo Organization owns the project in every variant: EAS CLI creates the
+    // project, its signing key and its builds under it, not under the account that runs it
+    // (https://docs.expo.dev/accounts/account-types/).
+    owner: "atseandco",
     slug: "saas-btp-mobile",
     version: "0.0.0",
     orientation: "portrait",
