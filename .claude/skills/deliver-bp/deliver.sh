@@ -730,7 +730,7 @@ decided() { # head file
 #   --agreed  <claude.json> <codex.json>                both reviewers approve this exact breakdown:
 #     each output approves, keeps no blocking finding, and carries the current digest only.
 #   --decided <decision.md> <claude.json> <codex.json>  the maintainer's decision at the review cap
-#     (ADR-ORG-004 section 2), recorded as the maintainer's, never as an approval. The decision
+#     (ADR-ORG-010 §5), recorded as the maintainer's, never as an approval. The decision
 #     file carries "breakdown digest: <d>" of the breakdown now; the maintainer's message under
 #     "## Maintainer's message"; "finding: <title>" then "decision: <text>" for every blocking
 #     finding of the outputs; "invalid output: <file>" then "decision: <text>" for an output that

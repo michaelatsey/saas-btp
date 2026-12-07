@@ -41,8 +41,9 @@ files to touch, the order of work, the tests, and the decisions in
 
 Then run the agreement review (below) on the plan, against the issue and the decisions
 index. The plan reaches the reviewers through a scratch file outside the repository.
-Create the branch only when the review ends in agreement; otherwise stop for the
-maintainer.
+Create the branch only when the review's decision is `continue`; otherwise stop for the
+maintainer. Keep the plan's verification obligations (`$R obligations`, Deciding): step 7
+checks each of them.
 
 ## 3. Create the branch
 
@@ -89,9 +90,11 @@ Against the issue: mark every new file with `git add -N <file>`, so that `git di
 contains it. Then run the agreement review (below) on `git diff main` with the latest
 output of step 6, the repository root replaced by `.` (One cycle, item 1), focused on
 the issue's "Done when": every item addressed, each change in behaviour covered by a
-test, and nothing changed outside the issue's scope.
+test, nothing changed outside the issue's scope, and each verification obligation of step
+2 met.
 
-A review that fails or does not come back is not a clean review: stop and say so.
+A review that fails or does not come back is not a clean review: stop and say so. A
+`draft` decision goes on to step 8 and opens a draft pull request in step 9.
 
 Then run step 6 again.
 
@@ -124,12 +127,16 @@ maintainer" or "approved in the maintainer's comment <URL>". When it prints noth
 body has no such line. Exit `2`: the list could not be made; declare the stop with reason
 `failure` and stop for the maintainer.
 
-Then open the pull request into `main`. Its title is the commit
-subject. Its body follows `.github/pull_request_template.md`; "Verification" states
-only what was run or observed in this session, and carries the report of step 10, so
-that the maintainer reviews without re-running anything; "Review" keeps its box
-unticked, since it is the maintainer's to tick once they have read the full diff;
-"Closing" ends with `Closes #$ARGUMENTS`.
+Then open the pull request into `main`; when the decision of step 7 was `draft`, open it
+as a draft (`gh pr create --draft`), and put, right after the protected-paths line if there
+is one, the line `Draft for the maintainer's arbitration (ADR-ORG-010 §5): open P1 findings
+below.` followed by one line per open finding: its identifier, title, evidence and the
+criterion that resolves it. Never mark it ready for review: that is the maintainer's.
+Its title is the commit subject. Its body follows `.github/pull_request_template.md`;
+"Verification" states only what was run or observed in this session, and carries the
+report of step 10, so that the maintainer reviews without re-running anything; "Review"
+keeps its box unticked, since it is the maintainer's to tick once they have read the full
+diff; "Closing" ends with `Closes #$ARGUMENTS`.
 
 In auto mode, commit, push and pull request creation run without a permission prompt;
 in manual mode they still prompt (ADR-ORG-004, section 3). A prompt is answered, never
@@ -142,12 +149,13 @@ Do not merge. Report, in the pull request body and in the conversation:
 - the files changed, and why;
 - the tests added, and what each one would have caught;
 - the verification output;
-- each reviewer's verdict in each cycle of steps 2 and 7, and whether a first cycle
-  blocked;
+- each reviewer's verdict in each cycle of steps 2 and 7, whether a first cycle blocked,
+  and the `decide` line of each cycle;
+- the verification obligations of step 2, and the evidence step 7 found for each;
 - every finding of the three reviews (the `reviewer` subagent, `/code-review`, the
   second reviewer) and what was done with each; for each blocking finding, its
-  identifier, its origin or origins, its basis, the author's change and its status per
-  cycle;
+  identifier, its origin, its priority, its basis, the author's change and its resolution
+  per cycle;
 - for each second-reviewer run, the Codex version, the model, the `tokens used` and the
   authentication it used, the copy (`copy:` lines), the permission profile and the
   denied paths (`permissions:` line), and the `workdir:` and `sandbox:` lines Codex
@@ -195,10 +203,11 @@ step reached. The format of the comment is fixed in `declare-stop.sh`.
 
 ## Agreement review (steps 2 and 7)
 
-A step that needs approval advances without the maintainer when both reviewers keep no
-blocking finding, within two cycles (ADR-ORG-004, section 2). What makes a finding
-blocking is defined there and in `AGENTS.md`; the output contract is
-`.claude-context/context/ai-os/review-output.schema.json`.
+A step that needs approval advances without the maintainer on the decision of the
+agreement rule, within two cycles (ADR-ORG-010). What makes a finding blocking, its
+priority and its disposition are defined there and in `AGENTS.md`; the output contract is
+`.claude-context/context/ai-os/review-output.schema.json`; `review.sh decide` gives the
+decision of each cycle.
 
 The reviewers:
 
@@ -236,9 +245,14 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    printf '%s\n' "${out//"$root"/.}"
    ```
 
-   then, from the second cycle on, that reviewer's own earlier blocking findings, under
-   their identifiers, each with what the author changed for it. Within a cycle, neither input holds the other
-   reviewer's output.
+   then, in step 7, the verification obligations of step 2, each under its identifier
+   (`O1`, `O2` ...: `$R obligations` output), with its criterion; then, from the second
+   cycle on, that reviewer's own earlier blocking findings, each under the identifier
+   `$R ids` gives it (`C` for the `reviewer` subagent, `X` for the second reviewer), with
+   what the author changed for it. The identifiers listed for a reviewer, one per line, go
+   to `<dir>/<step>-c<n>-<reviewer>.ids`: that reviewer must answer each of them, and no
+   other, in its `resolutions`. Within a cycle, neither input holds the other reviewer's
+   output.
 2. The `reviewer` subagent:
    - `$R guard <dir>/<step>-c<n>-claude.before`;
    - delegate to the `reviewer` subagent, its prompt being the input file's content,
@@ -246,10 +260,11 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    - write its final message, verbatim, to `<dir>/<step>-c<n>-claude.json`;
    - `$R guard <dir>/<step>-c<n>-claude.after`, then
      `$R compare <dir>/<step>-c<n>-claude.before <dir>/<step>-c<n>-claude.after`;
-   - `$R check <dir>/<step>-c<n>-claude.json`.
+   - `$R check <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-claude.ids`.
 3. The second reviewer:
-   `$R codex <input> <dir>/<step>-c<n>-codex.json <dir>/<step>-c<n>-codex`. It scans
-   the input for secret-shaped values before anything reaches Codex; copies every file
+   `$R codex <input> <dir>/<step>-c<n>-codex.json <dir>/<step>-c<n>-codex
+   <dir>/<step>-c<n>-codex.ids`. It scans the input for secret-shaped values before
+   anything reaches Codex; copies every file
    git does not ignore (tracked and untracked) into its own `mktemp -d`, outside the
    repository and the scratch directory, and refuses (`2`) when that copy would hold a
    `.codex/` entry; records the authentication; guards the working tree around the run;
@@ -259,10 +274,10 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    the common git directory, found from `/proc/self/mountinfo`, selected with
    `default_permissions`) and no `--sandbox`, which would drop the profile;
    `--output-schema <copy>/.claude-context/context/ai-os/review-output.schema.json
-   -o <output> - < <input>`; removes the copy; and checks the output. The repository
-   path reaches Codex only through `-c`: never put it in an input. The scan also refuses
-   (`9`), before anything reaches Codex, an input holding any path the profile denies,
-   and names its lines.
+   -o <output> - < <input>`; removes the copy; and checks the output against the
+   identifiers. The repository path reaches Codex only through `-c`: never put it in an
+   input. The scan also refuses (`9`), before anything reaches Codex, an input holding any
+   path the profile denies, and names its lines.
 4. Read the exit codes:
    - `3` (a secret-shaped value in the input; it was not sent), `4` (the working tree
      changed during a review), `6` (the second reviewer is unavailable: non-zero exit
@@ -276,9 +291,10 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
      was not sent): not a stop. Rebuild that input with the repository root replaced by
      `.` (item 1), then run the call again; the cycle is the same cycle. A rebuilt input
      refused with `9` again: stop for the maintainer.
-   - `5` from `check` (the output is not JSON, fails the schema, or has a verdict that
-     disagrees with `blocking_findings`): one blocking finding of that reviewer in that
-     cycle. The cycle goes on, and the finding is decided like any other (Deciding,
+   - `5` from `check` (the output is not JSON, fails the schema, has a verdict that
+     disagrees with its blocking findings and resolutions, gives a P0 as an obligation, or
+     does not answer exactly the identifiers listed): one blocking finding of that reviewer
+     in that cycle. The cycle goes on: give that output to `decide` as `invalid` (Deciding,
      below).
    - Any other exit code, `2` included (a path inside the repository, a usage error, a
      failing command): the review did not run; stop for the maintainer.
@@ -286,30 +302,45 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
 
 ### The ledger
 
-Keep a ledger in the scratch directory, per step. Number every blocking finding F1, F2
-and so on, in the order first seen. A point raised by both reviewers gets one
-identifier, records both origins, is revised once, and goes back to each reviewer as
-its own earlier finding. For each blocking finding record its identifier, its origin or
-origins, its basis, the author's change and its status per cycle. Record every
-non-blocking finding and what was done with it.
+Keep a ledger in the scratch directory, per step. Each blocking finding has the identifier
+`$R ids` gives it from its first-cycle output: `C1`, `C2` ... for the `reviewer` subagent,
+`X1`, `X2` ... for the second reviewer; a point both raised keeps both identifiers, is
+revised once, and goes back to each reviewer under its own. For each record its origin,
+priority, basis, the author's change and its resolution per cycle. Record the obligations
+of step 2 under their identifiers (`$R obligations`), every non-blocking finding and what
+was done with it, and each cycle's `decide` output.
 
 ### Deciding
 
-- Neither reviewer keeps a blocking finding: agreement, the step continues.
-- A blocking finding the author disputes: a disagreement, stop for the maintainer. The
-  author never dismisses a blocking finding.
-- A blocking finding after the first cycle: revise the plan or the diff for each one,
-  and record the change in the ledger. In step 7, run step 6 again, so that the second
-  cycle carries the current verification output. Then run the second cycle with both
-  reviewers, including one that approved the first: a revised plan or diff is a new
-  artifact.
-- An invalid or inconsistent output (exit `5`) leaves nothing in the plan or diff to
-  revise: record the author's change as "none: invalid output", and give that reviewer
-  the `check` error as its earlier finding in the second cycle.
-- A blocking finding after the second cycle: stop for the maintainer.
+After each cycle, run, with `invalid` in place of an output that `check` refused:
 
-A blocking finding is resolved only when the same reviewer, reviewing the revised plan
-or diff, keeps no blocking finding.
+```bash
+$R decide <plan|diff> <cycle> <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-codex.json
+```
+
+and apply its first line; the lines after it give the reasons, and `obligations: <n>`
+counts the plan's obligations.
+
+- `continue`: the step goes on. In step 2, write the obligations of both cycles' outputs
+  that passed `check` with `$R obligations <outputs...> > <dir>/obligations.json`: step 7's
+  inputs list them.
+- `revise` (first cycle only): revise the plan or the diff for each blocking finding and
+  each unresolved obligation, and record the change in the ledger. In step 7, run step 6
+  again, so that the second cycle carries the current verification output. Then run the
+  second cycle with both reviewers, including one that approved the first; it verifies
+  (ADR-ORG-010 §4). An invalid output leaves nothing to revise: record the author's change
+  as "none: invalid output", and give that reviewer the `check` error, without identifier,
+  in the second cycle's input.
+- `draft` (step 7, second cycle only): go on to step 8, and open the pull request as a
+  draft listing the open findings (step 9).
+- `stop`: stop for the maintainer.
+- A blocking finding the author disputes: a disagreement, stop for the maintainer,
+  whatever the decision. The author never dismisses a blocking finding, never changes a
+  priority, a disposition or a resolution, and never edits an output.
+
+A blocking finding or an obligation is resolved only when a reviewer's `resolutions`
+says so with its evidence: the finding's own reviewer for a finding, both reviewers for
+an obligation.
 
 To stop for the maintainer: state the reason, the ledger and the scratch directory,
 declare the stop on the issue (Bounds of a run), and wait.
