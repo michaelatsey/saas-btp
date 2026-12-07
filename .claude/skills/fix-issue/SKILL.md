@@ -109,7 +109,21 @@ completes without conflict, run step 6 again (build and tests, output shown) bef
 the rebase stops on a conflict, abort it (`git rebase --abort`), push nothing, and stop for the
 maintainer with the conflicting files listed.
 
-Push the branch, then open the pull request into `main`. Its title is the commit
+Push the branch. Before opening the pull request, list the protected paths the branch
+changes (ADR-ORG-009 §4); `protected-paths.test.sh` tests the list:
+
+```bash
+.claude/skills/fix-issue/protected-paths.sh origin/main
+```
+
+When it prints any path, the body's first line, above the template's first heading, is
+`Changes protected paths (ADR-ORG-009 §4): <paths>. Opened by #$ARGUMENTS, <how>.`, with
+every printed path in backticks, separated by commas, and `<how>` either "created by the
+maintainer" or "approved in the maintainer's comment <URL>". When it prints nothing, the
+body has no such line. Exit `2`: the list could not be made; declare the stop with reason
+`failure` and stop for the maintainer.
+
+Then open the pull request into `main`. Its title is the commit
 subject. Its body follows `.github/pull_request_template.md`; "Verification" states
 only what was run or observed in this session, and carries the report of step 10, so
 that the maintainer reviews without re-running anything; "Review" keeps its box
