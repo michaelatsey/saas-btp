@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
-# Mechanical checks of the fix-issue agreement review (ADR-ORG-004, section 2).
-# SKILL.md says when each one runs; this file only says what each one does.
+# Mechanical checks of the fix-issue agreement review (ADR-ORG-004 section 1, and the
+# agreement rule of ADR-ORG-010). SKILL.md says when each one runs; this file only says
+# what each one does.
 #
 #   review.sh scan    <input>                  0 clean, 3 secret-shaped value found,
 #                                              9 a path of the repository found
 #   review.sh guard   <record>                 writes the working-tree fingerprint
 #   review.sh compare <before> <after>         0 identical, 4 different
-#   review.sh check   <output.json>            0 valid and consistent, 5 invalid or
-#                                              inconsistent, 7 the validator itself failed
-#   review.sh codex   <input> <output.json> <prefix>
+#   review.sh check   <output.json> [<ids>]    0 valid and consistent, 5 invalid or
+#                                              inconsistent, 7 the validator itself failed;
+#       <ids>: the identifiers the input asked this reviewer to resolve, one per line
+#       (identifier, then optionally a tab and a title); without it, none.
+#   review.sh ids     <prefix> <output.json|invalid>
+#       the identifiers of a first cycle's blocking findings: <prefix>1, <prefix>2 ...,
+#       each followed by a tab and the finding's title; nothing for an invalid output.
+#   review.sh obligations <output.json>...
+#       the verification obligations of step 2's outputs, as one JSON array, numbered
+#       O1, O2 ... in the order of the files given.
+#   review.sh decide  <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>
+#       the decision of a cycle on two outputs that passed check: one line
+#       "decide: continue|revise|draft|stop", then its reasons. 0, or 2 on usage.
+#   review.sh codex   <input> <output.json> <prefix> [<ids>]
 #       scan, copy of the working tree, auth record, guard, codex exec on the copy under a
-#       permission profile that denies the repository, guard, check.
+#       permission profile that denies the repository, guard, check (with <ids>).
 #       0 approve or block (read the verdict), 2 refused (a .codex/ entry, an unusable
 #       path, unreadable run bounds), 3 secret, 4 write, 5 invalid, 6 second reviewer
 #       unavailable, 7 validator failed, 8 the call exceeded minutes_per_codex_review
@@ -128,9 +140,13 @@ cmd_compare() {
 
 # A reviewer's output that is not JSON, or that the schema rejects, is the reviewer's
 # (5). A validator that cannot run at all is not (7): the step stops for the maintainer.
+# Beyond the schema (ADR-ORG-010): the verdict agrees with the blocking findings and the
+# resolutions, a P0 is never an obligation, and the resolutions answer exactly the
+# identifiers the input listed.
 cmd_check() {
-  local out="$1" rc=0 log arc=0
+  local out="$1" ids="${2:-}" rc=0 log arc=0 want got missing extra p0
   outside_repo "$out"
+  if [ -n "$ids" ]; then [ -f "$ids" ] || die 2 "no such identifiers file: $ids"; fi
   [ -s "$out" ] || { echo "check: no output at $out"; return 5; }
   case "$out" in *.json) ;; *) die 2 "output must end in .json: $out" ;; esac
   echo "check: $(basename "$out") sha256 $(sha256sum "$out" | cut -c1-16)"
@@ -151,15 +167,83 @@ cmd_check() {
     echo "check: VALIDATOR FAILED (exit $arc), not the reviewer's output, STOP"
     return 7
   fi
-  if [ "$rc" -eq 0 ]; then
-    if jq -e '(.verdict == "block") == ((.blocking_findings | length) > 0)' "$out" > /dev/null; then
-      echo "check: verdict $(jq -r .verdict "$out"), blocking $(jq '.blocking_findings | length' "$out"), non-blocking $(jq '.non_blocking_findings | length' "$out")"
-    else
-      echo "check: INCONSISTENT, verdict $(jq -r .verdict "$out") with $(jq '.blocking_findings | length' "$out") blocking finding(s), counts as one blocking finding"
-      rc=5
-    fi
+  [ "$rc" -eq 0 ] || return "$rc"
+  if ! jq -e '(.verdict == "block") == ((.blocking_findings | length) > 0 or any(.resolutions[]; .status == "unresolved"))' "$out" > /dev/null; then
+    echo "check: INCONSISTENT, verdict $(jq -r .verdict "$out") with $(jq '.blocking_findings | length' "$out") blocking finding(s) and $(jq '[.resolutions[] | select(.status == "unresolved")] | length' "$out") unresolved, counts as one blocking finding"
+    return 5
   fi
-  return "$rc"
+  p0="$(jq -r '.verification_obligations[] | select(.priority == "P0") | .title' "$out")"
+  if [ -n "$p0" ]; then
+    echo "check: INVALID, a P0 is always blocking, never an obligation (ADR-ORG-010): $(paste -sd';' <<< "$p0"), counts as one blocking finding"
+    return 5
+  fi
+  want="$( { [ -z "$ids" ] || cut -f1 "$ids"; } | sed '/^[[:space:]]*$/d' | sort)"
+  got="$(jq -r '.resolutions[].finding_id' "$out" | sort)"
+  missing="$(comm -23 <(printf '%s\n' "$want" | sed '/^$/d') <(printf '%s\n' "$got" | sed '/^$/d') | paste -sd, -)"
+  extra="$(comm -13 <(printf '%s\n' "$want" | sed '/^$/d' | sort -u) <(printf '%s\n' "$got" | sed '/^$/d') | paste -sd, -)"
+  if [ -n "$missing" ] || [ -n "$extra" ]; then
+    echo "check: INVALID resolutions:${missing:+ not answered $missing;}${extra:+ not asked or answered twice $extra;} counts as one blocking finding"
+    return 5
+  fi
+  echo "check: verdict $(jq -r .verdict "$out"), blocking $(jq '.blocking_findings | length' "$out"), obligations $(jq '.verification_obligations | length' "$out"), resolved $(jq '[.resolutions[] | select(.status == "resolved")] | length' "$out") of $(jq '.resolutions | length' "$out"), non-blocking $(jq '.non_blocking_findings | length' "$out")"
+}
+
+# The identifiers of a first cycle's blocking findings, which the second cycle's input
+# gives that reviewer and its output must resolve (ADR-ORG-010). An invalid output has
+# none: its check error goes to the reviewer as its earlier finding, without one.
+cmd_ids() {
+  local prefix="$1" out="$2"
+  case "$prefix" in ""|*[!A-Z]*) die 2 "prefix must be capital letters: $prefix" ;; esac
+  [ "$out" = invalid ] && return 0
+  [ -f "$out" ] || die 2 "no such output: $out"
+  jq -r --arg p "$prefix" '.blocking_findings | to_entries[] | "\($p)\(.key + 1)\t\(.value.title)"' "$out"
+}
+
+# The obligations step 2 hands to step 7, from every step-2 output that passed check.
+cmd_obligations() {
+  local f
+  for f in "$@"; do [ -f "$f" ] || die 2 "no such output: $f"; done
+  jq -s '[.[].verification_obligations[]] | to_entries | map({id: "O\(.key + 1)"} + .value)' "$@"
+}
+
+# The decision of a cycle (ADR-ORG-010, rules 3 to 8), on outputs that passed check; an
+# output that did not is given as "invalid" and counts as one blocking finding. An
+# obligation outside step 2 counts as a blocking P1 that is not a regression.
+cmd_decide() {
+  local step="$1" cycle="$2" f all n stop="" draft="" revise="" obl=0
+  case "$step" in plan|diff|breakdown) ;; *) die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>" ;; esac
+  case "$cycle" in 1|2) ;; *) die 2 "a step has two cycles at most (ADR-ORG-010): $cycle" ;; esac
+  all='[]'
+  for n in claude codex; do
+    f="$3"; shift
+    if [ "$f" = invalid ]; then
+      all="$(jq -c --arg n "$n" '. + [{who: $n, kind: "invalid", title: "(check exit 5)"}]' <<< "$all")"
+      continue
+    fi
+    [ -f "$f" ] || die 2 "no such output: $f"
+    all="$(jq -c --arg n "$n" --arg step "$step" --slurpfile o "$f" '. +
+      [$o[0].blocking_findings[] | {who: $n, kind: "blocking", priority, regression, title}] +
+      [$o[0].verification_obligations[] | if $step == "plan"
+         then {who: $n, kind: "obligation", priority, title}
+         else {who: $n, kind: "blocking", priority, regression: false, title} end] +
+      [$o[0].resolutions[] | select(.status == "unresolved") | {who: $n, kind: "unresolved", title: .finding_id}]' <<< "$all")"
+  done
+  obl="$(jq '[.[] | select(.kind == "obligation")] | length' <<< "$all")"
+  if [ "$cycle" = 1 ]; then
+    revise="$(jq -r '.[] | select(.kind != "obligation") | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
+  else
+    stop="$(jq -r --arg step "$step" '.[] | select(.kind == "invalid" or .kind == "unresolved"
+        or (.kind == "blocking" and (.priority == "P0" or .regression or $step != "diff")))
+      | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
+    draft="$(jq -r --arg step "$step" '.[] | select(.kind == "blocking" and $step == "diff"
+        and .priority == "P1" and (.regression | not))
+      | "\(.who): open P1 \(.title)"' <<< "$all")"
+  fi
+  if [ -n "$stop" ]; then echo "decide: stop"; printf '%s\n' "$stop" | sed 's/  */ /g; s/^/reason: /'
+  elif [ -n "$revise" ]; then echo "decide: revise"; printf '%s\n' "$revise" | sed 's/  */ /g; s/^/reason: /'
+  elif [ -n "$draft" ]; then echo "decide: draft"; printf '%s\n' "$draft" | sed 's/^/reason: /'
+  else echo "decide: continue"; fi
+  echo "obligations: $obl"
 }
 
 # Which authentication the run uses. `codex login status` prints the active mode
@@ -279,7 +363,7 @@ log_call() { # prefix rc
 }
 
 cmd_codex() {
-  local input="$1" out="$2" prefix="$3" rc=0 wrc=0 p paths fs="" denied=""
+  local input="$1" out="$2" prefix="$3" ids="${4:-}" rc=0 wrc=0 p paths fs="" denied=""
   outside_repo "$input"; outside_repo "$out"; outside_repo "$prefix"
   case "$out" in *.json) ;; *) die 2 "output must end in .json: $out" ;; esac
   rm -f -- "$out"
@@ -341,15 +425,21 @@ cmd_codex() {
     tail -5 "$prefix.stderr" | sed 's/^/codex stderr: /'
     return 6
   fi
-  cmd_check "$out" || return $?
+  cmd_check "$out" "$ids" || return $?
 }
 
 case "${1:-}" in
   scan)    [ $# -eq 2 ] || die 2 "usage: scan <input>";                 cmd_scan "$(abs "$2")" ;;
   guard)   [ $# -eq 2 ] || die 2 "usage: guard <record>";               cmd_guard "$(abs "$2")" ;;
   compare) [ $# -eq 3 ] || die 2 "usage: compare <before> <after>";     cmd_compare "$(abs "$2")" "$(abs "$3")" ;;
-  check)   [ $# -eq 2 ] || die 2 "usage: check <output.json>";          cmd_check "$(abs "$2")" ;;
-  codex)   [ $# -eq 4 ] || die 2 "usage: codex <input> <output.json> <prefix>"
-           cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" ;;
-  *) die 2 "usage: review.sh scan|guard|compare|check|codex ..." ;;
+  check)   [ $# -eq 2 ] || [ $# -eq 3 ] || die 2 "usage: check <output.json> [<ids>]"
+           cmd_check "$(abs "$2")" "${3:+$(abs "$3")}" ;;
+  ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
+           if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
+  obligations) [ $# -ge 2 ] || die 2 "usage: obligations <output.json>..."; shift; cmd_obligations "$@" ;;
+  decide)  [ $# -eq 5 ] || die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>"
+           shift; cmd_decide "$@" ;;
+  codex)   [ $# -eq 4 ] || [ $# -eq 5 ] || die 2 "usage: codex <input> <output.json> <prefix> [<ids>]"
+           cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" "${5:+$(abs "$5")}" ;;
+  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|decide|codex ..." ;;
 esac

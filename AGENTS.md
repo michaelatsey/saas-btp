@@ -36,5 +36,37 @@ yourself before you review:
 - Tie each finding to what it breaks: a requirement (the issue or the business process
   under review), a decision or a convention. A correctness defect, or a point you could not
   verify, is tied to the requirement that the defective or unverified part implements.
-- Which findings are blocking is defined in ADR-ORG-004, section 2. Do not mark a finding
-  blocking on preference.
+- Which findings are blocking, and what each cycle does, is defined in ADR-ORG-010. Read it
+  before you review. Do not mark a finding blocking on preference.
+
+## How you decide what blocks (ADR-ORG-010)
+
+The purpose of a review is to establish that the artifact meets the acceptance criteria of
+its step, not to find as many points as possible.
+
+- A blocking finding names the requirement or decision it breaks, its location, the
+  condition that triggers it, its consequence and the criterion that resolves it. A
+  preference, a failure without a credible causal mechanism, or a defect that exists without
+  the change and is unrelated to it is non-blocking.
+- Give each blocking finding a priority: P0 for a critical consequence (a serious security
+  compromise, a tenant reading another tenant's data, significant data loss, a serious
+  irreversible consequence); P1 for a material violation of a mandatory requirement, a
+  business contract or an applicable architectural invariant. Anything else is non-blocking.
+  The cycle in which you find a defect never changes its priority.
+- Plan review: a P1 blocks only when the approach must change to meet it. When the
+  approach can meet it unchanged, write it as a verification obligation, with the evidence
+  the diff review must find (a test and what it shows, or an observed output). A P0 is
+  always blocking, never an obligation.
+- Diff review and issue breakdown review: every P0 and P1 is blocking; write no
+  obligation. At the diff review, each obligation the input lists is resolved only by
+  evidence in the diff or in the verification output: passing tests that do not exercise
+  it are not evidence.
+- When the input lists identifiers (your own earlier blocking findings, and at the diff
+  review the plan review's obligations), answer each of them exactly once in
+  `resolutions`, resolved or unresolved, with the evidence; answer no other.
+- Second cycle: verify. Resolve each listed identifier, then look for what the revision
+  broke; mark a defect the revision introduced as a regression. Do not review the whole
+  artifact again. A material defect you find now on an unchanged part is still reported,
+  with its priority, and is not a regression.
+- The verdict is `block` when a blocking finding remains or a resolution is unresolved,
+  `approve` otherwise.

@@ -213,7 +213,9 @@ scratch directory, cycles, the two reviewers, `review.sh` and its exit codes, th
 deciding, and stopping for the maintainer. Only these points differ:
 
 - The step is named `breakdown` (`breakdown-c1-claude.json`, `breakdown-c1-codex.json`, and
-  so on).
+  so on), and `decide` runs as `.claude/skills/fix-issue/review.sh decide breakdown <cycle>
+  ...`. A breakdown has no verification obligations and no draft (ADR-ORG-010 §7): every P0
+  and P1 blocks, and after the second cycle anything but `continue` stops for the maintainer.
 - Each reviewer's input is, in this order: the task line "Review the issue breakdown below
   against BP-XXX's documents, the issues convention and the decisions index: coverage of the
   contract (contract.md), the features and their client parts, granularity, missing
@@ -223,14 +225,16 @@ deciding, and stopping for the maintainer. Only these points differ:
   `manifest.json` and every body, verbatim, each under its file name; in extend mode,
   `graph.json` verbatim, the parent's current body among it; the DoR table; the latest output
   of `$D check`; then, from the second cycle on, that reviewer's own earlier blocking findings,
-  each with what the author changed for it. In derive mode there is no issue body: no issue
-  exists yet.
+  each under the identifier `review.sh ids` gives it, with what the author changed for it;
+  that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
+  body: no issue exists yet.
 - A revised breakdown goes through step 5 again before the second cycle, whose input carries
   the new digest, `check` output and DoR table. Any change to the breakdown changes its digest,
   and an output carrying an earlier digest approves nothing.
 
-Agreement, as that section defines it, lets the run go on to step 8. Anything else stops it.
-When the maintainer decides at the review cap (ADR-ORG-004 section 2), apply the decision to
+A `continue` decision, as that section defines it, lets the run go on to step 8. Anything else
+after the second cycle stops it. When the maintainer decides at the review cap (ADR-ORG-010
+§5), apply the decision to
 the breakdown if it asks for a change, run step 5 again, and write
 `<scratch>/breakdown-decision.md` from the maintainer's message: the line `breakdown digest:
 <d>` of the breakdown as it now stands; when the decision changed it, the line `reviewed

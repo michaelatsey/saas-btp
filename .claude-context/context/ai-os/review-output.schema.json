@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "review-output.schema.json",
   "title": "Review output",
-  "description": "The answer of a reviewer of a plan, an issue breakdown, a design artifact or a diff (ADR-ORG-004, section 1). Independent of the reviewer tool. The verdict is 'block' if and only if blocking_findings is non-empty. A finding is blocking only if it affects correctness, a stated requirement or a recorded decision (ADR-ORG-004, section 2), so a blocking finding rests on a requirement or a decision, never on a convention alone; any other finding is non-blocking.",
+  "description": "The answer of a reviewer of a plan, an issue breakdown, a design artifact or a diff (ADR-ORG-004, section 1), under the agreement rule of ADR-ORG-010. Independent of the reviewer tool. The verdict is 'block' if and only if blocking_findings is non-empty or a resolution is 'unresolved'. A blocking finding rests on a requirement or a decision, never on a convention alone. Every property is required, so that the schema stays usable as a structured output: an empty list is written as [].",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "summary", "blocking_findings", "non_blocking_findings"],
+  "required": ["verdict", "summary", "blocking_findings", "verification_obligations", "resolutions", "non_blocking_findings"],
   "properties": {
     "verdict": {
-      "description": "'block' if and only if blocking_findings is non-empty, 'approve' otherwise.",
+      "description": "'block' if and only if blocking_findings is non-empty or a resolution is 'unresolved'; 'approve' otherwise.",
       "type": "string",
       "enum": ["approve", "block"]
     },
@@ -17,9 +17,19 @@
       "type": "string"
     },
     "blocking_findings": {
-      "description": "Findings that affect correctness, a stated requirement or a recorded decision. Each rests on a requirement or a decision.",
+      "description": "Findings of priority P0 or P1 whose disposition is blocking: at step 2, those that need another approach; at step 7 and for an issue breakdown, every P0 and P1. In a second cycle, only a regression the revision introduced or a material defect found now; an earlier finding is answered in resolutions, not repeated here.",
       "type": "array",
       "items": { "$ref": "#/$defs/blocking_finding" }
+    },
+    "verification_obligations": {
+      "description": "At step 2 only: P1 findings that can be met during implementation without changing the approach, each with the criterion the diff review checks. Never a P0. Empty at step 7 and for an issue breakdown.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/verification_obligation" }
+    },
+    "resolutions": {
+      "description": "One entry per identifier the input lists (this reviewer's earlier blocking findings, and at step 7 the obligations of step 2), and no other. Empty when the input lists none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/resolution" }
     },
     "non_blocking_findings": {
       "description": "Every other finding. Each rests on a requirement, a decision or a convention.",
@@ -28,10 +38,35 @@
     }
   },
   "$defs": {
+    "priority": {
+      "description": "P0: a critical consequence (a serious security compromise, a tenant reading another tenant's data, significant data loss, a serious irreversible consequence). P1: a material violation of a mandatory requirement, a business contract or an applicable architectural invariant. The cycle in which a finding is found never changes its priority.",
+      "type": "string",
+      "enum": ["P0", "P1"]
+    },
+    "blocking_basis": {
+      "description": "The requirement or decision the finding is tied to. A convention alone cannot make a finding blocking.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reference"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["requirement", "decision"]
+        },
+        "reference": {
+          "description": "Its identifier, for example an issue's 'Done when' item, or an ADR and section.",
+          "type": "string"
+        }
+      }
+    },
+    "location": {
+      "description": "Where the defect is: 'path:line', 'path section', or a plan step. Null when the finding concerns the whole artifact.",
+      "type": ["string", "null"]
+    },
     "blocking_finding": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "detail", "location", "basis", "recommendation"],
+      "required": ["title", "detail", "location", "basis", "priority", "trigger", "consequence", "regression", "recommendation"],
       "properties": {
         "title": {
           "description": "One-line statement of the defect.",
@@ -41,28 +76,64 @@
           "description": "What is wrong and why, with the evidence the reviewer read.",
           "type": "string"
         },
-        "location": {
-          "description": "Where the defect is: 'path:line', 'path section', or a plan step. Null when the finding concerns the whole artifact.",
-          "type": ["string", "null"]
+        "location": { "$ref": "#/$defs/location" },
+        "basis": { "$ref": "#/$defs/blocking_basis" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "trigger": {
+          "description": "The condition under which the defect occurs.",
+          "type": "string"
         },
-        "basis": {
-          "description": "The requirement or decision the finding is tied to. A convention alone cannot make a finding blocking.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "reference"],
-          "properties": {
-            "kind": {
-              "type": "string",
-              "enum": ["requirement", "decision"]
-            },
-            "reference": {
-              "description": "Its identifier, for example an issue's 'Done when' item, or an ADR and section.",
-              "type": "string"
-            }
-          }
+        "consequence": {
+          "description": "What happens then, and why it is material.",
+          "type": "string"
+        },
+        "regression": {
+          "description": "True when the revision since the previous cycle introduced the defect; false otherwise, and always false in a first cycle.",
+          "type": "boolean"
         },
         "recommendation": {
-          "description": "What would resolve the finding.",
+          "description": "The criterion that resolves the finding, and what would meet it.",
+          "type": "string"
+        }
+      }
+    },
+    "verification_obligation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "detail", "location", "basis", "priority", "criterion"],
+      "properties": {
+        "title": {
+          "description": "One-line statement of what must be shown.",
+          "type": "string"
+        },
+        "detail": {
+          "description": "Why it matters and why the approach can meet it unchanged.",
+          "type": "string"
+        },
+        "location": { "$ref": "#/$defs/location" },
+        "basis": { "$ref": "#/$defs/blocking_basis" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "criterion": {
+          "description": "The evidence the diff review must find: a test and what it shows, or an observed output.",
+          "type": "string"
+        }
+      }
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "status", "evidence"],
+      "properties": {
+        "finding_id": {
+          "description": "The identifier the input gives, exactly (for example C1, X2 or O1).",
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["resolved", "unresolved"]
+        },
+        "evidence": {
+          "description": "What in the revised artifact resolves it, or what is still missing.",
           "type": "string"
         }
       }
@@ -80,10 +151,7 @@
           "description": "What is wrong and why, with the evidence the reviewer read.",
           "type": "string"
         },
-        "location": {
-          "description": "Where the defect is: 'path:line', 'path section', or a plan step. Null when the finding concerns the whole artifact.",
-          "type": ["string", "null"]
-        },
+        "location": { "$ref": "#/$defs/location" },
         "basis": {
           "description": "The requirement, decision or convention the finding is tied to.",
           "type": "object",
