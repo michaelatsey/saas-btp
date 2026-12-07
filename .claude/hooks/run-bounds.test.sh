@@ -68,7 +68,7 @@ pr() { # number state merged_at body
     '{event:"cross-referenced", source:{issue:{number:$n, state:$s, body:$b, repository:{full_name:"o/r"},
       pull_request:{merged_at:(if $m == "" then null else $m end)}}}}'
 }
-cm() { jq -n --arg b "$1" '{body:$b}'; }
+cm() { jq -n --arg b "$1" --arg a "${2:-NONE}" '{body:$b, author_association:$a}'; }   # body [author_association]
 attempts() { RUN_BOUNDS_FILE="$W/bounds.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270; }
 # 11. No earlier attempt
 echo '[]' > "$W/t.json"; echo '[]' > "$W/c.json"
@@ -90,6 +90,30 @@ attempts >"$W/14.out"; expect "other repository" 0 $?
 ok "other repository: not counted" 'grep -qF "attempts: 0 on #270" "$W/14.out"'
 # 15. Unreadable bounds: refused
 RUN_BOUNDS_FILE="$W/missing.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270 2>/dev/null; expect "attempts without bounds" 2 $?
+# 16-19. Grants by the maintainer (issue #388): a comment whose first line is
+# "Run attempts granted: <n>" by the repository's owner raises the limit by n
+echo '[]' > "$W/t.json"
+stop2() { cm "Run stopped: review" COLLABORATOR; cm $'Run stopped: decision\n\n- Value: -' COLLABORATOR; }
+# 16. Two stops reach the limit of 2; one grant of 1 by the owner lifts it to 3
+jq -s . <(stop2) <(cm "Run attempts granted: 1" OWNER) > "$W/c.json"
+attempts >"$W/16.out"; expect "granted: bound lifted" 0 $?
+ok "granted: limit 3, base and grant named" 'grep -qF "limit 3 (attempts_per_issue 2 in .claude/run-bounds.json, granted by the maintainer: 1)" "$W/16.out"'
+ok "granted: the grant is not a stop" 'grep -qF "declared stops: 2" "$W/16.out"'
+# 17. Grants add up, and a CRLF line ending is accepted
+jq -s . <(stop2) <(cm "Run attempts granted: 1" OWNER) <(cm $'Run attempts granted: 2\r\n\nFor F4 and F5.' OWNER) > "$W/c.json"
+attempts >"$W/17.out"; expect "grants add up" 0 $?
+ok "grants add up: limit 5" 'grep -qF "limit 5 (attempts_per_issue 2 in .claude/run-bounds.json, granted by the maintainer: 3)" "$W/17.out"'
+# 18. The same comment by an agent session's account does not count, and is reported
+jq -s . <(stop2) <(cm "Run attempts granted: 1" COLLABORATOR) > "$W/c.json"
+attempts >"$W/18.out"; expect "grant by a collaborator" 9 $?
+ok "grant by a collaborator: limit unchanged" 'grep -qF "limit 2 (attempts_per_issue 2 in .claude/run-bounds.json, granted by the maintainer: 0)" "$W/18.out"'
+ok "grant by a collaborator: reported as ignored" 'grep -qF "ignored grants: 1" "$W/18.out"'
+# 19. Malformed grants by the owner do not count either
+jq -s . <(stop2) <(cm "Run attempts granted: 0" OWNER) <(cm "Run attempts granted: -1" OWNER) \
+  <(cm "Run attempts granted: 1 more" OWNER) <(cm "Note: Run attempts granted: 1" OWNER) > "$W/c.json"
+attempts >"$W/19.out"; expect "malformed grants" 9 $?
+ok "malformed grants: limit unchanged" 'grep -qF "limit 2 (attempts_per_issue 2 in .claude/run-bounds.json, granted by the maintainer: 0)" "$W/19.out"'
+ok "malformed grants: three reported as ignored" 'grep -qF "ignored grants: 3" "$W/19.out"'
 
 # declare-stop.sh refuses bad arguments before anything is posted
 bash "$D" 270 slow "1" "2" "x" 2>/dev/null; expect "declare-stop: unknown reason" 2 $?
