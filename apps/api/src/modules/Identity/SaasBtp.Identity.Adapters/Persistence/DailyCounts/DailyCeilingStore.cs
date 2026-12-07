@@ -19,7 +19,10 @@ namespace SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 /// it (<c>for update</c>), then changes it in one statement: units of work counting at once serialize on
 /// the row, and none counts past the ceiling. The day is read again once the row is held: a request that
 /// waited on it past midnight UTC counts on the new day's row instead, locked after the former one, in
-/// ascending order of the day within (h) (F8 of #269's plan review).
+/// ascending order of the day within (h) (F8 of #269's plan review). A clock that has stepped back to
+/// an earlier day once the row is held would break that order: the count then locks no other row and
+/// fails with an <see cref="InvalidOperationException"/>, so the caller's unit of work rolls back and
+/// commits nothing (#392).
 /// </para>
 /// <para>
 /// The one statement counts the request when the count is under the ceiling, and marks the alerts'
@@ -78,7 +81,13 @@ internal sealed partial class DailyCeilingStore(
 
             // The row is held from here: the day and the thresholds' times are read now, not before a wait.
             var held = Now(clock);
-            if (DayOf(held) != day)
+            if (DayOf(held) < day)
+            {
+                throw new InvalidOperationException(
+                    $"The clock stepped back from {DayText(day)} to {DayText(DayOf(held))} while the daily count of {token} was held.");
+            }
+
+            if (DayOf(held) > day)
             {
                 day = DayOf(held);
                 continue;
