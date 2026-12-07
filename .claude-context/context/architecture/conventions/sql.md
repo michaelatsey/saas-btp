@@ -82,6 +82,15 @@ cites it. The MicroKit behaviour it relies on was read on `main` at
   delete (`ExecuteDelete`) and a raw SQL delete still delete the rows. Under forced RLS the mark is
   an `UPDATE`: a soft-deletable table needs an update policy for `saasbtp_api` that lets the
   subject set it, or the delete affects zero rows and the save fails.
+- Exception: `identity.code_challenges` carries no audit column. It maps the Identity module's
+  `CodeChallenge` (contract.md §2, "Code challenge, one per normalized contact"; ADR-ARCH-042 decision
+  2), a plain `AggregateRoot`, not an `AuditableAggregateRoot`: contract.md §2 lists no audit value
+  for it; every entered code writes the row, so `updated_at` and `updated_by` would record each attempt
+  rather than a change anyone made; and a sign-in's challenge exists before any account, so its
+  creator would always be anonymous. The maintainer decided it in #394.
+
+  The exception covers this table only: another aggregate root without audit columns needs a change
+  of this point.
 - Personal data that must be erased is deleted or anonymized; a deletion mark alone does not
   erase it.
 - A SQL read of a soft-deletable aggregate, a synchronization query included, filters the
@@ -126,6 +135,14 @@ cites it. The MicroKit behaviour it relies on was read on `main` at
 
   The exception covers this root only: another root that cannot carry the version needs a change
   of this point.
+- `identity.code_challenges` gets its first `aggregate_version` from the insert that creates the row,
+  not from a save: ADR-ARCH-057 decision 5 (b) requires a row that may not exist yet to be created by
+  an insert that does nothing on conflict, then locked. That insert writes 1, the value MicroKit's save
+  gives an Added root (`AggregateVersionStep.cs`), and every later save bumps it through MicroKit. The
+  version is carried by the persistence adapter's record of the challenge, marked `IAggregateRoot`,
+  beside the domain's `CodeChallenge`, which EF Core does not map (its contact is built only by the
+  contact reader). Unlike `AccountUser` above, the record is its table's one EF Core type and no
+  library writes the row, so no write escapes the version. The maintainer decided it in #394.
 - `xmin` is not used as a concurrency token.
 
 ## RLS

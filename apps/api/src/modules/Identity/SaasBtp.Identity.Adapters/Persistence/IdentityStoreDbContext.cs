@@ -2,6 +2,7 @@ using MicroKit.Domain.ValueObjects.Common;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
@@ -12,7 +13,8 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// ADR-ARCH-053): ASP.NET Core Identity's accounts, claims, logins, tokens and passkeys, and
 /// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys, and the
 /// accounts' contacts (<see cref="ContactRecord"/>), the accepted Turnstile tokens
-/// (<see cref="TurnstileTokenRecord"/>) and the daily ceiling counts (<see cref="DailyCodeCountRecord"/>). It never
+/// (<see cref="TurnstileTokenRecord"/>), the daily ceiling counts (<see cref="DailyCodeCountRecord"/>) and the
+/// code challenges (<see cref="CodeChallengeRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
 /// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
 /// </summary>
@@ -50,6 +52,7 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new ContactConfiguration());
         builder.ApplyConfiguration(new TurnstileTokenConfiguration());
         builder.ApplyConfiguration(new DailyCodeCountConfiguration());
+        builder.ApplyConfiguration(new CodeChallengeConfiguration());
 
         StoreNames.Apply(builder);
     }

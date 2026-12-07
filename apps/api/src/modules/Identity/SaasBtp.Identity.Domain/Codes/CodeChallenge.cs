@@ -90,6 +90,58 @@ public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
         return new CodeChallenge(CodeChallengeId.New(at), contact);
     }
 
+    /// <summary>
+    /// Rebuilds a stored challenge exactly as it was held: no rule runs and no hash is dropped, so a
+    /// replaced code older than the rolling hour stays until the next operation drops it, as on the
+    /// challenge it was taken from. The persistence adapter calls it (#394); it changes nothing else.
+    /// </summary>
+    /// <param name="id">The challenge's identifier.</param>
+    /// <param name="contact">
+    /// The contact the challenge is held for, read in the caller's unit of work: the row is found by its
+    /// normalized value, which is what a challenge is unique on.
+    /// </param>
+    /// <param name="live">The live code, or null when none was sent.</param>
+    /// <param name="replaced">The replaced codes as stored, oldest first.</param>
+    /// <param name="consecutiveFailures">The consecutive wrong codes.</param>
+    /// <param name="lockedUntil">The end of the latest lock, or null.</param>
+    /// <returns>The challenge.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="contact"/> or <paramref name="replaced"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The state is not one a challenge holds: a negative failure count, replaced codes without a live
+    /// code, or not oldest first. The message names no hash and no contact.
+    /// </exception>
+    public static CodeChallenge Restore(
+        CodeChallengeId id,
+        Contact contact,
+        LiveCode? live,
+        IEnumerable<ReplacedCode> replaced,
+        int consecutiveFailures,
+        DateTimeOffset? lockedUntil)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+        ArgumentNullException.ThrowIfNull(replaced);
+        var codes = replaced.ToList();
+
+        if (consecutiveFailures < 0)
+            throw new InvalidOperationException($"The stored code challenge {id.Value} has a negative failure count.");
+        if (codes.Count > 0 && live is null)
+            throw new InvalidOperationException($"The stored code challenge {id.Value} holds replaced codes without a live code.");
+        for (var i = 1; i < codes.Count; i++)
+        {
+            if (codes[i].SentAt < codes[i - 1].SentAt)
+                throw new InvalidOperationException($"The stored code challenge {id.Value} holds replaced codes not oldest first.");
+        }
+
+        var challenge = new CodeChallenge(id, contact)
+        {
+            Live = live,
+            ConsecutiveFailures = consecutiveFailures,
+            LockedUntil = lockedUntil,
+        };
+        challenge._replaced.AddRange(codes);
+        return challenge;
+    }
+
     /// <summary>Why no code may be sent at <paramref name="now"/>, or null when one may.</summary>
     /// <param name="now">The instant of the request.</param>
     /// <returns>
