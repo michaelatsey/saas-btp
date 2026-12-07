@@ -294,3 +294,65 @@ Rules:
 - `.claude-context/` holds agent context, conventions, architecture rules, decisions,
   and sessions, not produced product artifacts. Durable product specs and designs live
   under `docs/`.
+
+---
+
+## 13. Records of agent runs and of the maintainer's time
+
+Two records measure what delivery costs, so that each later step of the agent production
+system can show that it frees the maintainer (issue #371). Both are comments on GitHub
+issues, readable by a script without AI; GitHub is their only register.
+
+### Run record (`run-record/1`)
+
+A run is one `/fix-issue <N>` invocation, with its own `run_id`; it differs from the Claude
+Code session it runs in, from the workspace, and from an attempt (`.claude/run-bounds.json`,
+issue #370). The agent never writes its record: the hooks in `.claude/settings.json` and
+`.claude/skills/fix-issue/review.sh` collect it, and `.claude/hooks/run-record.sh` closes
+it at the end of the session and posts it on issue `<N>`, once per `run_id`. A record that
+could not be posted, or a run whose session ended without its `SessionEnd` hook, is
+published at the next session start in the same workspace.
+
+The comment's first line is `Run record: <outcome> on #<N>, <minutes> min, run <run_id>`,
+followed by a `json` code block with these fields:
+
+| Field | Content |
+|---|---|
+| `schema` | `run-record/1` |
+| `run_id`, `repository`, `issue`, `workspace`, `session_id` | identity of the run |
+| `started_at`, `ended_at`, `duration_seconds` | UTC times; `end_source` is `session-end`, `next-run` (a new `/fix-issue` in the same session) or `recovered` (the last status line update of a session that ended without its hook) |
+| `outcome` | `pr-opened` (a pull request that closes the issue, opened during the run; `pull_request` is its number), `stopped` (a stop declared during the run; `stop_reason` is its reason), or `interrupted` |
+| `attempts_before`, `attempt_limit` | the attempts counted when the run started, and the bound |
+| `review_cycles` | the highest cycle reached per review step |
+| `codex` | `calls` (step, cycle, exit code, tokens Codex reported) and `total_tokens` |
+| `claude_cost` | `estimated_usd`, the run's share of the session's cumulative cost the status line reports; `status` is `estimated`, `stale` (no update since the run started) or `not-read`, and an unread cost is never a zero; `baseline` is `snapshot` or `assumed-zero` (no update before the run started). A client-side estimate at list price, not a billed amount |
+
+A new version changes `schema`; a script reads only the versions it knows.
+
+### Maintainer's time
+
+One comment per intervention, on the feature issue or on one of its sub-issues, posted
+by the maintainer or by the orchestration session on his dictation. Its first line is:
+
+```
+Maintainer time: <minutes> min, <kind>
+```
+
+| Family | Kind | Intervention |
+|---|---|---|
+| Governance | `decision` | a product, business or architectural decision |
+| Governance | `acceptance` | accepting what was delivered |
+| Operations | `review` | reading a plan, a diff or a pull request |
+| Operations | `merge` | approving and merging |
+| Operations | `relay` | carrying information between tools or sessions |
+| Operations | `gesture` | an account, a secret, a permission, a setting |
+| Operations | `recovery` | recovering from a failure of the delivery system |
+
+Governance stays the maintainer's; operations are what later steps aim to reduce.
+
+### Totals
+
+`scripts/metrics/feature-report.sh <feature>` totals, for a feature and its sub-issues, the
+runs (count per outcome, duration, review cycles, Codex tokens, estimated cost and how many
+runs carry it) and the maintainer's time per kind and family. It computes no rate and no
+trend.

@@ -17,13 +17,16 @@
 #
 # Paths are resolved once, from the caller's directory. Every path this script writes or
 # validates (guard records, outputs, codex prefixes and inputs) must be outside the
-# repository (exit 2 otherwise).
+# repository (exit 2 otherwise). One exception: after the guard comparison, `codex` appends
+# one line per call to .claude/logs/runs/codex-calls.jsonl, ignored by git, for the run
+# record of issue #371 (RUN_LOG_DIR overrides the directory, for tests).
 
 set -euo pipefail
 
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
 SCHEMA=".claude-context/context/ai-os/review-output.schema.json"
 BOUNDS="${RUN_BOUNDS_FILE:-$REPO/.claude/run-bounds.json}"
+RUN_LOG="${RUN_LOG_DIR:-$REPO/.claude/logs/runs}/codex-calls.jsonl"
 
 die() { echo "review.sh: $2" >&2; exit "$1"; }
 
@@ -232,6 +235,21 @@ make_copy() {
   echo "copy: $(tr -cd '\0' < "$LIST" | wc -c) files (tracked and untracked, not ignored) in $COPY"
 }
 
+# One line per Codex call for the run record (#371): when, which step and cycle the prefix
+# names (<step>-c<n>-codex), the exit code and the tokens Codex reported. A failure to log
+# never changes the review's result.
+log_call() { # prefix rc
+  local base step="" cycle="null" tokens="null" t
+  base="$(basename "$1")"
+  if [[ "$base" =~ ^(.+)-c([0-9]+)-codex$ ]]; then step="${BASH_REMATCH[1]}"; cycle="${BASH_REMATCH[2]}"; fi
+  t="$(grep -A1 -m1 -E '^tokens used' "$1.stderr" 2>/dev/null | tail -1 | tr -cd '0-9' || true)"
+  if [ -n "$t" ]; then tokens="$t"; fi
+  mkdir -p "$(dirname "$RUN_LOG")" 2>/dev/null \
+    && jq -cn --argjson at "$(date +%s)" --arg step "$step" --argjson cycle "$cycle" --argjson exit "$2" --argjson tokens "$tokens" \
+         '{at_epoch: $at, step: (if $step == "" then null else $step end), cycle: $cycle, exit: $exit, tokens: $tokens}' \
+         >> "$RUN_LOG" 2>/dev/null || echo "codex: call not logged for the run record"
+}
+
 cmd_codex() {
   local input="$1" out="$2" prefix="$3" rc=0 wrc=0 p paths fs="" denied=""
   outside_repo "$input"; outside_repo "$out"; outside_repo "$prefix"
@@ -282,6 +300,7 @@ cmd_codex() {
   echo "codex: $(grep -m1 -E '^(sandbox|permissions):' "$prefix.stderr" || echo 'sandbox: not printed')"
   echo "codex: model $(grep -m1 -E '^model:' "$prefix.stderr" | sed 's/^model:[[:space:]]*//' || true)"
   echo "codex: tokens used $(grep -A1 -m1 -E '^tokens used' "$prefix.stderr" | tail -1 | tr -d '[:space:]' || true)"
+  log_call "$prefix" "$rc"
 
   [ "$wrc" -eq 0 ] || return 4
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
