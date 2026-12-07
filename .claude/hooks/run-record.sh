@@ -165,7 +165,10 @@ case "$MODE" in
     counted="$(cd "$ROOT" && timeout 20 bash "$ATTEMPTS" "$issue" 2>>"$LOG")"; rc=$?
     before="$(sed -n 's/^attempts: \([0-9]*\) on.*/\1/p' <<<"$counted")"
     [ -n "$before" ] || log "attempts.sh gave no count for #$issue (exit $rc)"
-    limit="$(jq -r '.attempts_per_issue // empty' "$BOUNDS" 2>/dev/null)"
+    # The limit attempts.sh applied, the maintainer's grants included (#388); the bounds
+    # file's value only when attempts.sh gave no line.
+    limit="$(sed -n 's/.*); limit \([0-9]*\) (.*/\1/p' <<<"$counted")"
+    [ -n "$limit" ] || limit="$(jq -r '.attempts_per_issue // empty' "$BOUNDS" 2>/dev/null)"
     cstart="null"; base="assumed-zero"
     if [ -s "$STATE/$session.cost.json" ] && [ "$(jq -r '.cost_usd // empty' "$STATE/$session.cost.json")" != "" ]; then
       cstart="$(jq -r .cost_usd "$STATE/$session.cost.json")"; base="snapshot"

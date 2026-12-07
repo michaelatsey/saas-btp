@@ -166,7 +166,10 @@ the second reviewer. The values are in `.claude/run-bounds.json`, a protected pa
 status line.
 
 - Attempts: step 1 counts, with `attempts.sh`, the pull requests closed without merge
-  that close this issue and the stops declared on it.
+  that close this issue and the stops declared on it. The maintainer can grant an issue
+  more attempts with a comment of his own whose first line is `Run attempts granted: <n>`;
+  `attempts.sh` adds it to the limit only when the repository's owner wrote it. Never post
+  such a comment, nor ask another session to.
 - Duration: the hooks in `.claude/settings.json` note when the run started and, once it
   has lasted its minutes, refuse every tool call with a reason that begins "Run bound
   reached: duration". Run only the command that reason gives, which declares the stop,

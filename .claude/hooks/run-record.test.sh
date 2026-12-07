@@ -119,6 +119,12 @@ ok "attempts unavailable: recorded as null" '[ "$(jq -r .attempts_before "$(runf
 ok "attempts unavailable: the error is logged" 'grep -qF "stub gh: timeline refused" "$L/errors.log" 2>/dev/null'
 ok "attempts unavailable: the log names the issue" 'grep -qE "attempts.sh gave no count for #275" "$L/errors.log" 2>/dev/null'
 rm -f "$G/fail-timeline"
+ok "attempts unavailable: the limit falls back to the bounds file" '[ "$(jq -r .attempt_limit "$(ls "$L"/run-s8-*.json | head -1)")" = 2 ]'
+# 12. A grant by the maintainer raises the recorded limit; one by an agent's account does not (#388)
+jq -n '[{body:"Run attempts granted: 1", author_association:"OWNER"}, {body:"Run attempts granted: 5", author_association:"COLLABORATOR"}]' > "$G/comments.json"
+rr expansion <<<'{"session_id":"s9","command_name":"fix-issue","command_args":"276"}'; expect "granted: run starts" 0 $?
+ok "granted: the recorded limit is the granted one" '[ "$(jq -r .attempt_limit "$(ls "$L"/run-s9-*.json | head -1)")" = 3 ]'
+echo '[]' > "$G/comments.json"
 
 # feature-report.sh from saved JSON
 D="$W/feature"; mkdir -p "$D"

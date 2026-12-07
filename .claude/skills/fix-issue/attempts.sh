@@ -6,6 +6,12 @@
 #     (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved #<issue>);
 #   - a declared stop on the issue (declare-stop.sh), whatever its reason except "attempts".
 #
+# The limit is attempts_per_issue plus the attempts the maintainer granted on the issue
+# (issue #388): a comment whose first line is exactly "Run attempts granted: <n>", n a
+# positive integer, by the repository's owner (author_association OWNER). Agent sessions
+# write as a collaborator, so a grant they post is ignored and reported, as is a malformed
+# one. Only the maintainer posts a grant, himself.
+#
 #   attempts.sh <issue>                                     reads GitHub through gh api
 #   attempts.sh --from <timeline.json> <comments.json> <issue>   reads saved JSON (tests)
 #
@@ -55,7 +61,17 @@ stops="$(jq -r '
         | select(test("^Run stopped: (duration|codex-review|review|decision|failure)$")) ] | length' <<<"$comments")" \
   || die "unreadable comments"
 
+grants="$(jq -r '
+  [ .[] | { line: ((.body // "") | split("\n")[0] | sub("\r$"; "")), who: (.author_association // "") }
+        | select(.line | startswith("Run attempts granted:")) ] as $all
+  | [ $all[] | select(.who == "OWNER" and (.line | test("^Run attempts granted: [1-9][0-9]*$"))) ] as $valid
+  | "\([ $valid[] | .line | ltrimstr("Run attempts granted: ") | tonumber ] | add // 0) \(($all | length) - ($valid | length))"' <<<"$comments")" \
+  || die "unreadable comments"
+granted="${grants% *}"; ignored="${grants#* }"
+
 prs=0; [ -n "$closed_prs" ] && prs=$(wc -w <<<"$closed_prs")
 total=$(( prs + stops ))
-echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops); limit $limit (attempts_per_issue in .claude/run-bounds.json)"
+base="$limit"; limit=$(( base + granted ))
+note=""; [ "$ignored" -eq 0 ] || note="; ignored grants: $ignored (not posted by the repository's owner, or malformed)"
+echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops); limit $limit (attempts_per_issue $base in .claude/run-bounds.json, granted by the maintainer: $granted)$note"
 [ "$total" -lt "$limit" ] || exit 9
