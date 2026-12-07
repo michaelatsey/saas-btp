@@ -2,10 +2,13 @@
 
   <!--
     The Identity module's use cases, one vertical slice per use case, <Feature>/<UseCase>/: an
-    endpoint and its handler; ports other than repositories in Ports/ (ADR-ARCH-034 §1). Every type
-    is internal (ADR-ARCH-034 §2). Its first handlers have no endpoint yet: the ASP.NET Core
-    framework reference comes with the first endpoint.
+    endpoint and its handler; ports other than repositories in Ports/ (ADR-ARCH-034 §1). ASP.NET
+    Core is referenced for the endpoints only. Every type is internal (ADR-ARCH-034 §2).
   -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />

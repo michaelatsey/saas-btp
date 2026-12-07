@@ -34,6 +34,10 @@ internal static class DeliveryRegistration
             .Validate(options => DeliverySettings.IsValid(options, environment), DeliverySettings.MessagesRule)
             .ValidateOnStart();
 
+        // The same settings, for the operator's contact information the sign-in pages show (#393).
+        // Nothing else registers the port.
+        services.AddSingleton<IMessageSettingsSource, ConfiguredMessageSettings>();
+
         services.AddOptions<TwilioOptions>()
             .Bind(configuration.GetSection(TwilioOptions.Section))
             .Validate(options => DeliverySettings.IsValid(options, environment), DeliverySettings.TwilioRule)
