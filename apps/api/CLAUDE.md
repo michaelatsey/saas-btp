@@ -163,6 +163,10 @@ project in a deployment:
 - The identity host does not register the Identity module at all while it generates its OpenAPI
   document (ADR-ARCH-057 decision 9, `Program.cs`): an endpoint takes a module service with
   `[FromServices]`, or through a parameter object, so that the document does not read it as the body.
+  Either one is bound before the endpoint's delegate runs, outside its exception handling: a service
+  that cannot be resolved there is answered by the framework, not by the endpoint. An endpoint that must
+  answer such a failure with its own 500 and no body resolves the service from
+  `HttpContext.RequestServices` inside its handling, as `POST /api/v1/sign-in/codes` does (#395).
 - With `ConnectionStrings__SaasBtp` set, the identity host runs its scheduler (contract.md section 5,
   #266): every minute, the first run a minute after the start, each job in a unit of work of its own
   without a subject, a failing job logged and run again by the next run. Its jobs prune OpenIddict's

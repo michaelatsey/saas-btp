@@ -35,7 +35,8 @@ namespace SaasBtp.Identity.Domain.Codes;
 /// it is valid while <c>now</c> is before <see cref="LiveCode.ExpiresAt"/>. Every operation first
 /// drops the replaced codes that left the rolling hour; one left in the state until the next
 /// operation is never counted or compared. The live hash is kept, whatever its age, until a new code
-/// replaces it.
+/// replaces it, or the provider definitely refuses it; then the code it replaced, if any, takes the
+/// live slot again, used (<see cref="Withdraw"/>).
 /// </para>
 /// </remarks>
 public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
@@ -184,6 +185,49 @@ public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
         }
 
         Live = new LiveCode(codeHash, now, Used: false);
+    }
+
+    /// <summary>
+    /// Withdraws the code whose hash is <paramref name="codeHash"/>, which the provider definitely refused
+    /// to send (#395, the maintainer's direction on #270): only that code is dropped, and the code it
+    /// replaced stays voided (BP002-R1, ADR-ARCH-046 decision 3). The person asks again.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When it is the live code, unused, the newest replaced code, if any, takes the live slot again,
+    /// marked used: answered expired, never usable and counted by its sending time, as it was while
+    /// replaced, so that the challenge never holds replaced codes without a live code (what
+    /// <see cref="Restore"/> and the store refuse). With no replaced code, no live code remains. When a
+    /// newer code has replaced it, it leaves the replaced codes and the newer code stays live.
+    /// </para>
+    /// <para>
+    /// The withdrawn code counts for nothing afterwards, neither for the interval nor for the hourly
+    /// limit. Nothing changes when the hash is not held or the live code was used; the failure count
+    /// and the lock are left as they are. No replaced code is dropped first: a replaced code that left
+    /// the rolling hour since and returns to the live slot was answered expired before and still is.
+    /// </para>
+    /// </remarks>
+    /// <param name="codeHash">The stored hash of the refused code.</param>
+    public void Withdraw(string codeHash)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(codeHash);
+
+        if (Live is { Used: false } live && string.Equals(live.Hash, codeHash, StringComparison.Ordinal))
+        {
+            if (_replaced.Count == 0)
+            {
+                Live = null;
+                return;
+            }
+
+            var previous = _replaced[^1];
+            _replaced.RemoveAt(_replaced.Count - 1);
+            Live = new LiveCode(previous.Hash, previous.SentAt, Used: true);
+            return;
+        }
+
+        if (Live is not null)
+            _replaced.RemoveAll(replaced => string.Equals(replaced.Hash, codeHash, StringComparison.Ordinal));
     }
 
     /// <summary>Verifies an entered code at <paramref name="now"/>, and counts it when it is wrong.</summary>

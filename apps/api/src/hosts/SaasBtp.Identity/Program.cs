@@ -9,7 +9,8 @@ builder.Logging.AddJsonConsole(options =>
     options.TimestampFormat = "O";
 });
 
-builder.Services.AddOpenApi("v1");
+// Every 429 describes its Retry-After header (TooManyAttemptsRetryAfterHeader).
+builder.Services.AddOpenApi("v1", options => options.AddOperationTransformer(TooManyAttemptsRetryAfterHeader.TransformAsync));
 
 // Readiness reports the host's dependencies (ADR-ARCH-018 decision 6): the database the Identity
 // context connects to, the field client in the store, and, outside Development, certificates rather

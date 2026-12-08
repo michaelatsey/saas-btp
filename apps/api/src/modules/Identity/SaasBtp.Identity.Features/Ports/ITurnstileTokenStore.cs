@@ -7,21 +7,23 @@ namespace SaasBtp.Identity.Features.Ports;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Its members run on the caller's unit-of-work transaction, and are refused outside one. An endpoint
-/// that issues a code calls <see cref="TryAcceptAsync"/> first in its unit of work, once
-/// <see cref="ITurnstileVerifier"/> has passed the token, before any code challenge row: the accepted
-/// token's row is the first lock of class (b) (ADR-ARCH-057 decision 5). On
-/// <see cref="TokenAcceptance.Repeated"/> it counts and sends nothing.
+/// Its members run on the caller's unit-of-work transaction, and are refused outside one. The sign-in
+/// code request (#395) calls <see cref="TryAcceptAsync"/> once <see cref="ITurnstileVerifier"/> has
+/// passed the token, in a unit of work of its own that holds only the token's row (class (b) of
+/// ADR-ARCH-057 decision 5) and commits before the per-IP permit is taken and before any code challenge
+/// row: a token that took a permit can never be accepted again, whatever happens after (F6 of #270). On
+/// <see cref="TokenAcceptance.Repeated"/> the request counts and sends nothing.
 /// </para>
 /// <para>
-/// A unit of work that rolls back takes its acceptance with it: it counted and sent nothing, so the
-/// token acceptable again still gives one effective acceptance. Two units of work with one token
-/// serialize on its row, and the second is answered <see cref="TokenAcceptance.Repeated"/>.
+/// Two units of work with one token serialize on its row, and the second is answered
+/// <see cref="TokenAcceptance.Repeated"/>. A unit of work that rolls back before its commit takes its
+/// acceptance with it: it took no permit, counted and sent nothing.
 /// </para>
 /// <para>
 /// It takes no contact. The identity host does not register the Identity module while it generates
-/// its OpenAPI document (ADR-ARCH-057 decision 9): an endpoint takes this port with
-/// <c>[FromServices]</c>, or through a parameter object.
+/// its OpenAPI document (ADR-ARCH-057 decision 9): an endpoint resolves this port inside its exception
+/// boundary, from the request's services, so that the document does not read it as the body and a host
+/// without it answers the endpoint's own 500.
 /// </para>
 /// </remarks>
 internal interface ITurnstileTokenStore

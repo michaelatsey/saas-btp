@@ -4,9 +4,33 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type HttpValidationProblemDetails = {
+    type?: null | string;
+    title?: null | string;
+    status?: null | number | string;
+    detail?: null | string;
+    instance?: null | string;
+    errors?: {
+        [key: string]: Array<string>;
+    };
+};
+
 export type OperatorResponse = {
     phone: string;
     email: string;
+};
+
+export type ProblemDetails = {
+    type?: null | string;
+    title?: null | string;
+    status?: null | number | string;
+    detail?: null | string;
+    instance?: null | string;
+};
+
+export type RequestSignInCodeRequest = {
+    contact: string;
+    turnstileToken: string;
 };
 
 export type ReadOperatorData = {
@@ -31,3 +55,42 @@ export type ReadOperatorResponses = {
 };
 
 export type ReadOperatorResponse = ReadOperatorResponses[keyof ReadOperatorResponses];
+
+export type RequestSignInCodeData = {
+    body: RequestSignInCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/sign-in/codes';
+};
+
+export type RequestSignInCodeErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RequestSignInCodeError = RequestSignInCodeErrors[keyof RequestSignInCodeErrors];
+
+export type RequestSignInCodeResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};

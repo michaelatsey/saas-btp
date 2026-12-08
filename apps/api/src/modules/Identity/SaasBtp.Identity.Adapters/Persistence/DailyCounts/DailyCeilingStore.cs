@@ -22,7 +22,10 @@ namespace SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 /// ascending order of the day within (h) (F8 of #269's plan review). A clock that has stepped back to
 /// an earlier day once the row is held would break that order: the count then locks no other row and
 /// fails with an <see cref="InvalidOperationException"/>, so the caller's unit of work rolls back and
-/// commits nothing (#392).
+/// commits nothing (#392). <see cref="HoldAsync"/> is that lock and that read alone, which
+/// <see cref="CountHeldAsync"/> and <see cref="MarkHeldAsync"/> then finish, so that a code request
+/// records its code between them on rows it already holds (#395); <see cref="CountAsync"/> is the two in
+/// a row.
 /// </para>
 /// <para>
 /// The one statement counts the request when the count is under the ceiling, and marks the alerts'
@@ -54,6 +57,13 @@ internal sealed partial class DailyCeilingStore(
 
     /// <inheritdoc />
     public async Task<CeilingCount> CountAsync(ContactKind route, CancellationToken cancellationToken = default)
+    {
+        var held = await HoldAsync(route, cancellationToken).ConfigureAwait(false);
+        return await CountHeldAsync(held, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<HeldCount> HoldAsync(ContactKind route, CancellationToken cancellationToken = default)
     {
         var token = CodeRouteConverter.ToToken(route);
         var ceiling = ceilings.Value.Of(route);
@@ -97,31 +107,66 @@ internal sealed partial class DailyCeilingStore(
                 continue;
 
             var row = counts[0];
-            var count = row.Count;
-            var counted = count < ceiling;
-            var after = counted ? count + 1 : count;
-            var half = (long)after * 2 >= ceiling;
-            var full = after >= ceiling;
-            await context.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                update identity.daily_code_counts set
-                  code_count = {after},
-                  half_reached_at = case when {half} then coalesce(half_reached_at, {held}) else half_reached_at end,
-                  full_reached_at = case when {full} then coalesce(full_reached_at, {held}) else full_reached_at end
-                where route = {token} and day = {day}
-                """,
-                cancellationToken).ConfigureAwait(false);
-
-            if (half && !row.HalfMarked)
-                LogThresholdReached(logger, token, DayText(day), 50, after, ceiling);
-            if (full && !row.FullMarked)
-                LogThresholdReached(logger, token, DayText(day), 100, after, ceiling);
-
-            return counted ? CeilingCount.Counted.Instance : new CeilingCount.Reached(MidnightAfter(day));
+            return new HeldCount(route, day, held, row.Count, ceiling, row.HalfMarked, row.FullMarked);
         }
 
         throw new InvalidOperationException($"The daily count of {token} could not be held.");
     }
+
+    /// <inheritdoc />
+    public async Task<CeilingCount> CountHeldAsync(HeldCount held, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        var counted = !held.Reached;
+        var after = counted ? held.Count + 1 : held.Count;
+        await WriteAsync(held, after, cancellationToken).ConfigureAwait(false);
+
+        return counted ? CeilingCount.Counted.Instance : new CeilingCount.Reached(held.ResetsAt);
+    }
+
+    /// <inheritdoc />
+    public async Task MarkHeldAsync(HeldCount held, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        if ((Half(held.Count, held.Ceiling) && !held.HalfMarked) || (held.Reached && !held.FullMarked))
+            await WriteAsync(held, held.Count, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<DateTimeOffset?> ReachedUntilAsync(ContactKind route, CancellationToken cancellationToken = default)
+    {
+        var held = await HoldAsync(route, cancellationToken).ConfigureAwait(false);
+        await MarkHeldAsync(held, cancellationToken).ConfigureAwait(false);
+        return held.Reached ? held.ResetsAt : null;
+    }
+
+    /// <summary>
+    /// Sets the held row's count to <paramref name="after"/> and marks, at the held instant, the thresholds
+    /// it reaches, in one statement; logs a threshold marked for the first time.
+    /// </summary>
+    private async Task WriteAsync(HeldCount held, int after, CancellationToken cancellationToken)
+    {
+        var token = CodeRouteConverter.ToToken(held.Route);
+        var half = Half(after, held.Ceiling);
+        var full = after >= held.Ceiling;
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            update identity.daily_code_counts set
+              code_count = {after},
+              half_reached_at = case when {half} then coalesce(half_reached_at, {held.At}) else half_reached_at end,
+              full_reached_at = case when {full} then coalesce(full_reached_at, {held.At}) else full_reached_at end
+            where route = {token} and day = {held.Day}
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        if (half && !held.HalfMarked)
+            LogThresholdReached(logger, token, DayText(held.Day), 50, after, held.Ceiling);
+        if (full && !held.FullMarked)
+            LogThresholdReached(logger, token, DayText(held.Day), 100, after, held.Ceiling);
+    }
+
+    /// <summary>Whether <paramref name="count"/> reaches half of <paramref name="ceiling"/>.</summary>
+    private static bool Half(int count, int ceiling) => (long)count * 2 >= ceiling;
 
     /// <summary>The UTC day of <paramref name="at"/>.</summary>
     internal static DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(at.UtcDateTime);
