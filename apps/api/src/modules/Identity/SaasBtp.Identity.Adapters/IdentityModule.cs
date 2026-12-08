@@ -17,6 +17,7 @@ using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.Turnstile;
@@ -65,8 +66,8 @@ public static class IdentityModule
     /// repository, scoped, the accepted Turnstile tokens' store, scoped (ADR-ARCH-055 decision 1), and
     /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5), and the code challenges: their
     /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
-    /// decision 2) and the two code handlers, each scoped (#394). None of these opens a connection when
-    /// it is registered or resolved.
+    /// decision 2) and the two code handlers, each scoped (#394), and the sign-in code request's units of
+    /// work and handler, scoped (#395). None of these opens a connection when it is registered or resolved.
     /// </para>
     /// <para>
     /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
@@ -260,6 +261,12 @@ public static class IdentityModule
         services.AddScoped<ICodeHasher, PasswordCodeHasher>();
         services.AddScoped<IssueCodeHandler>();
         services.AddScoped<VerifyCodeHandler>();
+
+        // The units of work of a sign-in code request (#395), each in a scope of its own from the root,
+        // and the request's handler, whose ports need the database (FeatureRegistration). Nothing else
+        // registers either.
+        services.AddScoped<ISignInCodeStore, SignInCodeStore>();
+        services.AddPersistedFeatures();
 
         services.AddOpenIddict()
             .AddCore(options =>

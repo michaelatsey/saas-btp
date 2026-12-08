@@ -11,10 +11,10 @@ namespace SaasBtp.Identity.Features.Ports;
 /// <remarks>
 /// <para>
 /// The verifier holds no transaction and writes nothing: an endpoint verifies the token before it
-/// opens its unit of work, then, in that unit of work, records the token with
-/// <see cref="ITurnstileTokenStore.TryAcceptAsync"/> before any code challenge row, which accepts it
-/// once (ADR-ARCH-057 decision 5 (b)). On <see cref="TurnstileVerdict.Refused"/> the endpoint counts
-/// and sends nothing (ADR-ARCH-055 decision 1).
+/// opens any unit of work, then records it with <see cref="ITurnstileTokenStore.TryAcceptAsync"/>, in a
+/// unit of work committed before the per-IP permit and any code challenge row, which accepts it once
+/// (ADR-ARCH-057 decision 5 (b); F6 of #270). On <see cref="TurnstileVerdict.Refused"/> the endpoint
+/// counts and sends nothing (ADR-ARCH-055 decision 1).
 /// </para>
 /// <para>
 /// It takes no contact, and refuses with one value whatever the cause, so that no caller can answer
@@ -22,8 +22,9 @@ namespace SaasBtp.Identity.Features.Ports;
 /// </para>
 /// <para>
 /// The identity host does not register the Identity module while it generates its OpenAPI document
-/// (ADR-ARCH-057 decision 9): an endpoint takes this port with <c>[FromServices]</c>, or through a
-/// parameter object, so that the document does not read it as the request's body.
+/// (ADR-ARCH-057 decision 9): an endpoint resolves this port inside its exception boundary, from the
+/// request's services, so that the document does not read it as the request's body and a host without
+/// it answers the endpoint's own 500.
 /// </para>
 /// </remarks>
 internal interface ITurnstileVerifier

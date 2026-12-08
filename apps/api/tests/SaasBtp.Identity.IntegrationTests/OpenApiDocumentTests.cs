@@ -56,6 +56,83 @@ public sealed class OpenApiDocumentTests
         }
     }
 
+    /// <summary>
+    /// <c>POST /api/v1/sign-in/codes</c> (contract.md §3.1, #395): anonymous, answering 202 and 400 and 500
+    /// with no body, 403 and 429 as problem details, 422 as validation problem details. This asserts the
+    /// operation, not that it is the only one.
+    /// </summary>
+    [Fact]
+    public void TheDocumentDescribesTheCodeRequest()
+    {
+        using var document = ReadDocument();
+
+        var paths = document.RootElement.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/sign-in/codes", out var codes), "No /api/v1/sign-in/codes path in identity-v1.json.");
+        Assert.Equal(["post"], codes.EnumerateObject().Select(operation => operation.Name));
+
+        var post = codes.GetProperty("post");
+        Assert.Equal("RequestSignInCode", post.GetProperty("operationId").GetString());
+        Assert.False(post.TryGetProperty("parameters", out _), "POST /api/v1/sign-in/codes describes a parameter.");
+        Assert.False(post.TryGetProperty("security", out _), "POST /api/v1/sign-in/codes describes a security requirement.");
+
+        var responses = post.GetProperty("responses");
+        Assert.Equal(["202", "400", "403", "422", "429", "500"], responses.EnumerateObject().Select(response => response.Name).Order(StringComparer.Ordinal));
+        foreach (var status in new[] { "202", "400", "500" })
+        {
+            Assert.False(responses.GetProperty(status).TryGetProperty("content", out _), $"The {status} of POST /api/v1/sign-in/codes describes a body.");
+        }
+
+        Assert.Equal("#/components/schemas/ProblemDetails", ProblemSchema(responses, "403"));
+        Assert.Equal("#/components/schemas/ProblemDetails", ProblemSchema(responses, "429"));
+        Assert.Equal("#/components/schemas/HttpValidationProblemDetails", ProblemSchema(responses, "422"));
+    }
+
+    /// <summary>The body is the contact and the Turnstile token, both required strings that are never null (contract.md §3.1).</summary>
+    [Fact]
+    public void TheCodeRequestBodyIsTheContactAndTheTurnstileToken()
+    {
+        using var document = ReadDocument();
+
+        var body = document.RootElement.GetProperty("paths").GetProperty("/api/v1/sign-in/codes").GetProperty("post").GetProperty("requestBody");
+        Assert.True(body.GetProperty("required").GetBoolean());
+        var content = body.GetProperty("content");
+        Assert.Equal(["application/json"], content.EnumerateObject().Select(media => media.Name));
+        var reference = content.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString();
+        Assert.Equal("#/components/schemas/RequestSignInCodeRequest", reference);
+
+        var schema = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("RequestSignInCodeRequest");
+        string[] properties = ["contact", "turnstileToken"];
+        Assert.Equal(properties, schema.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(properties, schema.GetProperty("properties").EnumerateObject().Select(property => property.Name));
+        foreach (var property in properties)
+        {
+            // A nullable string is described as a type array holding "null"; these are plain strings.
+            var type = schema.GetProperty("properties").GetProperty(property).GetProperty("type");
+            Assert.Equal(JsonValueKind.String, type.ValueKind);
+            Assert.Equal("string", type.GetString());
+        }
+    }
+
+    /// <summary>The 429 carries <c>Retry-After</c>, required, whole seconds (ADR-ARCH-057 decision 6).</summary>
+    [Fact]
+    public void TheCodeRequests429DescribesRetryAfter()
+    {
+        using var document = ReadDocument();
+
+        var tooMany = document.RootElement.GetProperty("paths").GetProperty("/api/v1/sign-in/codes").GetProperty("post")
+            .GetProperty("responses").GetProperty("429");
+        Assert.True(tooMany.TryGetProperty("headers", out var headers), "The 429 of POST /api/v1/sign-in/codes describes no header.");
+        Assert.Equal(["Retry-After"], headers.EnumerateObject().Select(header => header.Name));
+        var retryAfter = headers.GetProperty("Retry-After");
+        Assert.True(retryAfter.GetProperty("required").GetBoolean());
+        Assert.Equal("integer", retryAfter.GetProperty("schema").GetProperty("type").GetString());
+        Assert.Equal(1, retryAfter.GetProperty("schema").GetProperty("minimum").GetInt32());
+    }
+
+    private static string? ProblemSchema(JsonElement responses, string status) =>
+        responses.GetProperty(status).GetProperty("content").GetProperty("application/problem+json")
+            .GetProperty("schema").GetProperty("$ref").GetString();
+
     private static JsonDocument ReadDocument()
     {
         var path = typeof(OpenApiDocumentTests).Assembly

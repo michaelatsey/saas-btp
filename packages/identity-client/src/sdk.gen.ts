@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses } from './types.gen';
+import type { ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,3 +19,12 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 export const readOperator = <ThrowOnError extends boolean = false>(options?: Options<ReadOperatorData, ThrowOnError>): RequestResult<ReadOperatorResponses, ReadOperatorErrors, ThrowOnError> => (options?.client ?? client).get<ReadOperatorResponses, ReadOperatorErrors, ThrowOnError>({ url: '/api/v1/operator', ...options });
+
+export const requestSignInCode = <ThrowOnError extends boolean = false>(options: Options<RequestSignInCodeData, ThrowOnError>): RequestResult<RequestSignInCodeResponses, RequestSignInCodeErrors, ThrowOnError> => (options.client ?? client).post<RequestSignInCodeResponses, RequestSignInCodeErrors, ThrowOnError>({
+    url: '/api/v1/sign-in/codes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using SaasBtp.Identity.Features.Operator.Read;
+using SaasBtp.Identity.Features.SignIn.RequestCode;
 
 namespace SaasBtp.Identity.Features;
 
@@ -7,7 +8,8 @@ namespace SaasBtp.Identity.Features;
 /// The handlers of the Identity module's slices, each registered explicitly, with no scanning
 /// (ADR-ARCH-034 decision 2). Their endpoints are mapped by <see cref="FeatureEndpoint"/>: only an
 /// <c>*Endpoint</c> type of Features depends on ASP.NET Core (ADR-ARCH-034 decision 7). Adding a
-/// slice changes these two files and the slice's folder only.
+/// slice changes these two files and the slice's folder only: a handler that needs no database in
+/// <see cref="AddFeatures"/>, one whose ports need it in <see cref="AddPersistedFeatures"/>.
 /// </summary>
 internal static class FeatureRegistration
 {
@@ -18,6 +20,16 @@ internal static class FeatureRegistration
     public static IServiceCollection AddFeatures(this IServiceCollection services)
     {
         services.AddScoped<ReadOperatorHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the handlers whose ports need the database. <c>IdentityModule</c> calls this with its
+    /// persistence only: without it, such a handler is not registered, and its endpoint answers 500.
+    /// </summary>
+    public static IServiceCollection AddPersistedFeatures(this IServiceCollection services)
+    {
+        services.AddScoped<RequestSignInCodeHandler>();
         return services;
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 using SaasBtp.Identity.Features.Operator.Read;
+using SaasBtp.Identity.Features.SignIn.RequestCode;
 
 namespace SaasBtp.Identity.Features;
 
@@ -12,5 +13,6 @@ internal static class FeatureEndpoint
     /// <summary>Maps the slices' endpoints on the route builder of the identity host's major version.</summary>
     public static IEndpointRouteBuilder MapFeatures(this IEndpointRouteBuilder endpoints) =>
         endpoints
-            .MapReadOperator();
+            .MapReadOperator()
+            .MapRequestSignInCode();
 }
