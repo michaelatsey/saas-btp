@@ -1,4 +1,5 @@
-# Build context of the API and migration runner images (ADR-ARCH-022): the repository root.
+# Build context of the API, migration runner and identity host images (ADR-ARCH-022,
+# ADR-ARCH-065): the repository root.
 # Allow-list: everything is excluded, then only what a Dockerfile copies is let back in, so a
 # local secret file can never reach the build context.
 *
@@ -12,6 +13,10 @@
 !apps/api/src/modules/Access/SaasBtp.Access.Domain/
 !apps/api/src/modules/Access/SaasBtp.Access.Features/
 !apps/api/src/modules/Access/SaasBtp.Access.Adapters/
+!apps/api/src/hosts/SaasBtp.Identity/
+!apps/api/src/modules/Identity/SaasBtp.Identity.Domain/
+!apps/api/src/modules/Identity/SaasBtp.Identity.Features/
+!apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/
 !libraries/MicroKit.Domain/src/MicroKit.Domain/
 !libraries/MicroKit.Result/src/MicroKit.Result/
 !libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/
@@ -30,3 +35,20 @@
 **/appsettings.Development.json
 **/http-client.env.json
 **/Dockerfile
+
+# Excluded again inside the identity host's projects only: certificate and key files, such as a
+# certificate kept beside the identity host for a local run (ADR-ARCH-044: certificates reach the
+# host at run time only; ADR-ARCH-065). The allow-list is shared by every image (ADR-ARCH-022 §2);
+# each Dockerfile copies only its own projects.
+apps/api/src/hosts/SaasBtp.Identity/**/*.pfx
+apps/api/src/hosts/SaasBtp.Identity/**/*.p12
+apps/api/src/hosts/SaasBtp.Identity/**/*.pem
+apps/api/src/hosts/SaasBtp.Identity/**/*.key
+apps/api/src/hosts/SaasBtp.Identity/**/*.crt
+apps/api/src/hosts/SaasBtp.Identity/**/*.cer
+apps/api/src/modules/Identity/**/*.pfx
+apps/api/src/modules/Identity/**/*.p12
+apps/api/src/modules/Identity/**/*.pem
+apps/api/src/modules/Identity/**/*.key
+apps/api/src/modules/Identity/**/*.crt
+apps/api/src/modules/Identity/**/*.cer
