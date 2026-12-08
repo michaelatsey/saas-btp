@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Limits;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters.Scheduling;
 
@@ -16,7 +17,7 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// <para>
 /// No send is made inside a transaction (F2 of #269's diff review): the alerts due are claimed in a unit
 /// of work of their own, which commits, then sent with no unit of work, then recorded in another
-/// (<see cref="IScheduledCall{TClaim}"/>); no count row is locked, and no connection is in a transaction,
+/// (<see cref="IScheduledCall{TClaim, TResult}"/>); no count row is locked, and no connection is in a transaction,
 /// while Resend answers.
 /// </para>
 /// <para>
@@ -43,7 +44,7 @@ internal sealed partial class DailyCeilingAlerts(
     DailyCountAlerts counts,
     ResendEmail email,
     IOptions<MessagesOptions> messages,
-    ILogger<DailyCeilingAlerts> logger) : IScheduledCall<DueAlert>
+    ILogger<DailyCeilingAlerts> logger) : IScheduledCall<DueAlert, SentMessage>
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<DueAlert>> ClaimAsync(CancellationToken cancellationToken)
@@ -64,7 +65,7 @@ internal sealed partial class DailyCeilingAlerts(
     }
 
     /// <inheritdoc />
-    public async Task<bool> CallAsync(DueAlert claim, CancellationToken cancellationToken)
+    public async Task<SentMessage?> CallAsync(DueAlert claim, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(claim);
         var route = CodeRouteConverter.ToToken(claim.Route);
@@ -76,15 +77,15 @@ internal sealed partial class DailyCeilingAlerts(
         if (answer.Result.IsFailure)
         {
             LogSendFailed(logger, route, day, claim.Threshold, answer.Status);
-            return false;
+            return null;
         }
 
         LogSent(logger, route, day, claim.Threshold);
-        return true;
+        return answer.Result.Value;
     }
 
     /// <inheritdoc />
-    public Task RecordAsync(IReadOnlyList<CallOutcome<DueAlert>> outcomes, CancellationToken cancellationToken)
+    public Task RecordAsync(IReadOnlyList<CallOutcome<DueAlert, SentMessage>> outcomes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outcomes);
         return counts.RecordAsync(outcomes.Select(outcome => (outcome.Claim, outcome.Succeeded)), cancellationToken);

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Runtime.ExceptionServices;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -23,9 +24,9 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// <para>
 /// A run takes the jobs in registration order. For an <see cref="IScheduledJob"/>, it opens a scope,
 /// resolves the job and the scope's unit of work, and runs the job in it; it does so again while the job
-/// asks for it, each time in a new scope and unit of work. For an <see cref="IScheduledCall{TClaim}"/>,
+/// asks for it, each time in a new scope and unit of work. For an <see cref="IScheduledCall{TClaim, TResult}"/>,
 /// which calls a service outside the database, it claims in a unit of work, calls with none, and records
-/// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim}"/>). A job that
+/// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim, TResult}(IServiceScopeFactory, CancellationToken)"/>). A job that
 /// throws has its unit of work rolled back by MicroKit, is logged at Error by its name, and the run goes on
 /// with the next job; the next run takes it again.
 /// </para>
@@ -112,38 +113,85 @@ internal sealed partial class Scheduler(
         InUnitOfWorkAsync<TJob, bool>(scopes, static (job, token) => job.RunAsync(token), cancellationToken);
 
     /// <summary>
-    /// One pass of an <see cref="IScheduledCall{TClaim}"/>: its claim in a unit of work that commits, its
-    /// calls in a scope with no unit of work and no transaction, then its record in a new unit of work.
+    /// One pass of an <see cref="IScheduledCall{TClaim, TResult}"/>: its claim in a unit of work that commits,
+    /// its calls in a scope with no unit of work and no transaction, then its record in a new unit of work.
     /// Never run again within the run.
     /// </summary>
-    internal static async Task<bool> RunCallAsync<TJob, TClaim>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
-        where TJob : class, IScheduledCall<TClaim>
+    internal static Task<bool> RunCallAsync<TJob, TClaim, TResult>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
+        where TJob : class, IScheduledCall<TClaim, TResult>
         where TClaim : class
+        where TResult : class =>
+        RunCallAsync<TJob, TClaim, TResult>(scopes, static (job, token) => job.ClaimAsync(token), cancellationToken);
+
+    /// <summary>
+    /// One pass of an <see cref="IScheduledCall{TClaim, TResult}"/> whose claim step is <paramref name="claim"/>
+    /// in place of the job's own <see cref="IScheduledCall{TClaim, TResult}.ClaimAsync"/>: the same three steps,
+    /// each in a scope of its own, so that a caller outside the scheduler, such as the send of the notices a
+    /// committed change recorded (#275), runs the job's calls and record as a run does. When the job is an
+    /// <see cref="IScheduledCallCheck{TClaim}"/>, each claim is checked again in a unit of work of its own,
+    /// committed before its call; one no longer due is not called, and is recorded as a failed call.
+    /// When a check or a call throws, the host's stop included, the calls already made are still recorded,
+    /// without the cancellation, then the exception is rethrown.
+    /// </summary>
+    internal static async Task<bool> RunCallAsync<TJob, TClaim, TResult>(
+        IServiceScopeFactory scopes,
+        Func<TJob, CancellationToken, Task<IReadOnlyList<TClaim>>> claim,
+        CancellationToken cancellationToken)
+        where TJob : class, IScheduledCall<TClaim, TResult>
+        where TClaim : class
+        where TResult : class
     {
-        var claims = await InUnitOfWorkAsync<TJob, IReadOnlyList<TClaim>>(
-            scopes, static (job, token) => job.ClaimAsync(token), cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(scopes);
+        ArgumentNullException.ThrowIfNull(claim);
+
+        var claims = await InUnitOfWorkAsync(scopes, claim, cancellationToken).ConfigureAwait(false);
         if (claims.Count == 0)
             return false;
 
-        IReadOnlyList<CallOutcome<TClaim>> outcomes;
+        var checks = typeof(IScheduledCallCheck<TClaim>).IsAssignableFrom(typeof(TJob));
+        var outcomes = new List<CallOutcome<TClaim, TResult>>(claims.Count);
+        ExceptionDispatchInfo? stopped = null;
         var scope = scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
             var job = scope.ServiceProvider.GetRequiredService<TJob>();
-            var calls = new List<CallOutcome<TClaim>>(claims.Count);
-            foreach (var claim in claims)
-                calls.Add(new CallOutcome<TClaim>(claim, await job.CallAsync(claim, cancellationToken).ConfigureAwait(false)));
-            outcomes = calls;
+            try
+            {
+                foreach (var claimed in claims)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var due = !checks || await InUnitOfWorkAsync<TJob, bool>(
+                        scopes,
+                        (checker, token) => ((IScheduledCallCheck<TClaim>)checker).StillDueAsync(claimed, token),
+                        cancellationToken).ConfigureAwait(false);
+                    var result = due ? await job.CallAsync(claimed, cancellationToken).ConfigureAwait(false) : null;
+                    outcomes.Add(new CallOutcome<TClaim, TResult>(claimed, result));
+                }
+            }
+#pragma warning disable CA1031 // Rethrown below, once the calls already made are recorded.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                stopped = ExceptionDispatchInfo.Capture(exception);
+            }
         }
 
-        await InUnitOfWorkAsync<TJob, bool>(
-            scopes,
-            async (job, token) =>
-            {
-                await job.RecordAsync(outcomes, token).ConfigureAwait(false);
-                return false;
-            },
-            cancellationToken).ConfigureAwait(false);
+        // The calls made are recorded whatever stopped the loop (a failed check, the host's stop), and
+        // without the host's stop: a provider that accepted a send must not see it sent again once the
+        // claim lapses (#275's diff review). The claims never called keep their claim until it lapses.
+        if (outcomes.Count > 0)
+        {
+            await InUnitOfWorkAsync<TJob, bool>(
+                scopes,
+                async (job, token) =>
+                {
+                    await job.RecordAsync(outcomes, token).ConfigureAwait(false);
+                    return false;
+                },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+
+        stopped?.Throw();
         return false;
     }
 

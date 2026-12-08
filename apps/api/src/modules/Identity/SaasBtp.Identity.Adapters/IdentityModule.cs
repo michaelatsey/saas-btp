@@ -11,6 +11,8 @@ using OpenIddict.EntityFrameworkCore.Models;
 using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
+using SaasBtp.Identity.Adapters.Notices;
+using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Limits;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
@@ -67,7 +69,8 @@ public static class IdentityModule
     /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5), and the code challenges: their
     /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
     /// decision 2) and the two code handlers, each scoped (#394), and the sign-in code request's units of
-    /// work and handler, scoped (#395). None of these opens a connection when it is registered or resolved.
+    /// work and handler, scoped (#395), and the notices' store and port, each scoped (#275, ADR-ARCH-066).
+    /// None of these opens a connection when it is registered or resolved.
     /// </para>
     /// <para>
     /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
@@ -75,7 +78,8 @@ public static class IdentityModule
     /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6, in
     /// batches that skip the rows another transaction holds, ADR-ARCH-061 decision 4), then
     /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
-    /// and the pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
+    /// (ADR-ARCH-062), the notices' retries and their operator alerts (#275, ADR-ARCH-066), and the
+    /// pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
     /// <c>AddScheduledJob</c>, or <c>AddScheduledCall</c> for one that calls a service outside the database. The scheduler is not registered while the host generates its OpenAPI
     /// document, since the host does not call this method then.
     /// </para>
@@ -268,6 +272,11 @@ public static class IdentityModule
         services.AddScoped<ISignInCodeStore, SignInCodeStore>();
         services.AddPersistedFeatures();
 
+        // The notices (#275, ADR-ARCH-066): recorded in a change's unit of work and sent after it commits.
+        // Nothing else registers it.
+        services.AddScoped<NoticeStore>();
+        services.AddScoped<INotices, Notices.Notices>();
+
         services.AddOpenIddict()
             .AddCore(options =>
             {
@@ -294,12 +303,15 @@ public static class IdentityModule
         // The scheduler and its jobs (contract.md §5, #266), each job run in a unit of work of the
         // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
         // ADR-ARCH-061 decision 4), then the expired Turnstile tokens (ADR-ARCH-055 decision 1), then the
-        // operator's daily ceiling alerts and the past days' counts (ADR-ARCH-062). Nothing else registers
-        // any of them.
+        // operator's daily ceiling alerts (ADR-ARCH-062), the notices' retries, which first give up the
+        // notices unsent after 24 hours, and their alerts (#275, ADR-ARCH-066), then the past days' counts.
+        // Nothing else registers any of them.
         services.AddScheduler()
             .AddScheduledJob<OpenIddictPruning>()
             .AddScheduledJob<TurnstileTokenPruning>()
-            .AddScheduledCall<DailyCeilingAlerts, DueAlert>()
+            .AddScheduledCall<DailyCeilingAlerts, DueAlert, SentMessage>()
+            .AddScheduledCall<NoticeRetries, ClaimedNotice, AcceptedSend>()
+            .AddScheduledCall<NoticeAlerts, DueNoticeAlert, SentMessage>()
             .AddScheduledJob<DailyCountPruning>();
     }
 }

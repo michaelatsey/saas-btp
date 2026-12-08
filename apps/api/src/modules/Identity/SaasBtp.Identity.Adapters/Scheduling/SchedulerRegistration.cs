@@ -33,10 +33,11 @@ internal static class SchedulerRegistration
     /// calls, record), and run once at every run, after the jobs registered before it. Its type name is
     /// the one name it is logged by. A second registration of the same type adds nothing.
     /// </summary>
-    public static IServiceCollection AddScheduledCall<TJob, TClaim>(this IServiceCollection services)
-        where TJob : class, IScheduledCall<TClaim>
-        where TClaim : class =>
-        services.AddJob<TJob>(Scheduler.RunCallAsync<TJob, TClaim>);
+    public static IServiceCollection AddScheduledCall<TJob, TClaim, TResult>(this IServiceCollection services)
+        where TJob : class, IScheduledCall<TClaim, TResult>
+        where TClaim : class
+        where TResult : class =>
+        services.AddJob<TJob>(Scheduler.RunCallAsync<TJob, TClaim, TResult>);
 
     private static IServiceCollection AddJob<TJob>(
         this IServiceCollection services,

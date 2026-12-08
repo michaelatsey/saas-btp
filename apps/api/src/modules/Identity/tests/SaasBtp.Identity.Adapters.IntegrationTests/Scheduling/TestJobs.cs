@@ -143,3 +143,48 @@ internal sealed class LockTimeoutLog
 
 /// <summary>The two settings, as <c>current_setting</c> writes them, and the connection's backend.</summary>
 internal sealed record LockTimeoutReading(string LockTimeout, string DeadlockTimeout, int Backend);
+
+/// <summary>What <see cref="InterruptedCall"/> was asked to do, and what its record received.</summary>
+internal sealed class CallTrace
+{
+    public CallTrace(string stopAt) => StopAt = stopAt;
+
+    /// <summary><c>check</c>: the check of the second claim throws; <c>stop</c>: the host stops during its call.</summary>
+    public string StopAt { get; }
+
+    public CancellationTokenSource Stop { get; } = new();
+
+    public List<(string Claim, string? Result)> Recorded { get; } = [];
+
+    public bool RecordCancellable { get; set; } = true;
+}
+
+/// <summary>A call job of three claims whose second is interrupted, by its check or by the host's stop.</summary>
+internal sealed class InterruptedCall(CallTrace trace) : IScheduledCall<string, string>, IScheduledCallCheck<string>
+{
+    public const string CheckFailure = "The check of b failed.";
+
+    public Task<IReadOnlyList<string>> ClaimAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(["a", "b", "c"]);
+
+    public Task<bool> StillDueAsync(string claim, CancellationToken cancellationToken) =>
+        trace.StopAt == "check" && claim == "b" ? throw new InvalidOperationException(CheckFailure) : Task.FromResult(true);
+
+    public Task<string?> CallAsync(string claim, CancellationToken cancellationToken)
+    {
+        if (trace.StopAt == "stop" && claim == "b")
+        {
+            trace.Stop.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return Task.FromResult<string?>("sent-" + claim);
+    }
+
+    public Task RecordAsync(IReadOnlyList<CallOutcome<string, string>> outcomes, CancellationToken cancellationToken)
+    {
+        trace.Recorded.AddRange(outcomes.Select(outcome => (outcome.Claim, outcome.Result)));
+        trace.RecordCancellable = cancellationToken.CanBeCanceled;
+        return Task.CompletedTask;
+    }
+}

@@ -141,6 +141,14 @@ public sealed class Message
     /// <summary>The kind only: a message's values are not printed.</summary>
     public override string ToString() => Kind.ToString();
 
+    /// <summary>
+    /// The message of <paramref name="kind"/> holding <paramref name="values"/> as they were taken from a
+    /// message of that kind: only <see cref="NoticeContent"/> calls it, once it has checked the kind and the
+    /// names of the values (#275).
+    /// </summary>
+    internal static Message Restore(MessageKind kind, IReadOnlyDictionary<string, string> values) =>
+        new(kind, values.ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal));
+
     private static Message New(MessageKind kind, params (string Name, string Value)[] values) =>
         new(kind, values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal));
 

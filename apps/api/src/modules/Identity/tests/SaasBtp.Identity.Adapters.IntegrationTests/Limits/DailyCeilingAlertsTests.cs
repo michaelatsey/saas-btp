@@ -114,6 +114,40 @@ public sealed class DailyCeilingAlertsTests(IdentityDatabase database)
     }
 
     /// <summary>
+    /// The host's stop after one alert was sent still records it: it is not sent again once its claim
+    /// lapses; the alert whose send the stop cut stays due (#275's diff review, X4).
+    /// </summary>
+    [Fact]
+    public async Task TheHostsStopAfterOneAlertWasSentStillRecordsIt()
+    {
+        await EmptyTableAsync(database);
+        await InsertAsync(database, "sms", Today, 200, halfReachedAt: At, fullReachedAt: At);
+        await using var bench = await AlertBench.StartAsync(database);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var answered = 0;
+        bench.Stub.Answer(request =>
+        {
+            if (Interlocked.Increment(ref answered) != 2)
+                return ProviderStub.DefaultAnswer(request);
+            stop.Cancel();
+            return new StubAnswer(200, Delay: TimeSpan.FromSeconds(5));
+        });
+        var scheduler = SchedulerOf(bench.Module);
+
+        try
+        {
+            // Resend's client answers a cancelled send as a failure or throws it: either way the run ends.
+            await scheduler.RunJobAsync(Assert.Single(scheduler.Jobs, job => job.Name == Alerts), stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+
+        var row = (await RowAsync(database, "sms", Today))!;
+        Assert.Equal(((DateTimeOffset?)At, (DateTimeOffset?)null), (row.HalfAlertedAt, row.FullAlertedAt));
+    }
+
+    /// <summary>
     /// An alert whose send keeps failing does not hold back the others: the same run sends every later
     /// alert due, and the failed one stays due (#269 code review, finding 2).
     /// </summary>
