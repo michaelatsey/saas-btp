@@ -172,7 +172,11 @@ project in a deployment:
   without a subject, a failing job logged and run again by the next run. Its jobs prune OpenIddict's
   entries older than 14 days (ADR-ARCH-053 decision 6), under a lock timeout of half the database's
   `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens; then they send
-  the daily ceiling's alerts and prune the past days' counts once none of their alerts is due. A job is
+  the daily ceiling's alerts; `NoticeRetries` sends the notices (#275) a change did not send or that
+  failed, a recovery's until it ends and any other for 24 hours, after which it gives them up;
+  `NoticeAlerts` e-mails the operator each notice given up and each UTC day above 200 SMS notices
+  (ADR-ARCH-066), as the daily ceiling's alerts are sent; then they prune the past days' counts once none
+  of their alerts is due. A job is
   added in the module with `AddScheduledJob`; one that calls a service outside the database, such as the
   alerts, with `AddScheduledCall`, which claims in a unit of work, calls with none open, and records in
   a new one, so that no row stays locked while a provider answers. It is never registered while the

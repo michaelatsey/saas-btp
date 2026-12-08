@@ -6,7 +6,7 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// <param name="Name">The job's type name, the only name the scheduler logs for it.</param>
 /// <param name="RunAsync">
 /// One pass of the job, in scopes of the scheduler's factory (<see cref="Scheduler.RunInUnitOfWorkAsync{TJob}"/>
-/// or <see cref="Scheduler.RunCallAsync{TJob, TClaim}"/>); true when the job is to run again within the
+/// or <see cref="Scheduler.RunCallAsync{TJob, TClaim, TResult}(IServiceScopeFactory, CancellationToken)"/>); true when the job is to run again within the
 /// same run.
 /// </param>
 internal sealed record ScheduledJob(string Name, Func<IServiceScopeFactory, CancellationToken, Task<bool>> RunAsync);

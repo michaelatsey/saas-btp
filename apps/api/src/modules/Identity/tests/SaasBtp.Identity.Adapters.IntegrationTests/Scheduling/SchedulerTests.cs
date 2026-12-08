@@ -57,6 +57,39 @@ public sealed class SchedulerTests(IdentityDatabase database)
         }
     }
 
+    /// <summary>
+    /// A call job whose pass is interrupted, by a check that throws or by the host's stop, still records the
+    /// calls already made, without the host's stop, then rethrows: a provider that accepted a send never
+    /// sees it sent again once its claim lapses. The runner is every call job's, the daily ceiling's
+    /// alerts and the notices included (#275's diff review).
+    /// </summary>
+    [Theory]
+    [InlineData("check")]
+    [InlineData("stop")]
+    public async Task ContractSection5_AnInterruptedCallPassRecordsTheCallsAlreadyMade(string stopAt)
+    {
+        var trace = new CallTrace(stopAt);
+        await using var module = Module(database.Identity, new FakeTimeProvider(NowToTheMicrosecond()), configure: services => services
+            .AddSingleton(trace)
+            .AddScheduledCall<InterruptedCall, string, string>());
+        var scheduler = SchedulerOf(module);
+        var job = Assert.Single(scheduler.Jobs, job => job.Name == nameof(InterruptedCall));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(trace.Stop.Token, TestContext.Current.CancellationToken);
+
+        if (stopAt == "check")
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => scheduler.RunJobAsync(job, linked.Token));
+            Assert.Equal(InterruptedCall.CheckFailure, failure.Message);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.RunJobAsync(job, linked.Token));
+        }
+
+        Assert.Equal([("a", (string?)"sent-a")], trace.Recorded);
+        Assert.False(trace.RecordCancellable);
+    }
+
     [Fact]
     public async Task ContractSection5_AFailingJobIsLoggedAndRunAgainByTheNextRun()
     {

@@ -14,6 +14,7 @@ using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Features.Ports;
 using Jobs = SaasBtp.Identity.Adapters.Scheduling;
+using NoticeJobs = SaasBtp.Identity.Adapters.Notices;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
 
@@ -213,7 +214,10 @@ public sealed class IdentityModuleTests
 
         Assert.Single(withDatabase, service => service.ServiceType == typeof(IHostedService) && service.ImplementationType == typeof(Jobs.Scheduler));
         Assert.Equal(
-            [nameof(Jobs.OpenIddictPruning), nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts), nameof(Jobs.DailyCountPruning)],
+            [
+                nameof(Jobs.OpenIddictPruning), nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts),
+                nameof(NoticeJobs.NoticeRetries), nameof(NoticeJobs.NoticeAlerts), nameof(Jobs.DailyCountPruning),
+            ],
             withDatabase.Select(service => service.ImplementationInstance).OfType<Jobs.ScheduledJob>().Select(job => job.Name));
         Assert.DoesNotContain(withoutDatabase, service => service.ImplementationType == typeof(Jobs.Scheduler));
         Assert.DoesNotContain(withoutDatabase, service => service.ImplementationInstance is Jobs.ScheduledJob);
