@@ -1,9 +1,13 @@
 name: Publish API images
 
-# Builds the API and migration runner images for one commit of main, attests them, and publishes
-# them to GHCR as sha-<full SHA> (ADR-ARCH-022, ADR-ARCH-030). Called by "Deliver API to staging"
-# once CI API passes on a push to main, before the commit is deployed; dispatched by hand from
-# main to publish a commit again, or to complete a run where one image failed.
+# Builds the API, migration runner and identity host images for one commit of main, attests them,
+# and publishes them to GHCR as sha-<full SHA> (ADR-ARCH-022, ADR-ARCH-030, ADR-ARCH-065). Called by
+# "Deliver API to staging" once CI API passes on a push to main, before the commit is deployed;
+# dispatched by hand from main to publish a commit again, or to complete a run where one image
+# failed. A failed image fails the run, and the delivery then deploys nothing.
+# The identity host image is required only from the commit that added its Dockerfile on: for an
+# older commit its entry ends with a notice and the other images are published as before
+# (ADR-ARCH-065).
 on:
   workflow_dispatch:
     inputs:
@@ -53,12 +57,20 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
+      # healthcheck: the image must declare a HEALTHCHECK (ADR-ARCH-039, ADR-ARCH-065).
+      # required-from-dockerfile: the image is skipped for a commit whose history never held its
+      # Dockerfile, a commit made before the image existed (ADR-ARCH-065).
       matrix:
         include:
           - image: saas-btp-api
             dockerfile: apps/api/src/hosts/SaasBtp.Api/Dockerfile
+            healthcheck: true
           - image: saas-btp-migrator
             dockerfile: apps/api/database/SaasBtp.Migrations/Dockerfile
+          - image: saas-btp-identity
+            dockerfile: apps/api/src/hosts/SaasBtp.Identity/Dockerfile
+            healthcheck: true
+            required-from-dockerfile: true
     env:
       SHA: ${{ inputs.sha }}
       IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
@@ -99,7 +111,35 @@ jobs:
             exit 1
           fi
 
+      # The identity host image is published from the commit that added its Dockerfile on
+      # (ADR-ARCH-065). A commit whose history never held it predates the image: the entry ends
+      # successfully with a notice, so that the API and runner images of an older commit are still
+      # published and delivered. A commit whose history held it and that no longer has it fails.
+      # --full-history: a merge that resolved the path to absent matches the parent that never had
+      # it, and git log's default simplification would follow that parent only. The check follows
+      # the path this matrix names: moving the Dockerfile changes which commits are skipped.
+      - name: Check the identity image's Dockerfile at the commit
+        id: dockerfile
+        if: matrix.required-from-dockerfile
+        run: |
+          if git cat-file -e "$SHA:$DOCKERFILE" 2>/dev/null; then
+            echo "$DOCKERFILE is in $SHA."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(git log --full-history -1 --format=%H "$SHA" -- "$DOCKERFILE")
+          if [[ -n "$last" ]]; then
+            echo "::error::$DOCKERFILE is not in $SHA, but its history holds it (last changed in $last): $IMAGE is required for this commit."
+            exit 1
+          fi
+          echo "::notice::$SHA predates $DOCKERFILE: $IMAGE is not published for it; the other images are."
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      # Every step from here on runs only when the entry is not skipped: this one and the next, and
+      # the last, by their own condition; the others through the existing step's published output,
+      # which is empty, neither 'true' nor 'false', when that step is skipped.
       - name: Log in to GHCR
+        if: steps.dockerfile.outputs.skip != 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -118,6 +158,7 @@ jobs:
       # next step are read from that digest, never from the tag, which could move in between.
       - name: Check whether the tag is already published
         id: existing
+        if: steps.dockerfile.outputs.skip != 'true'
         run: |
           # stderr is kept apart, so that a warning cannot mix into the digest.
           if output=$(docker buildx imagetools inspect "$IMAGE:sha-$SHA" --format '{{json .Manifest.Digest}}' 2>"$RUNNER_TEMP/inspect.err"); then
@@ -195,7 +236,7 @@ jobs:
       # No BuildKit provenance or SBOM (ADR-ARCH-030): the published reference stays a single
       # linux/amd64 image manifest, and its provenance is the GitHub attestation created below.
       # The image is loaded under a local name only: nothing reaches GHCR before the non-root
-      # check and, for the API, the HEALTHCHECK check.
+      # check and, for the API and identity host images, the HEALTHCHECK check.
       # ci-api-images.yml builds with the same options, labels and metadata file aside, for pull
       # requests: change both together.
       - name: Build
@@ -224,12 +265,12 @@ jobs:
             exit 1
           fi
 
-      # The API's health check is declared in its image (ADR-ARCH-039): an API image without one
-      # is not pushed. It checks the declaration, not that the check passes: the probe's tests
-      # and the staging delivery prove that. ci-api-images.yml runs a copy of this check on pull
-      # requests: change both together.
-      - name: Check the API image declares a HEALTHCHECK
-        if: steps.existing.outputs.published == 'false' && matrix.image == 'saas-btp-api'
+      # The API's and the identity host's health checks are declared in their images
+      # (ADR-ARCH-039, ADR-ARCH-065): such an image without one is not pushed. It checks the
+      # declaration, not that the check passes: the probe's tests and the staging delivery prove
+      # that. ci-api-images.yml runs a copy of this check on pull requests: change both together.
+      - name: Check the image declares a HEALTHCHECK
+        if: steps.existing.outputs.published == 'false' && matrix.healthcheck
         run: |
           healthcheck=$(docker image inspect --format '{{json .Config.Healthcheck}}' "$CANDIDATE")
           echo "Healthcheck: $healthcheck"
@@ -314,6 +355,7 @@ jobs:
         run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:sha-$SHA" "$IMAGE@$DIGEST"
 
       - name: Report the digest
+        if: steps.dockerfile.outputs.skip != 'true'
         env:
           EXPECTED: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
         run: |

@@ -6,25 +6,31 @@ using System.Xml.Linq;
 namespace SaasBtp.Api.HealthProbe.Tests;
 
 /// <summary>
-/// What ties the probe to the API image (ADR-ARCH-039): the probe runs on the base framework
-/// alone, and the Dockerfile's HEALTHCHECK runs this probe with a timeout longer than the
-/// probe's own. Reads the Dockerfile and the project file as they stand in the working tree.
+/// What ties the probe to the images that run it, the API's (ADR-ARCH-039) and the identity
+/// host's (ADR-ARCH-065): the probe runs on the base framework alone, and each Dockerfile's
+/// HEALTHCHECK runs this probe with a timeout longer than the probe's own. Reads the Dockerfiles
+/// and the project file as they stand in the working tree.
 /// </summary>
 public sealed partial class ProbeImageContractTests
 {
-    [Fact]
-    public void TheHealthcheckRunsTheProbeAssemblyInExecForm()
+    // The assembly metadata key naming each Dockerfile whose HEALTHCHECK runs the probe.
+    public static TheoryData<string> Dockerfiles => ["ApiDockerfilePath", "IdentityDockerfilePath"];
+
+    [Theory]
+    [MemberData(nameof(Dockerfiles))]
+    public void TheHealthcheckRunsTheProbeAssemblyInExecForm(string dockerfile)
     {
-        var healthcheck = HealthcheckInstruction();
+        var healthcheck = HealthcheckInstruction(dockerfile);
         var assembly = typeof(ReadinessProbe).Assembly.GetName().Name;
 
         Assert.EndsWith($"CMD [\"dotnet\", \"/probe/{assembly}.dll\"]", healthcheck, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void TheProbeTimesOutBeforeTheHealthcheckDoes()
+    [Theory]
+    [MemberData(nameof(Dockerfiles))]
+    public void TheProbeTimesOutBeforeTheHealthcheckDoes(string dockerfile)
     {
-        var match = TimeoutOption().Match(HealthcheckInstruction());
+        var match = TimeoutOption().Match(HealthcheckInstruction(dockerfile));
         Assert.True(match.Success, "The HEALTHCHECK sets no --timeout in seconds.");
 
         var healthcheckTimeout = TimeSpan.FromSeconds(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
@@ -72,10 +78,10 @@ public sealed partial class ProbeImageContractTests
         Assert.Equal([$"{name}/1.0.0"], deps.RootElement.GetProperty("libraries").EnumerateObject().Select(library => library.Name));
     }
 
-    private static string HealthcheckInstruction()
+    private static string HealthcheckInstruction(string dockerfile)
     {
         // Dockerfile instructions are case-insensitive and may be indented.
-        var instructions = File.ReadAllLines(Metadata("ApiDockerfilePath"))
+        var instructions = File.ReadAllLines(Metadata(dockerfile))
             .Select(line => line.Trim())
             .Where(line => line.StartsWith("HEALTHCHECK ", StringComparison.OrdinalIgnoreCase))
             .ToList();

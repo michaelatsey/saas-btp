@@ -226,23 +226,29 @@ dotnet run --project apps/api/database/SaasBtp.Migrations -- --exclude 0004__acc
 ```bash
 docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Api/Dockerfile -t saas-btp-api:local .
 docker build --platform linux/amd64 -f apps/api/database/SaasBtp.Migrations/Dockerfile -t saas-btp-migrator:local .
+docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Identity/Dockerfile -t saas-btp-identity:local .
 ```
 
 - How the images are built is ADR-ARCH-022; where they are published, tagged, promoted,
   verified and delivered to staging, ADR-ARCH-030; how the runner is sequenced before the
-  API, ADR-ARCH-024; how secrets reach them, ADR-ARCH-025.
+  API, ADR-ARCH-024; how secrets reach them, ADR-ARCH-025. ADR-ARCH-065 extends ADR-ARCH-022,
+  ADR-ARCH-030 and ADR-ARCH-039 to the identity host image, which is built, checked, attested
+  and published with them, and not deployed yet (#292).
 - The build context is the repository root. The root `.dockerignore` is an allow-list: a file
   or a project a Dockerfile needs must be let back in there, or the build does not see it.
-- Base images are pinned by digest. The SDK image digest is written in both Dockerfiles:
-  bump it in both at once. A digest bump that moves `sdk:10.0-noble` to another feature band
-  moves the `global.json` pin in the same pull request, and the reverse (ADR-ARCH-022). Read
+- Base images are pinned by digest. The SDK image digest is written in the three Dockerfiles,
+  the aspnet image digest in the API's and the identity host's: bump each in all of them at
+  once. A digest bump that moves `sdk:10.0-noble` to another feature band moves the
+  `global.json` pin in the same pull request, and the reverse (ADR-ARCH-022). Read
   the SDK an image ships with `docker run --rm <sdk image@digest> dotnet --version`.
-- Both images run as the non-root user `app`, whose id the base images export as `APP_UID`.
-  Never add a secret to a Dockerfile, a build argument or the build context.
-- The API listens on port 8080, set through `ASPNETCORE_HTTP_PORTS` only: never give the
-  container `URLS`, another `HTTP_PORTS` or a `Kestrel__Endpoints__*` setting, bare or prefixed,
-  nor a `--urls` argument (ADR-ARCH-039).
-- The image installs no package and carries neither `curl` nor `wget`. Its `HEALTHCHECK` runs
+- Every image runs as the non-root user `app`, whose id the base images export as `APP_UID`.
+  Never add a secret to a Dockerfile, a build argument or the build context. The `.dockerignore`
+  keeps certificate and key files (`*.pfx`, `*.p12`, `*.pem`, `*.key`, `*.crt`, `*.cer`) of the
+  identity host's projects out of the context: its certificates reach it at run time only.
+- The API and the identity host listen on port 8080, set through `ASPNETCORE_HTTP_PORTS` only:
+  never give either container `URLS`, another `HTTP_PORTS` or a `Kestrel__Endpoints__*`
+  setting, bare or prefixed, nor a `--urls` argument (ADR-ARCH-039, ADR-ARCH-065).
+- The API image installs no package and carries neither `curl` nor `wget`. Its `HEALTHCHECK` runs
   `apps/api/src/hosts/SaasBtp.Api.HealthProbe`, which requests `/health/ready` (the database
   readiness check) on 127.0.0.1, waits 4 s at most, longer than the API's own 3 s database
   check (which does not always end on time), and exits 0 on a 2xx, 1 otherwise, every 5 s
@@ -255,13 +261,24 @@ docker build --platform linux/amd64 -f apps/api/database/SaasBtp.Migrations/Dock
   the Dockerfile's interval, timeout, retries and start period (5 s, 5 s, 10, 5 s). Before a
   manual rollback to an image built before ADR-ARCH-039, which has no probe, switch it to HTTP;
   switch it back to CMD right after.
+- The identity host image is built as the API's (ADR-ARCH-065): the same base images, nothing
+  installed, and the same probe, unchanged, in `/probe`, with the same `HEALTHCHECK`. Its
+  `/health/ready` runs the database check (3 s) and checks that wait on nothing (field client,
+  server keys, delivery settings): the probe's 4 s cover the whole request, so a failing check
+  ends with the host's 503 or the probe's own timeout, both unhealthy. Its behaviour outside
+  Development, and the Coolify check of its application, are the identity host's deployment
+  (#292).
 - The runner image is chiseled: no shell. Without `GSS Encryption Mode=Disable` in its
   connection string, it prints that `libgssapi_krb5.so.2` cannot be loaded, then connects
   normally; Npgsql documents the message as harmless.
-- Images are published by `.github/workflows/publish-api-images.yml`, which
-  `.github/workflows/deliver-api-staging.yml` calls once `CI API` passes on a push to `main`,
-  before deploying the commit to staging with `.github/workflows/deploy-api-staging.yml`. Both
-  can also be dispatched by hand from `main` with the full SHA of a commit on `main`. The
+- Images are published by `.github/workflows/publish-api-images.yml`: the API, the runner and
+  the identity host's, the last only for a commit whose history holds its Dockerfile (an older
+  commit's identity entry ends with a notice; a commit that lost the Dockerfile fails). The
+  workflow is the one `.github/workflows/deliver-api-staging.yml` calls once `CI API` passes on
+  a push to `main`, before deploying the commit to staging with
+  `.github/workflows/deploy-api-staging.yml`, which deploys the API and the runner only; a
+  failed image, the identity host's included, leaves the commit undeployed. Both can also be
+  dispatched by hand from `main` with the full SHA of a commit on `main`. The
   publish workflow never overwrites an existing tag: an image already published from the same
   commit is reported, not pushed again, so a run where one image failed is completed by
   dispatching it again. A deployment refuses a digest without a valid attestation; an

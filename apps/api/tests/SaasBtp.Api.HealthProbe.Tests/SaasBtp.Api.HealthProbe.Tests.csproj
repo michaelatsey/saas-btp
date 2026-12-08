@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="ApiDockerfilePath" Value="$(MSBuildProjectDirectory)/../../src/hosts/SaasBtp.Api/Dockerfile" />
+    <AssemblyMetadata Include="IdentityDockerfilePath" Value="$(MSBuildProjectDirectory)/../../src/hosts/SaasBtp.Identity/Dockerfile" />
     <AssemblyMetadata Include="ProbeProjectPath" Value="$(MSBuildProjectDirectory)/../../src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>

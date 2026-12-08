@@ -38,7 +38,10 @@ jobs:
       id-token: write
       attestations: write
 
-  # Runs only once both images of the commit are published and attested. The staging
+  # Runs only once every image the publication requires for the commit is published and
+  # attested: the API, the runner and, from the commit that added its Dockerfile on, the identity
+  # host (ADR-ARCH-065); a failed one leaves the commit undeployed. It deploys the API and the
+  # runner only (deploy-api-staging.yml). The staging
   # Environment's secrets are passed by name: a called workflow receives no other.
   deploy:
     name: deploy
