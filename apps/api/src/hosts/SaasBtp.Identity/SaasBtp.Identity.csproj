@@ -28,6 +28,11 @@
     <PackageReference Include="OpenIddict.Server.AspNetCore" />
   </ItemGroup>
 
+  <!-- The person endpoints' access tokens (ADR-ARCH-057 decision 3, #274). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+
   <!-- The host's tests register its OpenIddict server in process to read the signing credentials
        it orders (ADR-ARCH-060). -->
   <ItemGroup>

@@ -43,8 +43,8 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
     [InlineData("for update", true)]
     public async Task ADR_ARCH_057_Decision5_HoldingAnAccountWaitsOnlyBehindAChange(string held, bool waits)
     {
-        var named = Rows.Named(database, "account-hold");
-        await using var module = ModuleServices.Start(named);
+        using var named = new NamedPool(database, "account-hold");
+        await using var module = ModuleServices.Start(named.ConnectionString);
         var account = await module.InUnitOfWorkAsync(services => CreateAsync(services, TwoWritings("email").Item1));
         await using var other = await Held.BeginAsync(database.Identity);
         await other.ExecuteAsync($"select id from identity.accounts where id = @id {held}", ("id", account.Id.Value));
@@ -53,11 +53,69 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
             services.GetRequiredService<IAccountRepository>().HoldAsync(account.Id, TestContext.Current.CancellationToken).AsTask());
         if (waits)
         {
-            await Rows.WaitingOnALockAsync(database, Rows.ApplicationName(named));
+            await Rows.WaitingOnALockAsync(database, named.ApplicationName);
             await other.DisposeAsync();
         }
 
         Assert.True(await hold.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The hold of an ending of sessions, or of a change, excludes a sign-in's and every other.</summary>
+    [Theory]
+    [InlineData("for share")]
+    [InlineData("for update")]
+    public async Task ADR_ARCH_057_Decision5_HoldingAnAccountForAChangeWaitsBehindEveryHold(string held)
+    {
+        using var named = new NamedPool(database, "account-change");
+        await using var module = ModuleServices.Start(named.ConnectionString);
+        var account = await module.InUnitOfWorkAsync(services => CreateAsync(services, TwoWritings("email").Item1));
+        await using var other = await Held.BeginAsync(database.Identity);
+        await other.ExecuteAsync($"select id from identity.accounts where id = @id {held}", ("id", account.Id.Value));
+
+        var hold = module.InUnitOfWorkAsync(services =>
+            services.GetRequiredService<IAccountRepository>().HoldForChangeAsync(account.Id, TestContext.Current.CancellationToken).AsTask());
+        await Rows.WaitingOnALockAsync(database, named.ApplicationName);
+        await other.DisposeAsync();
+
+        Assert.True(await hold.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task HoldingForAChangeAnAccountThatDoesNotExistAnswersFalseAndOutsideAUnitOfWorkIsRefused()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var none = AccountId.New(At);
+
+        Assert.False(await module.InUnitOfWorkAsync(services =>
+            services.GetRequiredService<IAccountRepository>().HoldForChangeAsync(none, TestContext.Current.CancellationToken).AsTask()));
+        await using var scope = module.Scope();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<IAccountRepository>().HoldForChangeAsync(none, TestContext.Current.CancellationToken).AsTask());
+    }
+
+    /// <summary>By its identifier, the account its contact finds, and no other.</summary>
+    [Fact]
+    public async Task AnAccountIsFoundByItsIdentifier()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var created = await module.InUnitOfWorkAsync(services => CreateAsync(services, TwoWritings("email").Item1));
+        await module.InUnitOfWorkAsync(services => CreateAsync(services, TwoWritings("phone").Item1));
+
+        var (byId, byContact, none) = await module.InUnitOfWorkAsync(async services =>
+        {
+            var accounts = services.GetRequiredService<IAccountRepository>();
+            return (
+                await accounts.FindAsync(created.Id, TestContext.Current.CancellationToken),
+                await accounts.FindByContactAsync(created.Contacts[0].Contact, TestContext.Current.CancellationToken),
+                await accounts.FindAsync(AccountId.New(At), TestContext.Current.CancellationToken));
+        });
+
+        Assert.NotNull(byId);
+        Assert.False(byId.IsNew);
+        Assert.Equal(created.Id, byId.Id);
+        Assert.Equal(byContact!.Contacts, byId.Contacts);
+        Assert.Equal((byContact.CreatedAt, byContact.CreatedBy), (byId.CreatedAt, byId.CreatedBy));
+        Assert.Null(none);
     }
 
     [Fact]

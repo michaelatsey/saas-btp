@@ -133,6 +133,15 @@ project in a deployment:
   one is answered. In every environment, an audience with white space in it, or equal to
   `saasbtp-api` or `saasbtp-identity` whatever its case and trailing slashes, refuses the start,
   naming the setting.
+- Every endpoint requires a signed-in person unless it declares itself anonymous with `AllowAnonymous`
+  (the fallback policy of ADR-ARCH-057 decision 3, `Authentication/PersonAuthentication.cs`, #274): an
+  access token this host signed, for `saasbtp-identity` alone, of a session that is active and less than
+  30 days old, read from the database at each request. Anything else is 401 with a bare `Bearer`
+  challenge, a path nothing serves included; a session that cannot be read is 500. An anonymous endpoint
+  reads no token.
+- The issuer of its tokens, stated and accepted, is the `https` origin `Messages__IdentityOrigin` (below)
+  with a trailing slash, whatever host a request names (`Server/ServerIssuer.cs`). Unset, outside
+  Production only, it is `http://localhost/`: a deployed environment must set it.
 - OpenIddict's log categories never go below `Debug`, whatever `Logging__LogLevel__*` says: at `Trace`
   it writes the raw tokens it validates and issues (`Server/TokenLogFloor.cs`, contract.md section 6).
 

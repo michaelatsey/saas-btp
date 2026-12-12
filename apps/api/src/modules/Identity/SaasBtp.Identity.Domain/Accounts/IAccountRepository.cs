@@ -15,17 +15,19 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// on the account row and reads its contacts again under that lock: it never decides on the
 /// snapshot. Contacts are locked only by a unit of work that holds their account's row, per (e). A
 /// sign-in, which reads the means and changes none, takes (e) with <see cref="HoldAsync"/>, then looks
-/// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4). The load that
-/// locks the account row <c>for update</c> before it reads the contacts, and the write-back of changed
-/// contacts, come with the first change of contacts; this port has neither.
+/// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4). A signed-in
+/// operation takes (e) first, <see cref="HoldAsync"/> to read and <see cref="HoldForChangeAsync"/> to
+/// change the account's means or end its sessions, then reads the account with <see cref="FindAsync"/>.
+/// The write-back of changed contacts comes with the first change of contacts; this port has none.
 /// </para>
 /// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;Account, AccountId&gt;</c>: of that port's five
 /// members, only <c>AddAsync</c> holds for this account. <c>GetVersion</c> and the
 /// <c>FindAsync</c> that takes an expected version need an aggregate version, which the account
-/// does not carry (sql.md "Optimistic concurrency", its exception for this root). <c>FindAsync</c>
-/// by identifier promises a tracked aggregate whose changes the next commit writes, which needs the
-/// load that takes (e) and the write-back of contacts, both left to the first change of contacts.
+/// does not carry (sql.md "Optimistic concurrency", its exception for this root). That port's
+/// <c>FindAsync</c> by identifier promises a tracked aggregate whose changes the next commit writes,
+/// which needs the write-back of contacts, left to the first change of contacts; this port's
+/// <see cref="FindAsync"/> returns a snapshot.
 /// <c>DeleteAsync</c> deletes an account, which BP-002 never does. The domain then references no
 /// persistence abstraction, as the Access module's <c>IProfileRepository</c>.
 /// </para>
@@ -43,6 +45,16 @@ public interface IAccountRepository
     ValueTask<Account?> FindByContactAsync(Contact contact, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The account <paramref name="account"/>, or null when it does not exist: a snapshot taken without a
+    /// lock, as <see cref="FindByContactAsync"/>'s. Read once the caller holds the account's row, it is
+    /// what no other unit of work changes until the caller's transaction ends.
+    /// </summary>
+    /// <param name="account">The account.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The account, not <see cref="Account.IsNew"/>, or null.</returns>
+    ValueTask<Account?> FindAsync(AccountId account, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Takes class (e) of ADR-ARCH-057 decision 5 on the account's row, <c>for share</c>, until the
     /// caller's transaction ends: while it is held, no other unit of work changes the account's means or
     /// ends its sessions, which take the row <c>for update</c>, and another sign-in to the same account
@@ -53,6 +65,18 @@ public interface IAccountRepository
     /// <returns>True when the row is held; false when the account no longer exists.</returns>
     /// <exception cref="InvalidOperationException">No unit of work's transaction is open.</exception>
     ValueTask<bool> HoldAsync(AccountId account, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes class (e) on the account's row <c>for update</c>, until the caller's transaction ends: for a
+    /// unit of work that changes the account's means or ends its sessions. Every sign-in and every other
+    /// signed-in operation of the account waits for it. It is the unit of work's first lock on that row,
+    /// never an upgrade of <see cref="HoldAsync"/>'s.
+    /// </summary>
+    /// <param name="account">The account.</param>
+    /// <param name="cancellationToken">Cancels the hold.</param>
+    /// <returns>True when the row is held; false when the account does not exist.</returns>
+    /// <exception cref="InvalidOperationException">No unit of work's transaction is open.</exception>
+    ValueTask<bool> HoldForChangeAsync(AccountId account, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adds a new account to the unit of work: only the instance <see cref="Account.Create"/> returned

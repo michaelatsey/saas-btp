@@ -466,3 +466,17 @@ internal static class Prune
         await RunAsync(module);
     }
 }
+
+/// <summary>
+/// A pool of its own, named as <see cref="Rows.Named"/> names it, whose connections are closed with the test:
+/// left idle, those of every test of the class count against the server's connections for minutes. Declare it
+/// before the module that uses it, so that it is disposed after.
+/// </summary>
+internal sealed class NamedPool(IdentityDatabase database, string applicationName) : IDisposable
+{
+    public string ConnectionString { get; } = Rows.Named(database, applicationName);
+
+    public string ApplicationName => Rows.ApplicationName(ConnectionString);
+
+    public void Dispose() => ClearPool(ConnectionString);
+}

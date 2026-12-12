@@ -39,12 +39,25 @@ internal sealed class AccountRepository(
     {
         ArgumentNullException.ThrowIfNull(contact);
 
-        var contacts = context.Set<ContactRecord>().AsNoTracking();
+        return await ReadAsync(
+            from held in context.Set<ContactRecord>().AsNoTracking()
+            where held.NormalizedValue == contact.NormalizedValue
+            join user in context.Users.AsNoTracking() on held.AccountId equals user.Id
+            select user,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<Account?> FindAsync(AccountId account, CancellationToken cancellationToken = default) =>
+        await ReadAsync(
+            context.Users.AsNoTracking().Where(user => user.Id == account.Value), cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The one account of <paramref name="users"/> with every contact it holds, in one statement.</summary>
+    private async Task<Account?> ReadAsync(IQueryable<AccountUser> users, CancellationToken cancellationToken)
+    {
         var rows = await (
-                from held in contacts
-                where held.NormalizedValue == contact.NormalizedValue
-                join user in context.Users.AsNoTracking() on held.AccountId equals user.Id
-                join record in contacts on user.Id equals record.AccountId
+                from user in users
+                join record in context.Set<ContactRecord>().AsNoTracking() on user.Id equals record.AccountId
                 orderby record.ConfirmedAt, record.Id
                 select new
                 {
@@ -86,8 +99,7 @@ internal sealed class AccountRepository(
     /// <inheritdoc />
     public async ValueTask<bool> HoldAsync(AccountId account, CancellationToken cancellationToken = default)
     {
-        if (context.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("An account is held only in a unit of work's transaction.");
+        EnsureInUnitOfWork();
 
         // Shared, as a sign-in reads the account's contacts and changes none: two sign-ins to one account
         // do not wait for each other, and a unit of work that changes them, under for update, excludes both.
@@ -96,6 +108,24 @@ internal sealed class AccountRepository(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return held.Count == 1;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> HoldForChangeAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        EnsureInUnitOfWork();
+
+        var held = await context.Database
+            .SqlQuery<Guid>($"select id as \"Value\" from identity.accounts where id = {account.Value} for update")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return held.Count == 1;
+    }
+
+    private void EnsureInUnitOfWork()
+    {
+        if (context.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An account is held only in a unit of work's transaction.");
     }
 
     /// <inheritdoc />

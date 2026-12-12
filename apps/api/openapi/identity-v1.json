@@ -96,10 +96,93 @@
           }
         }
       }
+    },
+    "/api/v1/me/means": {
+      "get": {
+        "tags": [
+          "Means"
+        ],
+        "operationId": "ReadMeans",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeansResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/me/sessions/current": {
+      "delete": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "EndCurrentSession",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/me/sessions/others": {
+      "delete": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "EndOtherSessions",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ContactResponse": {
+        "required": [
+          "kind",
+          "value",
+          "confirmed"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        }
+      },
       "HttpValidationProblemDetails": {
         "type": "object",
         "properties": {
@@ -143,6 +226,20 @@
               "items": {
                 "type": "string"
               }
+            }
+          }
+        }
+      },
+      "MeansResponse": {
+        "required": [
+          "contacts"
+        ],
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactResponse"
             }
           }
         }
@@ -223,6 +320,12 @@
     },
     {
       "name": "SignIn"
+    },
+    {
+      "name": "Means"
+    },
+    {
+      "name": "Sessions"
     }
   ]
 }

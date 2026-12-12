@@ -1,0 +1,57 @@
+namespace SaasBtp.Identity.Features.Ports;
+
+/// <summary>
+/// The sessions of a signed-in person, in the unit of work of their request (contract.md §3.2, §5; #274): a
+/// session is an OpenIddict authorization, its refresh and access tokens that authorization's.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every member but <see cref="InUnitOfWorkAsync"/> runs inside it, with the account's row, (e) of
+/// ADR-ARCH-057 decision 5, held by the caller: <c>for share</c> for <see cref="HoldAsync"/>,
+/// <c>for update</c> for the two endings.
+/// </para>
+/// <para>
+/// The three read the caller's session again under its lock, (g), and say whether it is still active. A
+/// request calls exactly one of them, and an ending takes the lock <c>for update</c> from the start: no
+/// lock on a session is ever upgraded, the deadlock ADR-ARCH-061 decision 2 refuses.
+/// </para>
+/// </remarks>
+internal interface ISessionStore
+{
+    /// <summary>
+    /// Runs <paramref name="operation"/> in one unit of work and commits it; when it returns null, the
+    /// caller's session has ended, and everything it wrote is rolled back.
+    /// </summary>
+    /// <typeparam name="TOutcome">What the operation comes to.</typeparam>
+    /// <param name="operation">The operation; null for an ended session.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>The operation's outcome, committed, or null, nothing written.</returns>
+    Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
+        Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
+        where TOutcome : class;
+
+    /// <summary>Holds <paramref name="person"/>'s session <c>for share</c> until the unit of work ends.</summary>
+    /// <param name="person">The caller.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>Whether the session is active.</returns>
+    Task<bool> HoldAsync(SignedInPerson person, CancellationToken cancellationToken = default);
+
+    /// <summary>Ends <paramref name="person"/>'s session: its tokens revoked, then its authorization.</summary>
+    /// <param name="person">The caller.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>
+    /// Whether the session was active until now. False: it had ended, and the unit of work is to be rolled back.
+    /// </returns>
+    Task<bool> EndAsync(SignedInPerson person, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends every other session of <paramref name="person"/>'s account, a sign-in whose code is not
+    /// exchanged yet included: their tokens revoked, then their authorizations.
+    /// </summary>
+    /// <param name="person">The caller, whose own session goes on.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>
+    /// Whether the caller's session is active. False: it had ended, and the unit of work is to be rolled back.
+    /// </returns>
+    Task<bool> EndOthersAsync(SignedInPerson person, CancellationToken cancellationToken = default);
+}

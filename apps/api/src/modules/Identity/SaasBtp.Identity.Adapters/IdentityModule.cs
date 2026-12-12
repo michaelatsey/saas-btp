@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
+using SaasBtp.Identity.Adapters.Caller;
 using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
@@ -21,6 +22,7 @@ using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Adapters.Persistence.Sessions;
 using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
@@ -72,7 +74,8 @@ public static class IdentityModule
     /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5), and the code challenges: their
     /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
     /// decision 2) and the two code handlers, each scoped (#394), and the sign-in code request's units of
-    /// work and handler, scoped (#395), the sign-in with a code, scoped (#272), the checks of a code's
+    /// work and handler, scoped (#395), the caller port, the signed-in person's sessions and the handlers of
+    /// the signed-in operations, scoped (#274), the sign-in with a code, scoped (#272), the checks of a code's
     /// exchange and of a refresh, the end of the session 30 days after its sign-in, and the ending of the session of a redeemed token or code presented again, handlers added to the
     /// OpenIddict server the host registers (#272, #273, #357), with the <see cref="IExceptionHandler"/> that
     /// ends that session when the request's unit of work did not commit, called by the host's unit of work
@@ -202,7 +205,8 @@ public static class IdentityModule
 
     /// <summary>
     /// Maps the routes of the Identity module's slices on the given route builder, each explicitly:
-    /// <c>GET /operator</c>, the operator's contact information (contract.md §3.1). The host maps them in
+    /// the anonymous ones of contract.md §3.1, each declared so, and the signed-in ones of its §3.2, which the
+    /// host's fallback policy protects (ADR-ARCH-057 decision 3). The host maps them in
     /// every run, the generation of its OpenAPI document included, where the module is not registered.
     /// </summary>
     /// <param name="endpoints">The route builder of the identity host's major version.</param>
@@ -280,6 +284,12 @@ public static class IdentityModule
         // registers either.
         services.AddScoped<ISignInCodeStore, SignInCodeStore>();
         services.AddPersistedFeatures();
+
+        // The signed-in person, from the principal the host authenticated, and their sessions, in the
+        // request's own unit of work (#274). Nothing else registers either.
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICaller, TokenCaller>();
+        services.AddScoped<ISessionStore, SessionStore>();
 
         // The notices (#275, ADR-ARCH-066): recorded in a change's unit of work and sent after it commits.
         // Nothing else registers it.

@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Routing;
+using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
+using SaasBtp.Identity.Features.Sessions.EndCurrent;
+using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 
 namespace SaasBtp.Identity.Features;
@@ -14,5 +17,8 @@ internal static class FeatureEndpoint
     public static IEndpointRouteBuilder MapFeatures(this IEndpointRouteBuilder endpoints) =>
         endpoints
             .MapReadOperator()
-            .MapRequestSignInCode();
+            .MapRequestSignInCode()
+            .MapReadMeans()
+            .MapEndCurrentSession()
+            .MapEndOtherSessions();
 }

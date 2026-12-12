@@ -101,9 +101,11 @@ public sealed class ClientAddressTests
                     return following(context);
                 });
                 next(app);
-                app.Run(context => context.Request.Path == EchoPath
-                    ? context.Response.WriteAsync(context.Connection.RemoteIpAddress?.ToString() ?? "", context.RequestAborted)
-                    : Task.CompletedTask);
+                // An anonymous endpoint of the test's own: without it the host refuses the path, as every one
+                // it does not serve.
+                app.UseEndpoints(endpoints => endpoints
+                    .MapGet(EchoPath, (HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "")
+                    .AllowAnonymous());
             };
         }
     }

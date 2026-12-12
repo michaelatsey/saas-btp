@@ -131,6 +131,18 @@ internal sealed class FakeAccounts : IAccountRepository
         return ValueTask.FromResult(Held.Exists(held => held.Id == account));
     }
 
+    public ValueTask<Account?> FindAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        Calls.Add("find by id");
+        return ValueTask.FromResult(Held.Find(held => held.Id == account));
+    }
+
+    public ValueTask<bool> HoldForChangeAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        Calls.Add("hold for change");
+        return ValueTask.FromResult(Held.Exists(held => held.Id == account));
+    }
+
     public ValueTask AddAsync(Account account, CancellationToken cancellationToken = default)
     {
         Calls.Add("add");

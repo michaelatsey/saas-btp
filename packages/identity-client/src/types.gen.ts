@@ -4,6 +4,12 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ContactResponse = {
+    kind: string;
+    value: string;
+    confirmed: boolean;
+};
+
 export type HttpValidationProblemDetails = {
     type?: null | string;
     title?: null | string;
@@ -13,6 +19,10 @@ export type HttpValidationProblemDetails = {
     errors?: {
         [key: string]: Array<string>;
     };
+};
+
+export type MeansResponse = {
+    contacts: Array<ContactResponse>;
 };
 
 export type OperatorResponse = {
@@ -94,3 +104,84 @@ export type RequestSignInCodeResponses = {
      */
     202: unknown;
 };
+
+export type ReadMeansData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/means';
+};
+
+export type ReadMeansErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type ReadMeansResponses = {
+    /**
+     * OK
+     */
+    200: MeansResponse;
+};
+
+export type ReadMeansResponse = ReadMeansResponses[keyof ReadMeansResponses];
+
+export type EndCurrentSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/sessions/current';
+};
+
+export type EndCurrentSessionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type EndCurrentSessionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndCurrentSessionResponse = EndCurrentSessionResponses[keyof EndCurrentSessionResponses];
+
+export type EndOtherSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/sessions/others';
+};
+
+export type EndOtherSessionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type EndOtherSessionsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndOtherSessionsResponse = EndOtherSessionsResponses[keyof EndOtherSessionsResponses];
