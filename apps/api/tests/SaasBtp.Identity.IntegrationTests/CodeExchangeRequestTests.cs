@@ -63,22 +63,6 @@ public sealed class CodeExchangeRequestTests(ReadinessDatabase database) : IClas
                 ("subject", account.ToString()), ("type", CodeType)));
     }
 
-    /// <summary>The refresh is #273's: the host still answers it as it did, with no tokens.</summary>
-    [Fact]
-    public async Task ARefreshIsNotAnsweredYet()
-    {
-        await using var host = new SignInStandInHost(Identity);
-        using var client = await host.StartAsync();
-        var (account, contact) = await SeedAsync();
-        var (_, tokens) = await ExchangeAsync(client, await AuthorizeAsync(client, account, contact));
-        var before = await TokensAsync(account);
-
-        var (status, _) = await TokenAsync(client, Refresh(tokens!.Value));
-
-        Assert.Equal(HttpStatusCode.NotFound, status);
-        Assert.Equal(before, await TokensAsync(account));
-    }
-
     /// <summary>
     /// The authorization and OpenIddict's code are written, the answer too, and nothing is committed: no
     /// other connection reads either row, then both appear.
@@ -220,7 +204,6 @@ public sealed class CodeExchangeRequestTests(ReadinessDatabase database) : IClas
         var wrongVerifier = await ExchangeAsync(client, authorization with { Verifier = new string('a', 43) });
         var (status, body) = await ExchangeAsync(client, authorization);
         var replayed = await ExchangeAsync(client, authorization);
-        await TokenAsync(client, Refresh(body!.Value));
         var ended = await AuthorizeAsync(client, account, contact);
         await ReadAsync("update identity.authorizations set status = 'revoked' where subject = @subject returning id::text", ("subject", account.ToString()));
         var refused = await ExchangeAsync(client, ended);
@@ -233,7 +216,7 @@ public sealed class CodeExchangeRequestTests(ReadinessDatabase database) : IClas
         string[] secrets =
         [
             authorization.Code!, ended.Code!, contact, contact.ToUpperInvariant(),
-            body.Value.GetProperty("access_token").GetString()!, body.Value.GetProperty("refresh_token").GetString()!,
+            body!.Value.GetProperty("access_token").GetString()!, body.Value.GetProperty("refresh_token").GetString()!,
         ];
         var events = host.Logs.Entries;
         Assert.Contains(events, entry => entry.Level == LogLevel.Trace);
@@ -244,13 +227,6 @@ public sealed class CodeExchangeRequestTests(ReadinessDatabase database) : IClas
     }
 
     private string Identity => database.Migrated.Database.IdentityConnectionString;
-
-    private static Dictionary<string, string> Refresh(JsonElement tokens) => new()
-    {
-        ["grant_type"] = "refresh_token",
-        ["client_id"] = ClientId,
-        ["refresh_token"] = tokens.GetProperty("refresh_token").GetString()!,
-    };
 
     private async Task<(Guid Account, string Contact)> SeedAsync()
     {

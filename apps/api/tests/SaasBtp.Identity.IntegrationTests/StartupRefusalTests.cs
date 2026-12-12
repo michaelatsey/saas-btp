@@ -338,6 +338,38 @@ public sealed class StartupRefusalTests
         await AssertRefusedAsync("Production", settings, setting);
     }
 
+    /// <summary>
+    /// ADR-ARCH-059 decision 9: the sync audience is neither host's, in every environment. A trailing slash
+    /// or another case makes no other audience: the JwtBearer handler ignores one trailing slash by default
+    /// (<c>TokenValidationParameters.IgnoreTrailingSlashWhenValidatingAudience</c>).
+    /// </summary>
+    [Theory]
+    [InlineData("Production", "saasbtp-api")]
+    [InlineData("Production", "saasbtp-identity")]
+    [InlineData("Development", "saasbtp-api")]
+    [InlineData("Development", "saasbtp-identity")]
+    [InlineData("Production", "saasbtp-api/")]
+    [InlineData("Production", "SaasBtp-Identity")]
+    [InlineData("Production", "https://sync.example.test saasbtp-api")]
+    public async Task TheHostRefusesToStartWithASyncAudienceThatIsNotOneOfItsOwn(string environment, string audience)
+    {
+        var settings = HostSettings.Valid();
+        settings[HostSettings.SyncAudience] = audience;
+
+        await AssertRefusedAsync(environment, settings, "Identity:SyncAudience");
+    }
+
+    /// <summary>The control: an audience of its own starts the host.</summary>
+    [Fact]
+    public async Task TheHostStartsWithASyncAudienceOfItsOwn()
+    {
+        using var timeout = NewTimeout();
+        var settings = HostSettings.Valid();
+        settings[HostSettings.SyncAudience] = "https://sync.example.test";
+
+        using var host = await IsolatedHost.StartAsync("Production", timeout.Token, settings);
+    }
+
     private static string[] GroupOf(string group) => group switch
     {
         "Messages" => HostSettings.MessagesGroup,

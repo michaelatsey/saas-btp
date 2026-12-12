@@ -2,8 +2,8 @@ namespace SaasBtp.Identity.Server;
 
 /// <summary>
 /// The audiences of the identity service's access tokens, each registered with
-/// <c>RegisterAudiences</c> (ADR-ARCH-057 decision 1). The sync audience is the refresh sub-issue's
-/// (ADR-ARCH-059 decision 9).
+/// <c>RegisterAudiences</c> (ADR-ARCH-057 decision 1). The sync audience, when configured, is
+/// <see cref="SyncAudience"/> (ADR-ARCH-059 decision 9).
 /// </summary>
 internal static class IdentityAudiences
 {

@@ -17,6 +17,27 @@ public sealed class ServerOptionsTests
         Assert.Equal(["saasbtp-api", "saasbtp-identity"], server.Options.Audiences.Order());
     }
 
+    /// <summary>ADR-ARCH-059 decision 9: the sync audience, once configured, is registered with the two others.</summary>
+    [Fact]
+    public void TheServerRegistersTheConfiguredSyncAudienceToo()
+    {
+        using var server = InProcessServer.Start("https://sync.example.test", TestCertificates.Signing());
+
+        Assert.Equal(["https://sync.example.test", "saasbtp-api", "saasbtp-identity"], server.Options.Audiences.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>ADR-ARCH-044 decisions 3 and 4: rolling, 30 seconds of leeway, 30 days that no refresh extends.</summary>
+    [Fact]
+    public void RefreshTokensRollForThirtyDaysThatNoRefreshExtends()
+    {
+        using var server = InProcessServer.Start(TestCertificates.Signing());
+
+        Assert.False(server.Options.DisableRollingRefreshTokens);
+        Assert.Equal(TimeSpan.FromSeconds(30), server.Options.RefreshTokenReuseLeeway);
+        Assert.Equal(TimeSpan.FromDays(30), server.Options.RefreshTokenLifetime);
+        Assert.True(server.Options.DisableSlidingRefreshTokenExpiration);
+    }
+
     [Fact]
     public void AccessTokensAreNotEncrypted()
     {

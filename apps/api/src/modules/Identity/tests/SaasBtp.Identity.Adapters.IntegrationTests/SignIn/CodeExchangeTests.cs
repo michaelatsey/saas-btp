@@ -213,7 +213,7 @@ public sealed class CodeExchangeTests(IdentityDatabase database)
         await using var scheduler = Module(database.Identity, server.Clock, configure: jobGate.AddTo);
         var (signedIn, session) = await SignInAsync(server);
         await RunJobAsync(scheduler, Revocation);
-        var check = exchangeGate.PauseBefore("-- saasbtp: check the session of a code exchange");
+        var check = exchangeGate.PauseBefore("-- saasbtp: check the session of a token request");
         var revocation = jobGate.PauseBefore(Markers.UpdatesAuthorizations);
 
         var exchange = server.ExchangeAsync(signedIn.Code, signedIn.Verifier);
@@ -229,7 +229,7 @@ public sealed class CodeExchangeTests(IdentityDatabase database)
         await job;
         var refused = await exchange;
         refused.AssertRefused("invalid_grant");
-        Assert.Equal(CodeExchangeCheck.Refusal, refused.Description);
+        Assert.Equal(SessionCheck.CodeRefusal, refused.Description);
         Assert.Equal("revoked", await Rows.AuthorizationStatusAsync(database, session));
         Assert.Empty(await IssuedTokensAsync(database, session));
     }

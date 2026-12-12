@@ -39,9 +39,13 @@ internal static class OpenIddictServer
     /// one; <c>ValidateCodeChallengeParameters</c> rejects a method outside that set (ID2032), so
     /// <c>plain</c> is removed from it here.</item>
     /// <item>Scopes: <c>offline_access</c>, <c>api</c>, <c>identity</c> and <c>sync</c>; OpenIddict's
-    /// default <c>openid</c> is removed. Audiences: <c>saasbtp-api</c> and <c>saasbtp-identity</c>.</item>
+    /// default <c>openid</c> is removed. Audiences: <c>saasbtp-api</c>, <c>saasbtp-identity</c>
+    /// and, when it is configured, the sync audience (<see cref="SyncAudience"/>).</item>
     /// <item>Access tokens signed and not encrypted, valid for 10 minutes (ADR-ARCH-044). An authorization
     /// code keeps OpenIddict's default, 5 minutes (ADR-ARCH-059 decision 4).</item>
+    /// <item>Refresh tokens rolling, OpenIddict's default; a redeemed one accepted again for 30 seconds
+    /// (ADR-ARCH-044 decision 3); valid until 30 days after the sign-in, a date the Identity module's
+    /// handler sets at the code exchange from this lifetime, and no refresh extends (decision 4).</item>
     /// <item>Signing: the configured certificates, through <see cref="SigningKeys"/> (ADR-ARCH-060).
     /// Encryption: the configured RSA certificates, through OpenIddict's <c>AddEncryptionCertificate</c>,
     /// which orders them and refuses the start when none is valid (ID0087). Outside Production, a kind
@@ -66,6 +70,9 @@ internal static class OpenIddictServer
         var ephemeralEncryption = certificates.Encryption.Count == 0 && !environment.IsProduction();
         services.AddSingleton(new ServerKeys(ephemeralSigning || ephemeralEncryption));
 
+        var syncAudience = SyncAudience.Read(configuration);
+        services.AddSingleton(syncAudience);
+
         services.AddOpenIddict()
             .AddServer(options =>
             {
@@ -83,9 +90,17 @@ internal static class OpenIddictServer
                 options.Configure(server => server.Scopes.Remove(Scopes.OpenId));
                 options.RegisterScopes(Scopes.OfflineAccess, IdentityScopes.Api, IdentityScopes.Identity, IdentityScopes.Sync);
                 options.RegisterAudiences(IdentityAudiences.Api, IdentityAudiences.Identity);
+                if (syncAudience.Value is { } audience)
+                {
+                    options.RegisterAudiences(audience);
+                }
 
                 options.DisableAccessTokenEncryption()
                     .SetAccessTokenLifetime(TimeSpan.FromMinutes(10));
+
+                options.SetRefreshTokenLifetime(TimeSpan.FromDays(30))
+                    .DisableSlidingRefreshTokenExpiration()
+                    .SetRefreshTokenReuseLeeway(TimeSpan.FromSeconds(30));
 
                 foreach (var configured in certificates.Encryption)
                 {
