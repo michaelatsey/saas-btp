@@ -7,7 +7,9 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests;
 /// <summary>
 /// An operator's passkey (ADR-ARCH-050 decision 2) stored through the Identity context on PostgreSQL:
 /// Identity's schema version 3 maps its data as JSON, which no Microsoft page states for Npgsql, so
-/// this test establishes it (ADR-ARCH-053, Consequences).
+/// this test establishes it (ADR-ARCH-053, Consequences). From 10.0.16 Identity lists an account's
+/// passkeys without their attestation object and client data (GHSA-47j5-f64q-w7xc), which only the read
+/// of one passkey gives: the test makes both reads, each a query of its own on the JSON column.
 /// </summary>
 public sealed class PasskeyTests(IdentityDatabase database)
 {
@@ -45,30 +47,35 @@ public sealed class PasskeyTests(IdentityDatabase database)
             AssertSucceeded(await accounts.AddOrUpdatePasskeyAsync(operatorAccount, passkey));
         });
 
-        var read = await module.InUnitOfWorkAsync(async services =>
+        var (read, listed) = await module.InUnitOfWorkAsync(async services =>
         {
             var accounts = services.GetRequiredService<UserManager<AccountUser>>();
             var found = await accounts.FindByPasskeyIdAsync(passkey.CredentialId);
             Assert.NotNull(found);
             Assert.Equal(operatorAccount.Id, found.Id);
-            return Assert.Single(await accounts.GetPasskeysAsync(found));
+            var one = await accounts.GetPasskeyAsync(found, passkey.CredentialId);
+            Assert.NotNull(one);
+            return (one, Assert.Single(await accounts.GetPasskeysAsync(found)));
         });
 
-        Assert.Equal(passkey.CredentialId, read.CredentialId);
-        Assert.Equal(passkey.PublicKey, read.PublicKey);
-        Assert.Equal(passkey.Name, read.Name);
-        Assert.Equal(passkey.CreatedAt, read.CreatedAt);
-        Assert.Equal(passkey.SignCount, read.SignCount);
-        Assert.Equal(passkey.Transports, read.Transports);
-        Assert.Equal(passkey.IsUserVerified, read.IsUserVerified);
-        Assert.Equal(passkey.IsBackupEligible, read.IsBackupEligible);
-        Assert.Equal(passkey.IsBackedUp, read.IsBackedUp);
+        Assert.All([read, listed], stored =>
+        {
+            Assert.Equal(passkey.CredentialId, stored.CredentialId);
+            Assert.Equal(passkey.PublicKey, stored.PublicKey);
+            Assert.Equal(passkey.Name, stored.Name);
+            Assert.Equal(passkey.CreatedAt, stored.CreatedAt);
+            Assert.Equal(passkey.SignCount, stored.SignCount);
+            Assert.Equal(passkey.Transports, stored.Transports);
+            Assert.Equal(passkey.IsUserVerified, stored.IsUserVerified);
+            Assert.Equal(passkey.IsBackupEligible, stored.IsBackupEligible);
+            Assert.Equal(passkey.IsBackedUp, stored.IsBackedUp);
+        });
         Assert.Equal(passkey.AttestationObject, read.AttestationObject);
         Assert.Equal(passkey.ClientDataJson, read.ClientDataJson);
 
         // The stored document, as PostgreSQL holds it: one jsonb object whose keys are Identity's
         // property names, so that its shape is fixed alongside its column.
-        var stored = await database.ReadAsSuperuserAsync(
+        var document = await database.ReadAsSuperuserAsync(
             """
             select jsonb_typeof(p.data) || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(p.data) k)
             from identity.account_passkeys p
@@ -77,7 +84,7 @@ public sealed class PasskeyTests(IdentityDatabase database)
             ("user", operatorAccount.Id));
         Assert.Equal(
             ["object:AttestationObject,ClientDataJson,CreatedAt,IsBackedUp,IsBackupEligible,IsUserVerified,Name,PublicKey,SignCount,Transports"],
-            stored);
+            document);
     }
 
     private static void AssertSucceeded(IdentityResult result) =>

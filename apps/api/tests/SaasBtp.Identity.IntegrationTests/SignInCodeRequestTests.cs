@@ -109,15 +109,25 @@ public sealed class SignInCodeRequestTests(SignInCodeRequestTests.Database datab
             Assert.DoesNotContain(host.Logs.Lines, line => line.Message.Contains(value, StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task AnUnusableContactIs422WithTheOneMessageAndCountsNothing()
+    /// <summary>
+    /// Text that is not a contact, and an e-mail address over 254 code units as entered (ADR-ARCH-067):
+    /// one with decomposed letters, on which Identity's normalizer throws from ASP.NET Core 10.0.16, its
+    /// composed form short enough to be an address.
+    /// </summary>
+    public static TheoryData<string> UnusableContacts => new(
+        "not a contact",
+        $"awa@{string.Concat(Enumerable.Repeat("e\u0301", 130))}.ci");
+
+    [Theory]
+    [MemberData(nameof(UnusableContacts))]
+    public async Task AnUnusableContactIs422WithTheOneMessageAndCountsNothing(string contact)
     {
         var clock = Clock(day: 4);
         await using var stub = await ProviderStub.StartAsync(Token);
         await using var host = Host(stub, clock);
         using var client = host.CreateClient();
 
-        using var response = await PostAsync(client, "not a contact", PassingToken());
+        using var response = await PostAsync(client, contact, PassingToken());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token));

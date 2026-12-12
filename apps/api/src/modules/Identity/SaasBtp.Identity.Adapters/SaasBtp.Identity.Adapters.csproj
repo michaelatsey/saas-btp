@@ -23,9 +23,12 @@
 
   <!-- ASP.NET Core Identity's EF Core stores and OpenIddict's core and EF Core stores, on the
        module's context (ADR-ARCH-042 decision 2, ADR-ARCH-053 decision 2). This project is one of
-       the three of the Identity set that may reference them (ADR-ARCH-058). -->
+       the three of the Identity set that may reference them (ADR-ARCH-058).
+       Microsoft.Bcl.Cryptography, which OpenIddict brings, is referenced for its version only
+       (Directory.Packages.props). -->
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="OpenIddict.Core" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
   </ItemGroup>

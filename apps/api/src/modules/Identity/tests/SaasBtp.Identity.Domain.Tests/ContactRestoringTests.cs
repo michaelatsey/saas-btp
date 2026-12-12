@@ -64,4 +64,21 @@ public sealed class ContactRestoringTests
     {
         Assert.Throws<InvalidOperationException>(() => Readers.InProduction().Restore(kind, value, normalizedValue));
     }
+
+    /// <summary>
+    /// An address over 254 code units as entered is never recorded (ADR-ARCH-067), though its
+    /// normalized value is short enough.
+    /// </summary>
+    [Fact]
+    public void AStoredAddressOverTheBoundIsRefused()
+    {
+        var value = $"awa@{string.Concat(Enumerable.Repeat("e\u0301", 125))}.ci";
+        Assert.True(value.Length > 254);
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            Readers.InProduction().Restore(ContactKind.Email, value, value.Normalize().ToUpperInvariant()));
+
+        // The reader's own refusal, not the normalizer's, which is of the same type.
+        Assert.Contains("is not one the contact reader records", refusal.Message, StringComparison.Ordinal);
+    }
 }

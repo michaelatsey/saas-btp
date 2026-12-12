@@ -285,17 +285,15 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
     }
 
     /// <summary>
-    /// An address the reader accepts is stored as entered, however much longer its entered spelling is
-    /// than its normalized form: three domain labels of 60 decomposed accented letters, under
-    /// MicroKit's 254-character limit once composed, more than 256 characters as entered.
+    /// An address the reader accepts is stored as entered, not composed: the longest one ADR-ARCH-067
+    /// reads, 254 code units as entered, its domain of decomposed accented letters, found again by its
+    /// composed writing.
     /// </summary>
     [Fact]
     public async Task AnAddressWithDecomposedLettersIsStoredAsEnteredAndFound()
     {
-        var label = string.Concat(Enumerable.Repeat("e\u0301", 60));
-        var local = $"a{Guid.NewGuid():N}";
-        var entered = $"{local}@{label}.{label}.{label}.ci";
-        Assert.True(entered.Length > 256);
+        var entered = AddressWithDecomposedLetters(length: 254);
+        Assert.NotEqual(entered, entered.Normalize());
         await using var module = ModuleServices.Start(database.Identity);
 
         var added = await module.InUnitOfWorkAsync(services => CreateAsync(services, entered));
@@ -304,6 +302,27 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
         Assert.NotNull(found);
         Assert.Equal(added.Id, found.Id);
         Assert.Equal(entered, found.Contacts[0].Contact.Value);
+    }
+
+    /// <summary>
+    /// An address over 254 code units as entered is refused by the module's reader (ADR-ARCH-067), over
+    /// the 256 at which the container's own normalizer throws from ASP.NET Core 10.0.16 included.
+    /// </summary>
+    [Theory]
+    [InlineData(255)]
+    [InlineData(257)]
+    [InlineData(400)]
+    public async Task AnAddressWithDecomposedLettersOverTheBoundIsRefused(int length)
+    {
+        var entered = AddressWithDecomposedLetters(length);
+        Assert.True(entered.Normalize().Length <= 254);
+        await using var module = ModuleServices.Start(database.Identity);
+
+        var read = await module.InUnitOfWorkAsync(services =>
+            Task.FromResult(services.GetRequiredService<ContactReader>().Read(entered)));
+
+        Assert.True(read.IsFailure);
+        Assert.Same(ContactErrors.NotUsable, read.Error);
     }
 
     /// <summary>
@@ -403,6 +422,19 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
         $"+225 {mobile[..2]} {mobile[2..4]} {mobile[4..6]} {mobile[6..8]} {mobile[8..]}";
 
     private static string NewEmail() => $"awa.{Guid.NewGuid():N}@example.ci";
+
+    /// <summary>
+    /// An address of <paramref name="length"/> code units no other test holds: a local part of 33 or 34
+    /// ASCII characters, and a domain of decomposed accented letters.
+    /// </summary>
+    private static string AddressWithDecomposedLetters(int length)
+    {
+        var local = $"a{Guid.NewGuid():N}";
+        var left = length - local.Length - "@.ci".Length;
+        if (left % 2 == 1)
+            local += "a";
+        return $"{local}@{string.Concat(Enumerable.Repeat("e\u0301", left / 2))}.ci";
+    }
 
     private static Contact Read(IServiceProvider services, string writing)
     {

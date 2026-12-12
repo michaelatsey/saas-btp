@@ -53,6 +53,14 @@ namespace SaasBtp.Identity.Domain.Contacts;
 /// refusals (a domain without a dot, a quoted local part) are refused here too.
 /// </para>
 /// <para>
+/// An address over 254 UTF-16 code units as entered is refused before anything normalizes it
+/// (ADR-ARCH-067, <see cref="BareAddress.MaxLength"/>), even when its composed form is shorter. From
+/// ASP.NET Core 10.0.16 the normalizer throws on a text over 256 code units that is not ASCII. The
+/// reader gives it two texts, and each has its own bound: the address as entered, bounded here, and its
+/// lower-cased NFC form, which NFC can make longer than the entered one (U+0958) and which
+/// <see cref="Email"/> bounds at 254. Both are needed for no address to make the reading throw.
+/// </para>
+/// <para>
 /// An address is also refused when the normalization folds one of its letters onto another letter:
 /// when the lower-cased normalized value differs from the lower-cased NFC form of the address, as
 /// for <c>ſ</c> (U+017F, folded onto <c>S</c>), a final <c>ς</c> (onto <c>Σ</c>) or <c>µ</c>
