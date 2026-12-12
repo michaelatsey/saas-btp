@@ -60,6 +60,34 @@ pnpm --filter @saas-btp/web run dev
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
 
+## Container image
+
+```bash
+docker build --platform linux/amd64 -f apps/web/Dockerfile -t saas-btp-web:local .
+```
+
+- The image, its health check and its publication are ADR-ARCH-068's. `ci-api-images.yml` builds,
+  checks and starts it on every pull request; `publish-api-images.yml` publishes it. It is not
+  deployed yet (issue 321).
+- It runs `next start` on the production dependencies only: a package the server needs at run time
+  goes in `dependencies`, or the container does not start.
+- The build context is the repository root, and the root `.dockerignore` is an allow-list: a new
+  file or directory at the root of `apps/web` that the build or the server reads, such as `public/`,
+  is added there and to the Dockerfile.
+- The base image's digest is written once, at the top of the Dockerfile. Its Node.js is 24.15 or
+  later (ADR-ARCH-064), or the build fails.
+- The health check runs `healthcheck.mjs`, which requests `GET /health/ready`
+  (`src/server/health.ts`): 200 when the session store opens, can be read and is not read-only, 503
+  when not, and 500, as every request, when a setting is missing. It does not see a volume that is
+  full (ADR-ARCH-068 decision 3), and never calls the API or the identity host.
+  Both the server and the probe read the port from `PORT`, 3000 in the image: never add `--port` to
+  the command.
+- Never add a secret to the Dockerfile, a build argument or the build context: the settings above
+  reach the container at run time.
+- `next build` writes keys it generates in `.next`, so in the image, and one of them lets a request
+  skip `src/proxy.ts`: never make a check there that the route does not make again. Before using
+  Draft Mode, preview data, the Pages Router or Server Functions, read ADR-ARCH-068 decision 2.
+
 ## The server and the browser
 
 - The browser calls the web application's server only, never the API or the identity host

@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { openSessionStore, SESSION_LIFETIME_MS, type SessionStore } from "../../src/server/session/store";
+import { BUSY_TIMEOUT_MS, openSessionStore, SESSION_LIFETIME_MS, type SessionStore } from "../../src/server/session/store";
 
 // The BFF's server-side session store (ADR-ARCH-059 decision 6, ADR-ARCH-064): one SQLite file that
 // survives a restart and is shared by the old and the new container during a rolling update.
@@ -50,6 +51,75 @@ describe("the session store", () => {
     expect(Buffer.from(first.id, "base64url")).toHaveLength(32);
     expect(second.id).not.toBe(first.id);
     expect(store.read(first.id)?.data).toEqual(data);
+  });
+
+  it("checks that the file can still be used", () => {
+    const store = open();
+    const { id } = store.create(data);
+    expect(() => store.check()).not.toThrow();
+    expect(store.read(id)?.data).toEqual(data);
+    store.close();
+    opened.splice(0);
+    expect(() => store.check()).toThrow();
+  });
+
+  // Opening a file reads its first page only, where its schema is.
+  it("the check refuses a file that opens but whose sessions cannot be read", () => {
+    open().close();
+    opened.splice(0);
+    const handle = openSync(file, "r+");
+    writeSync(handle, Buffer.alloc(3 * 4096, 0xff), 0, 3 * 4096, 4096);
+    closeSync(handle);
+    const store = open();
+    expect(() => store.check()).toThrow(/malformed/);
+  });
+
+  // SQLite opens a file it may not write to as read-only, without an error. Root may write to any.
+  it.skipIf(process.getuid?.() === 0)("the check refuses a file that can be read but not written", () => {
+    open().close();
+    opened.splice(0);
+    chmodSync(file, 0o444);
+    const store = open();
+    expect(() => store.check()).toThrow(/readonly/);
+  });
+
+  // The server is one thread: a check that waited for the lock would hold every other request.
+  it("the check passes while the other container writes, without waiting for it", () => {
+    const store = open();
+    const { id } = store.create(data);
+    const other = new DatabaseSync(file);
+    other.exec("begin immediate");
+    try {
+      const start = performance.now();
+      expect(() => store.check()).not.toThrow();
+      expect(performance.now() - start).toBeLessThan(BUSY_TIMEOUT_MS / 4);
+      // A session's write still waits for the lock.
+      const write = performance.now();
+      expect(() => store.create(data)).toThrow(/locked/);
+      expect(performance.now() - write).toBeGreaterThan(BUSY_TIMEOUT_MS * 0.9);
+    } finally {
+      other.close();
+    }
+    expect(store.read(id)?.data).toEqual(data);
+  });
+
+  // node:sqlite gives SQLite's extended codes: 261 is SQLITE_BUSY_RECOVERY, the other container
+  // recovering the write-ahead log; 8 is SQLITE_READONLY.
+  it.each([
+    [261, false],
+    [8, true],
+  ])("the check on SQLite's error %i: refused is %s", (errcode, refused) => {
+    const store = open();
+    const run = vi.spyOn(StatementSync.prototype, "run").mockImplementation(() => {
+      throw Object.assign(new Error("from SQLite"), { errcode });
+    });
+    try {
+      if (refused) expect(() => store.check()).toThrow("from SQLite");
+      else expect(() => store.check()).not.toThrow();
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      run.mockRestore();
+    }
   });
 
   it("updates and deletes a session", () => {

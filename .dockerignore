@@ -1,5 +1,5 @@
-# Build context of the API, migration runner and identity host images (ADR-ARCH-022,
-# ADR-ARCH-065): the repository root.
+# Build context of the API, migration runner, identity host and web application images
+# (ADR-ARCH-022, ADR-ARCH-065, ADR-ARCH-068): the repository root.
 # Allow-list: everything is excluded, then only what a Dockerfile copies is let back in, so a
 # local secret file can never reach the build context.
 *
@@ -25,6 +25,20 @@
 !libraries/MicroKit.Persistence/src/MicroKit.Persistence.EntityFrameworkCore.PostgreSql/
 !libraries/MicroKit.Persistence/src/MicroKit.Persistence.Analyzers/
 !apps/api/database/SaasBtp.Migrations/
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!apps/web/next.config.ts
+!apps/web/tsconfig.json
+!apps/web/healthcheck.mjs
+!apps/web/src/
+!packages/api-client/package.json
+!packages/api-client/tsconfig.json
+!packages/api-client/src/
+!packages/identity-client/package.json
+!packages/identity-client/tsconfig.json
+!packages/identity-client/src/
 
 # Excluded again inside the projects let back in: local build output, and the files the root
 # .gitignore treats as secrets.
@@ -36,10 +50,10 @@
 **/http-client.env.json
 **/Dockerfile
 
-# Excluded again inside the identity host's projects only: certificate and key files, such as a
-# certificate kept beside the identity host for a local run (ADR-ARCH-044: certificates reach the
-# host at run time only; ADR-ARCH-065). The allow-list is shared by every image (ADR-ARCH-022 §2);
-# each Dockerfile copies only its own projects.
+# Excluded again inside the identity host's projects and the web application's sources: certificate
+# and key files, such as a certificate kept beside the identity host for a local run (ADR-ARCH-044:
+# certificates reach the host at run time only; ADR-ARCH-065, ADR-ARCH-068). The allow-list is
+# shared by every image (ADR-ARCH-022 §2); each Dockerfile copies only its own projects.
 apps/api/src/hosts/SaasBtp.Identity/**/*.pfx
 apps/api/src/hosts/SaasBtp.Identity/**/*.p12
 apps/api/src/hosts/SaasBtp.Identity/**/*.pem
@@ -52,3 +66,21 @@ apps/api/src/modules/Identity/**/*.pem
 apps/api/src/modules/Identity/**/*.key
 apps/api/src/modules/Identity/**/*.crt
 apps/api/src/modules/Identity/**/*.cer
+apps/web/**/*.pfx
+apps/web/**/*.p12
+apps/web/**/*.pem
+apps/web/**/*.key
+apps/web/**/*.crt
+apps/web/**/*.cer
+packages/api-client/**/*.pfx
+packages/api-client/**/*.p12
+packages/api-client/**/*.pem
+packages/api-client/**/*.key
+packages/api-client/**/*.crt
+packages/api-client/**/*.cer
+packages/identity-client/**/*.pfx
+packages/identity-client/**/*.p12
+packages/identity-client/**/*.pem
+packages/identity-client/**/*.key
+packages/identity-client/**/*.crt
+packages/identity-client/**/*.cer
