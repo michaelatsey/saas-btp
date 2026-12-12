@@ -12,9 +12,23 @@ namespace SaasBtp.Identity.Domain.Contacts;
 /// </summary>
 internal static class BareAddress
 {
-    /// <summary>Whether MicroKit.Domain's <see cref="Email"/> accepts <paramref name="text"/>.</summary>
+    /// <summary>
+    /// The longest address, in UTF-16 code units as entered (ADR-ARCH-067): RFC 5321 section 4.5.3.1.3's
+    /// 256 octets for a path, less its angle brackets. A code unit is at least one octet of UTF-8, so
+    /// a longer text is certainly over the standard's limit.
+    /// </summary>
+    internal const int MaxLength = 254;
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is at most <see cref="MaxLength"/> long and MicroKit.Domain's
+    /// <see cref="Email"/> accepts it. The length is checked first: <see cref="Email"/> measures the
+    /// address once composed, and composing a long crafted text is costly (ADR-ARCH-067).
+    /// </summary>
     internal static bool Is(string text)
     {
+        if (text.Length > MaxLength)
+            return false;
+
         try
         {
             _ = new Email(text);

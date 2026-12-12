@@ -13,8 +13,9 @@ namespace SaasBtp.Identity.Adapters.Persistence.Accounts;
 internal sealed class ContactConfiguration : IEntityTypeConfiguration<ContactRecord>
 {
     /// <summary>
-    /// The longest contact as recorded: an e-mail address of 254 code units once composed, entered
-    /// decomposed, each character from at most 4 code units (the script states why).
+    /// The length of the column, as the script created it for an address of 254 code units once composed,
+    /// entered decomposed. Since ADR-ARCH-067 the reader refuses an address over 254 code units as
+    /// entered, so no recorded contact reaches it.
     /// </summary>
     public const int ValueLength = 4 * 254;
 
