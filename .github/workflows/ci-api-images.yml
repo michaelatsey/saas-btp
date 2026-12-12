@@ -1,11 +1,13 @@
 name: CI API images
 
-# Builds the API, migration runner and identity host images on every pull request into main, and
-# fails when any of them does not build or would run as root, or when the API or the identity host
-# image declares no HEALTHCHECK (ADR-ARCH-039, ADR-ARCH-065). Without it, a project reference
-# missing from a Dockerfile or from the .dockerignore allow-list, or a base-image bump that breaks
-# the build stage, showed only at the next publication (ADR-ARCH-022, Consequences), which since
-# #145 is the delivery to staging right after the merge: the broken commit was already on main.
+# Builds the API, migration runner, identity host and web application images on every pull request
+# into main, and fails when any of them does not build or would run as root, when the API, the
+# identity host or the web application image declares no HEALTHCHECK (ADR-ARCH-039, ADR-ARCH-065,
+# ADR-ARCH-068), or when the web application's container does not become healthy. Without it, a
+# project reference missing from a Dockerfile or from the .dockerignore allow-list, or a base-image
+# bump that breaks the build stage, showed only at the next publication (ADR-ARCH-022,
+# Consequences), which since #145 is the delivery to staging right after the merge: the broken
+# commit was already on main.
 #
 # Required by ruleset 18697625 under its job name, alongside api-build-test. No paths filter: a
 # required check that does not run blocks the merge.
@@ -185,3 +187,91 @@ jobs:
             echo "::error::$IMAGE declares no HEALTHCHECK."
             exit 1
           fi
+
+      # Built even when another image failed, as the identity host image is (ADR-ARCH-068).
+      - name: Build saas-btp-web
+        id: build-web
+        if: ${{ !cancelled() && steps.builder.outcome == 'success' }}
+        env:
+          DOCKERFILE: apps/web/Dockerfile
+          CANDIDATE: local/saas-btp-web:candidate
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --provenance=false \
+            --sbom=false \
+            --load \
+            --file "$DOCKERFILE" \
+            --tag "$CANDIDATE" \
+            .
+
+      - name: Check saas-btp-web runs as a non-root user
+        if: ${{ !cancelled() && steps.build-web.outcome == 'success' }}
+        env:
+          IMAGE: saas-btp-web
+          CANDIDATE: local/saas-btp-web:candidate
+        run: |
+          user=$(docker image inspect --format '{{.Config.User}}' "$CANDIDATE")
+          echo "User: ${user:-<unset>}"
+          if [[ -z "$user" || "$user" == "0" || "$user" == root || "$user" == 0:* || "$user" == root:* ]]; then
+            echo "::error::$IMAGE runs as root."
+            exit 1
+          fi
+
+      # The web application's image runs a Node.js probe of its own in its HEALTHCHECK
+      # (ADR-ARCH-068): the same check as for the API image.
+      - name: Check saas-btp-web declares a HEALTHCHECK
+        if: ${{ !cancelled() && steps.build-web.outcome == 'success' }}
+        env:
+          IMAGE: saas-btp-web
+          CANDIDATE: local/saas-btp-web:candidate
+        run: |
+          healthcheck=$(docker image inspect --format '{{json .Config.Healthcheck}}' "$CANDIDATE")
+          echo "Healthcheck: $healthcheck"
+          test=$(jq -c '.Test // []' <<<"$healthcheck")
+          if [[ "$test" == "[]" || "$test" == '["NONE"]' ]]; then
+            echo "::error::$IMAGE declares no HEALTHCHECK."
+            exit 1
+          fi
+
+      # Only a running container shows that the production install holds every package the server
+      # needs: one that is missing still builds (ADR-ARCH-068). The base URLs answer nothing: the
+      # health check does not call them. A container that exits is reported unhealthy. Next.js
+      # reports no error when it cannot write its caches, so that is checked too.
+      - name: Check saas-btp-web starts and becomes healthy
+        if: ${{ !cancelled() && steps.build-web.outcome == 'success' }}
+        env:
+          IMAGE: saas-btp-web
+          CANDIDATE: local/saas-btp-web:candidate
+        run: |
+          docker run --detach --name web \
+            --env API_BASE_URL=http://127.0.0.1:1 \
+            --env IDENTITY_BASE_URL=http://127.0.0.1:1 \
+            --env SESSION_DATABASE_PATH=/var/lib/saas-btp-web/sessions.db \
+            --volume web-sessions:/var/lib/saas-btp-web \
+            "$CANDIDATE"
+          for _ in {1..60}; do
+            status=$(docker inspect --format '{{.State.Health.Status}}' web)
+            if [[ "$status" != starting ]]; then break; fi
+            sleep 1
+          done
+          echo "Health: $status"
+          docker logs web
+          if [[ "$status" != healthy ]]; then
+            echo "::error::$IMAGE does not become healthy; see its log above."
+            exit 1
+          fi
+          docker exec web node --version
+          for dir in .next/cache .next/server/route-cache; do
+            if ! docker exec web test -w "$dir"; then
+              echo "::error::$IMAGE's user cannot write to $dir, where Next.js keeps its cache."
+              exit 1
+            fi
+          done
+
+      # How this workflow and the publication treat the identity host and web application images
+      # (ADR-ARCH-065, ADR-ARCH-068), checked from the workflow files. After the images, so that its
+      # failure hides no image's result. It needs the runner's python3 with PyYAML.
+      - name: Test the image workflows
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/identity-image-workflows.test.sh

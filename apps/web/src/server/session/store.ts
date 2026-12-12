@@ -36,6 +36,11 @@ export type SessionStore = {
   /** Replaces the session's data; false if there is no such live session. */
   update(id: string, data: SessionData): boolean;
   delete(id: string): void;
+  /**
+   * Throws if the sessions cannot be read, or if the file was opened read-only. Never waits for
+   * another connection's lock. It writes nothing, so it does not see a volume that is full.
+   */
+  check(): void;
   close(): void;
 };
 
@@ -48,6 +53,9 @@ export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
  * (ADR-ARCH-064, Consequences).
  */
 export const BUSY_TIMEOUT_MS = 2000;
+
+/** SQLite's primary result code for a lock another connection holds: the low byte of `errcode`. */
+const SQLITE_BUSY = 5;
 
 const ID_BYTES = 32;
 const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -116,6 +124,8 @@ export function openSessionStore(path: string, options: { now?: () => number } =
   const replace = db.prepare("update sessions set nonce = ?, data = ? where id_hash = ? and expires_at > ?");
   const remove = db.prepare("delete from sessions where id_hash = ?");
   const sweep = db.prepare("delete from sessions where expires_at <= ?");
+  const readable = db.prepare("select data from sessions limit 1");
+  const writable = db.prepare("delete from sessions where false");
 
   return {
     create(data) {
@@ -151,6 +161,24 @@ export function openSessionStore(path: string, options: { now?: () => number } =
 
     delete(id) {
       if (ID_PATTERN.test(id)) remove.run(idHash(id));
+    },
+
+    check() {
+      // A read of the table, since opening reads the schema only; then a write that changes nothing,
+      // since SQLite opens a file this process may not write to as read-only without an error, where
+      // a read succeeds and so does `begin immediate`. Neither waits for a lock: the server is one
+      // thread, so waiting would hold every other request.
+      db.exec("pragma busy_timeout = 0;");
+      try {
+        readable.get();
+        writable.run();
+      } catch (error) {
+        // The other container is writing: the file is in use, so usable.
+        if (((error as { errcode?: number }).errcode ?? 0) % 256 === SQLITE_BUSY) return;
+        throw error;
+      } finally {
+        db.exec(`pragma busy_timeout = ${BUSY_TIMEOUT_MS};`);
+      }
     },
 
     close() {
