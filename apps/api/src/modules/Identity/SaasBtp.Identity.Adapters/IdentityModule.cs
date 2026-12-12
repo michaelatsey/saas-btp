@@ -1,5 +1,6 @@
 using MicroKit.Persistence.EntityFrameworkCore;
 using MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -72,8 +73,10 @@ public static class IdentityModule
     /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
     /// decision 2) and the two code handlers, each scoped (#394), and the sign-in code request's units of
     /// work and handler, scoped (#395), the sign-in with a code, scoped (#272), the checks of a code's
-    /// exchange and of a refresh, the end of the session 30 days after its sign-in, and the ending of a reused refresh token's session, handlers added to the
-    /// OpenIddict server the host registers (#272, #273), and the notices' store
+    /// exchange and of a refresh, the end of the session 30 days after its sign-in, and the ending of the session of a redeemed token or code presented again, handlers added to the
+    /// OpenIddict server the host registers (#272, #273, #357), with the <see cref="IExceptionHandler"/> that
+    /// ends that session when the request's unit of work did not commit, called by the host's unit of work
+    /// middleware (ADR-ARCH-061 decision 8), and the notices' store
     /// and port, each scoped (#275, ADR-ARCH-066).
     /// None of these opens a connection when it is registered or resolved.
     /// </para>
@@ -285,21 +288,27 @@ public static class IdentityModule
 
         // The sign-in of an authorization request, the checks of its code's exchange and of each refresh
         // (ADR-ARCH-059 decision 4, ADR-ARCH-057 decision 5), the session's deadline (ADR-ARCH-044
-        // decision 4), and the ending of a reused refresh token's session (decision 3), with the record it
-        // reads. The handlers are added to the server
+        // decision 4), and the ending of the session of a redeemed token or code presented again (decision 3,
+        // ADR-ARCH-061 decisions 7 and 8), with the record it reads. The handlers are added to the server
         // the identity host registers: what AddEventHandler does on the server's builder (OpenIddict 7.9.0,
         // OpenIddictServerBuilder.cs), without registering a server here. Without a server, as in a test of
         // the module alone, these options are never read. Nothing else registers any of them.
         services.AddScoped<AuthorizationSignIn>();
-        services.AddScoped<RevokedChains>();
+        services.AddScoped<SessionsToEnd>();
         foreach (var descriptor in new[]
                  {
-                     RefreshCheck.Descriptor, SessionCheck.Descriptor, SessionDeadline.Descriptor, ReusedRefreshToken.Descriptor,
+                     RefreshCheck.Descriptor, SessionCheck.Descriptor, SessionDeadline.Descriptor, TokenPresentedAgain.Descriptor,
                  })
         {
             services.Add(descriptor.ServiceDescriptor);
             services.Configure<OpenIddictServerOptions>(options => options.Handlers.Add(descriptor));
         }
+
+        // That ending when the request's unit of work did not commit, a singleton that reads the record from the
+        // request's services. The identity host's OpenIddictUnitOfWorkMiddleware calls it: no exception handler
+        // middleware runs (ADR-ARCH-040), and it would not when the client has disconnected. Nothing else
+        // registers an IExceptionHandler.
+        services.AddSingleton<IExceptionHandler, SessionEndingAfterFailure>();
 
         services.AddOpenIddict()
             .AddCore(options =>

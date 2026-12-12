@@ -2,6 +2,7 @@ using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -44,6 +45,10 @@ namespace SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 /// <see cref="RevokeAsync"/> and <see cref="RevokeByApplicationIdAsync"/> are refused (ADR-ARCH-061 decision
 /// 1). Every other method is OpenIddict's.
 /// </para>
+/// <para>
+/// <see cref="RevokeByAuthorizationIdAsync"/> and <see cref="UpdateAsync"/> record in
+/// <see cref="SessionsToEnd"/> what OpenIddict's server does not tell the host (ADR-ARCH-061 decision 8).
+/// </para>
 /// </remarks>
 internal sealed class IdentityTokenStore(
     IMemoryCache cache,
@@ -51,7 +56,7 @@ internal sealed class IdentityTokenStore(
     IOptionsMonitor<OpenIddictEntityFrameworkCoreOptions> options,
     IUnitOfWorkSqlQuery<IdentityStoreDbContext> sql,
     OpenIddictPruneBatch batch,
-    RevokedChains revoked)
+    SessionsToEnd sessions)
     : OpenIddictEntityFrameworkCoreTokenStore<
         OpenIddictEntityFrameworkCoreToken<Guid>,
         OpenIddictEntityFrameworkCoreApplication<Guid>,
@@ -61,25 +66,72 @@ internal sealed class IdentityTokenStore(
     /// <summary>
     /// Revokes every token of the authorization that is not revoked, as OpenIddict 7.9.0's statement
     /// (line 862) selects them, its rows locked first in ascending identifier. The authorization is recorded
-    /// in <see cref="RevokedChains"/> before the statement runs (ADR-ARCH-061 decision 8).
+    /// in <see cref="SessionsToEnd"/> before the statement runs, and its failure if it does not complete
+    /// (ADR-ARCH-061 decision 8): OpenIddict's server calls it when a redeemed token or code is presented
+    /// again, and catches that failure (event 6229).
     /// </summary>
     public override async ValueTask<long> RevokeByAuthorizationIdAsync(string identifier, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(identifier);
         var key = ConvertIdentifierFromString(identifier);
-        revoked.Record(identifier);
+        sessions.Record(identifier);
 
-        var ids = await sql.SqlQueryAsync<Guid>(
-            $"""
-            -- saasbtp: revoke tokens by authorization
-            select t.id as "Value" from identity.tokens t
-            where t.authorization_id = {key} and t.status is distinct from {Statuses.Revoked}
-            order by t.id
-            for no key update of t
-            """,
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var ids = await sql.SqlQueryAsync<Guid>(
+                $"""
+                -- saasbtp: revoke tokens by authorization
+                select t.id as "Value" from identity.tokens t
+                where t.authorization_id = {key} and t.status is distinct from {Statuses.Revoked}
+                order by t.id
+                for no key update of t
+                """,
+                cancellationToken).ConfigureAwait(false);
 
-        return await RevokeLockedAsync(ids, cancellationToken).ConfigureAwait(false);
+            return await RevokeLockedAsync(ids, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            sessions.RecordFailure(exception);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Updates the token as OpenIddict 7.9.0 does (line 1198), and records what the update of an authorization
+    /// code, its redemption, meets (ADR-ARCH-061 decisions 7 and 8): <c>TryRedeemAsync</c> catches it and
+    /// OpenIddict's server only refuses the request. A concurrency conflict (event 6169) means that another
+    /// transaction changed the code first, a second exchange of it or the end of its session: its
+    /// authorization is recorded. Any other failure (event 6170) is no second use: it is recorded as a
+    /// statement that did not complete, and ends no session.
+    /// </summary>
+    /// <remarks>A refresh token's redemption is not recorded: OpenIddict ignores its failure by design.</remarks>
+    public override async ValueTask UpdateAsync(OpenIddictEntityFrameworkCoreToken<Guid> token, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (token.Type is not TokenTypeIdentifiers.Private.AuthorizationCode)
+        {
+            await base.UpdateAsync(token, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        string? authorization = null;
+        try
+        {
+            // Already loaded with the token (FindByIdAsync), so this sends no statement.
+            authorization = await GetAuthorizationIdAsync(token, cancellationToken).ConfigureAwait(false);
+            await base.UpdateAsync(token, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OpenIddictExceptions.ConcurrencyException) when (authorization is not null)
+        {
+            sessions.Record(authorization);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            sessions.RecordFailure(exception);
+            throw;
+        }
     }
 
     /// <summary>

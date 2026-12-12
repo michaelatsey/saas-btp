@@ -20,7 +20,7 @@ public sealed class RefreshTests(IdentityDatabase database)
 
     private const string ChainRevocation = "-- saasbtp: revoke tokens by authorization\n";
 
-    private const string SessionRevocation = "-- saasbtp: revoke authorizations by identifiers";
+    private const string SessionRevocation = "-- saasbtp: revoke valid authorizations by identifiers";
 
     /// <summary>OpenIddict's default leeway, which the identity host sets too.</summary>
     private static readonly TimeSpan Leeway = TimeSpan.FromSeconds(30);
@@ -170,16 +170,26 @@ public sealed class RefreshTests(IdentityDatabase database)
     }
 
     /// <summary>The tokens (f), then the session's one authorization (g) <c>for update</c>, in one transaction, once.</summary>
-    [Fact]
-    public async Task ADR_ARCH_061_Decision2_AReuseRevokesTheTokensThenTheSessionInOneTransaction()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADR_ARCH_061_Decision2_AReuseOrAReplayRevokesTheTokensThenTheSessionInOneTransaction(bool replay)
     {
         var gate = new StatementGate();
         await using var server = await SignInServer.StartAsync(database, gate.AddTo);
-        var (session, tokens) = await SignInAsync(server);
-        await ReuseReadyAsync(server, tokens);
+        var contact = NewEmail();
+        await SeedAsync(database, contact);
+        var signedIn = await server.SignInAsync(contact);
+        var tokens = await server.ExchangeAsync(signedIn.Code, signedIn.Verifier);
+        var session = Guid.Parse(tokens.ReadAccessToken().GetClaim("sid").Value);
+        if (!replay)
+            await ReuseReadyAsync(server, tokens);
         var before = gate.Statements.Count;
 
-        (await server.RefreshAsync(tokens.RefreshToken)).AssertRefused("invalid_grant");
+        var refused = replay
+            ? await server.ExchangeAsync(signedIn.Code, signedIn.Verifier)
+            : await server.RefreshAsync(tokens.RefreshToken);
+        refused.AssertRefused("invalid_grant");
 
         var statements = gate.Statements.Skip(before).ToList();
         var chain = Assert.Single(statements, statement => statement.Text.Contains(ChainRevocation, StringComparison.Ordinal));

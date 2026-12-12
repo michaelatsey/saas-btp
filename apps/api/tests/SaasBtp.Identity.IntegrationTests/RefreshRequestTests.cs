@@ -287,11 +287,11 @@ public sealed class RefreshRequestTests(ReadinessDatabase database) : IClassFixt
     /// <summary>
     /// ADR-ARCH-061 decision 8: the statement that revokes the tokens fails in PostgreSQL, here on a row
     /// another transaction holds past <c>lock_timeout</c>, and OpenIddict catches that failure. The request
-    /// is answered 500 and commits nothing, so the refresh token stays redeemed and its next presentation
-    /// ends the session.
+    /// is answered 500, sends nothing more on the aborted transaction and commits nothing; a unit of work of
+    /// its own ends the session. The refresh token stays redeemed, and presented again it is refused.
     /// </summary>
     [Fact]
-    public async Task ADR_ARCH_061_Decision8_AReuseWhoseRevocationFailsAnswers500AndEndsTheSessionWhenPresentedAgain()
+    public async Task ADR_ARCH_061_Decision8_AReuseWhoseRevocationFailsAnswers500AndStillEndsTheSession()
     {
         var impatient = new NpgsqlConnectionStringBuilder(Identity) { Options = "-c lock_timeout=500" }.ConnectionString;
         await using var host = Host(connectionString: impatient);
@@ -318,12 +318,12 @@ public sealed class RefreshRequestTests(ReadinessDatabase database) : IClassFixt
             Assert.Equal((HttpStatusCode.InternalServerError, false), (status, body.HasValue));
         }
 
-        // The tokens' statement failed on the lock (55P03), and only then the transaction's next (25P02).
+        // The tokens' statement failed on the lock (55P03), and none followed it in that transaction (25P02).
         var failures = host.Logs.Entries.SelectMany(entry => entry.Texts).ToList();
         Assert.Contains(failures, text => text.Contains("55P03", StringComparison.Ordinal));
-        Assert.Contains(failures, text => text.Contains("25P02", StringComparison.Ordinal));
+        Assert.DoesNotContain(failures, text => text.Contains("25P02", StringComparison.Ordinal));
         Assert.Equal(before, await TokensAsync(account));
-        Assert.True(await SessionIsActiveAsync(account, session));
+        Assert.False(await SessionIsActiveAsync(account, session));
 
         await RefusedAsync(client, first, "invalid_grant");
 

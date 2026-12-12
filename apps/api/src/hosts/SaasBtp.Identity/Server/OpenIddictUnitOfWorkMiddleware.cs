@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Diagnostics;
+
 namespace SaasBtp.Identity.Server;
 
 /// <summary>
@@ -22,6 +24,13 @@ namespace SaasBtp.Identity.Server;
 /// never reports rows that were not committed. On an exception the transaction is rolled back,
 /// nothing is sent, and the exception goes on (500). The context's failures are not retried
 /// (<c>IdentityModule</c>), so the request runs once.
+/// </para>
+/// <para>
+/// A unit of work that does not commit, whatever the cause, a client that disconnects included, is given to
+/// the registered <see cref="IExceptionHandler"/>s once it is rolled back, before the exception goes on: the
+/// Identity module then ends the session of a redeemed token or code presented again, in a unit of work of
+/// its own (ADR-ARCH-061 decision 8). They are called here, with a token nothing cancels, rather than by
+/// ASP.NET Core's exception handler middleware, which skips them when the client has disconnected.
 /// </para>
 /// <para>
 /// Every other path, discovery and the JWKS included, runs outside any transaction. Without a
@@ -52,6 +61,13 @@ internal sealed class OpenIddictUnitOfWorkMiddleware(RequestDelegate next)
                 static (request, _) => request.next(request.context),
                 (next, context),
                 context.RequestAborted);
+        }
+        catch (Exception exception)
+        {
+            foreach (var handler in context.RequestServices.GetServices<IExceptionHandler>())
+                await handler.TryHandleAsync(context, exception, CancellationToken.None);
+
+            throw;
         }
         finally
         {
