@@ -25,6 +25,16 @@ public sealed class ServerOptionsTests
         Assert.True(server.Options.DisableAccessTokenEncryption);
     }
 
+    /// <summary>ADR-ARCH-044 for the access token; OpenIddict's default, kept, for the code (ADR-ARCH-059 decision 4).</summary>
+    [Fact]
+    public void AnAccessTokenLastsTenMinutesAndAnAuthorizationCodeFive()
+    {
+        using var server = InProcessServer.Start(TestCertificates.Signing());
+
+        Assert.Equal(TimeSpan.FromMinutes(10), server.Options.AccessTokenLifetime);
+        Assert.Equal(TimeSpan.FromMinutes(5), server.Options.AuthorizationCodeLifetime);
+    }
+
     [Fact]
     public void TheAuthorizationAndTokenEndpointsRunInPassThrough()
     {

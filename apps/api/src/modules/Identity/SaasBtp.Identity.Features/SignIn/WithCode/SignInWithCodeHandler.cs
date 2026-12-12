@@ -1,0 +1,131 @@
+using MicroKit.Domain.ValueObjects.Common;
+using Microsoft.Extensions.Logging;
+using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Domain.Codes;
+using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Features.Codes.Verify;
+
+namespace SaasBtp.Identity.Features.SignIn.WithCode;
+
+/// <summary>
+/// Signs a person in with a contact and the code sent to it, or creates their account once they confirm
+/// (TSK-2; contract.md §3.1; ADR-ARCH-059 decision 4).
+/// </summary>
+/// <remarks>
+/// <para>
+/// It runs in its caller's unit of work, the authorization request's, in the lock order of ADR-ARCH-057
+/// decision 5 as ADR-ARCH-059 decision 4 places the sign-in: the contact's challenge (b), the code
+/// verified on it, and only after a correct code the account looked up and its row (e). A wrong, expired or
+/// locked answer comes from the challenge alone, so it is the same whether or not an account holds the
+/// contact (BP002-R2, ADR-ARCH-042 decision 3).
+/// </para>
+/// <para>
+/// The caller writes what it changed, after every answer: a wrong code's count and a lock are changes of
+/// the challenge (<see cref="ICodeChallengeRepository"/>).
+/// </para>
+/// <para>
+/// The account found is decided on only under its row's lock, where the contact is looked up again: it may
+/// have left the account since. Two creations confirmed at once serialize on the challenge, so the second
+/// finds the code used (contract.md §5, INV-ACCESS-10).
+/// </para>
+/// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
+/// </remarks>
+internal sealed partial class SignInWithCodeHandler(
+    ContactReader contacts,
+    ICodeChallengeRepository challenges,
+    VerifyCodeHandler verifier,
+    IAccountRepository accounts,
+    TimeProvider clock,
+    ILogger<SignInWithCodeHandler> logger)
+{
+    /// <summary>Signs in with <paramref name="contact"/> and <paramref name="code"/>.</summary>
+    /// <param name="contact">The contact as entered.</param>
+    /// <param name="code">The code as entered.</param>
+    /// <param name="answer">The person's answer to the creation question, when it was asked.</param>
+    /// <param name="cancellationToken">Cancels the sign-in.</param>
+    /// <returns>What the code comes to.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Another account took the contact while this one's row was being locked: the caller's unit of work
+    /// rolls back, the code stays unused and the person enters it again (contract.md §5, "A lost answer").
+    /// </exception>
+    public async Task<SignInWithCodeOutcome> HandleAsync(
+        string? contact, string? code, CreationAnswer answer, CancellationToken cancellationToken = default)
+    {
+        var outcome = await SignInAsync(contact, code, answer, cancellationToken).ConfigureAwait(false);
+        Came(logger, outcome.GetType().Name);
+        return outcome;
+    }
+
+    private async Task<SignInWithCodeOutcome> SignInAsync(
+        string? text, string? code, CreationAnswer answer, CancellationToken cancellationToken)
+    {
+        // An unreadable contact received no code, so no code entered for it is right.
+        var reading = contacts.Read(text);
+        if (reading.IsFailure)
+            return new SignInWithCodeOutcome.Wrong();
+
+        // Nor does a malformed code reach the challenge (VerifyCodeHandler), not even to hold it: holding
+        // creates the row of a contact that never asked for a code.
+        if (!SignInCode.TryParse(code, out _))
+            return new SignInWithCodeOutcome.Wrong();
+
+        var contact = reading.Value;
+        var challenge = await challenges.HoldAsync(contact, cancellationToken).ConfigureAwait(false);
+        switch (verifier.Handle(challenge, code))
+        {
+            case VerifyCodeOutcome.Wrong:
+                return new SignInWithCodeOutcome.Wrong();
+
+            case VerifyCodeOutcome.Expired:
+                return new SignInWithCodeOutcome.Expired();
+
+            case VerifyCodeOutcome.Locked locked:
+                return new SignInWithCodeOutcome.Locked(locked.RetryAt);
+
+            case VerifyCodeOutcome.Correct when answer is CreationAnswer.Decline:
+                return new SignInWithCodeOutcome.Declined();
+
+            case VerifyCodeOutcome.Correct correct:
+                var account = await HolderAsync(contact, cancellationToken).ConfigureAwait(false);
+                var created = account is null;
+                if (account is null)
+                {
+                    if (answer is not CreationAnswer.Confirm)
+                        return new SignInWithCodeOutcome.CreationRequired();
+
+                    // Nobody is signed in yet: the person has no identifier before this account's.
+                    account = Account.Create(contact, Actor.Anonymous, clock);
+                    await accounts.AddAsync(account, cancellationToken).ConfigureAwait(false);
+                }
+
+                // At the instant it was verified: waiting for the account's row does not expire it.
+                challenge.Use(correct.VerifiedAt);
+                return new SignInWithCodeOutcome.SignedIn(account.Id, contact, created);
+
+            default:
+                throw new InvalidOperationException("A code came to an outcome the sign-in does not answer.");
+        }
+    }
+
+    /// <summary>The account that holds the contact, its row held, or null when none does.</summary>
+    private async Task<Account?> HolderAsync(Contact contact, CancellationToken cancellationToken)
+    {
+        var found = await accounts.FindByContactAsync(contact, cancellationToken).ConfigureAwait(false);
+        if (found is null)
+            return null;
+
+        await accounts.HoldAsync(found.Id, cancellationToken).ConfigureAwait(false);
+        var held = await accounts.FindByContactAsync(contact, cancellationToken).ConfigureAwait(false);
+        if (held is null || held.Id == found.Id)
+            return held;
+
+        MovedWhileLocking(logger);
+        throw new InvalidOperationException("The contact moved to another account while the sign-in locked the one that held it.");
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Sign-in with a code came to {Class}")]
+    private static partial void Came(ILogger logger, string @class);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Sign-in with a code failed: the contact moved to another account meanwhile")]
+    private static partial void MovedWhileLocking(ILogger logger);
+}

@@ -28,7 +28,8 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// which calls a service outside the database, it claims in a unit of work, calls with none, and records
 /// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim, TResult}(IServiceScopeFactory, CancellationToken)"/>). A job that
 /// throws has its unit of work rolled back by MicroKit, is logged at Error by its name, and the run goes on
-/// with the next job; the next run takes it again.
+/// with the next job; the next run takes it again. A job held back by the one that failed
+/// (<see cref="ScheduledJob.HeldBackBy"/>) does not run in that run either.
 /// </para>
 /// </remarks>
 internal sealed partial class Scheduler(
@@ -71,11 +72,21 @@ internal sealed partial class Scheduler(
         }
     }
 
-    /// <summary>One run: every job, in registration order, a failing one logged and passed over.</summary>
+    /// <summary>
+    /// One run: every job, in registration order, a failing one logged and passed over, with the jobs it
+    /// holds back.
+    /// </summary>
     internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
+        var failed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var job in Jobs)
         {
+            if (job.HeldBackBy is { } first && failed.Contains(first))
+            {
+                LogJobHeldBack(logger, job.Name, first);
+                continue;
+            }
+
             try
             {
                 await RunJobAsync(job, cancellationToken).ConfigureAwait(false);
@@ -88,6 +99,7 @@ internal sealed partial class Scheduler(
             catch (Exception exception)
 #pragma warning restore CA1031
             {
+                failed.Add(job.Name);
                 LogFailure(job.Name, exception);
             }
         }
@@ -243,4 +255,8 @@ internal sealed partial class Scheduler(
     [LoggerMessage(EventId = 2, Level = LogLevel.Error,
         Message = "The scheduled job {Job} failed with {Count} errors, the first database error attached; the next run takes it again.")]
     private static partial void LogAggregatedJobFailed(ILogger logger, string job, int count, Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information,
+        Message = "The scheduled job {Job} did not run, since {First} failed; the next run takes both again.")]
+    private static partial void LogJobHeldBack(ILogger logger, string job, string first);
 }

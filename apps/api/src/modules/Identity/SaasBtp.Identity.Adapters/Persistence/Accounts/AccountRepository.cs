@@ -84,6 +84,21 @@ internal sealed class AccountRepository(
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> HoldAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        if (context.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An account is held only in a unit of work's transaction.");
+
+        // Shared, as a sign-in reads the account's contacts and changes none: two sign-ins to one account
+        // do not wait for each other, and a unit of work that changes them, under for update, excludes both.
+        var held = await context.Database
+            .SqlQuery<Guid>($"select id as \"Value\" from identity.accounts where id = {account.Value} for share")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return held.Count == 1;
+    }
+
+    /// <inheritdoc />
     public ValueTask AddAsync(Account account, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(account);

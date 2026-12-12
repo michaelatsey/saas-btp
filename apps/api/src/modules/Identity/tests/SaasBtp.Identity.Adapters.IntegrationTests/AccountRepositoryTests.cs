@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
+using SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
@@ -32,6 +33,45 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
     private static readonly DateTimeOffset At = new DateTimeOffset(2026, 11, 29, 11, 42, 7, TimeSpan.FromHours(2)).AddTicks(1_234_560);
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// ADR-ARCH-057 decision 5 (e): a sign-in holds the account's row shared. It does not wait behind
+    /// another sign-in's hold, and waits behind a unit of work that changes the account.
+    /// </summary>
+    [Theory]
+    [InlineData("for share", false)]
+    [InlineData("for update", true)]
+    public async Task ADR_ARCH_057_Decision5_HoldingAnAccountWaitsOnlyBehindAChange(string held, bool waits)
+    {
+        var named = Rows.Named(database, "account-hold");
+        await using var module = ModuleServices.Start(named);
+        var account = await module.InUnitOfWorkAsync(services => CreateAsync(services, TwoWritings("email").Item1));
+        await using var other = await Held.BeginAsync(database.Identity);
+        await other.ExecuteAsync($"select id from identity.accounts where id = @id {held}", ("id", account.Id.Value));
+
+        var hold = module.InUnitOfWorkAsync(services =>
+            services.GetRequiredService<IAccountRepository>().HoldAsync(account.Id, TestContext.Current.CancellationToken).AsTask());
+        if (waits)
+        {
+            await Rows.WaitingOnALockAsync(database, Rows.ApplicationName(named));
+            await other.DisposeAsync();
+        }
+
+        Assert.True(await hold.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task HoldingAnAccountThatDoesNotExistAnswersFalseAndOutsideAUnitOfWorkIsRefused()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var none = AccountId.New(At);
+
+        Assert.False(await module.InUnitOfWorkAsync(services =>
+            services.GetRequiredService<IAccountRepository>().HoldAsync(none, TestContext.Current.CancellationToken).AsTask()));
+        await using var scope = module.Scope();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<IAccountRepository>().HoldAsync(none, TestContext.Current.CancellationToken).AsTask());
+    }
 
     [Theory]
     [InlineData("phone")]
