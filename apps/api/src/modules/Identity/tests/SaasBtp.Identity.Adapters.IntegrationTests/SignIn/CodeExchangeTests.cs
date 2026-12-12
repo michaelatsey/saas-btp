@@ -36,6 +36,7 @@ public sealed class CodeExchangeTests(IdentityDatabase database)
         Assert.Equal(2, (await IssuedTokensAsync(database, session)).Count);
         (await server.ExchangeAsync(signedIn.Code, signedIn.Verifier)).AssertRefused("invalid_grant");
         Assert.Equal(2, (await IssuedTokensAsync(database, session)).Count);
+        Assert.Equal("revoked", await Rows.AuthorizationStatusAsync(database, session));
     }
 
     [Theory]
@@ -75,7 +76,10 @@ public sealed class CodeExchangeTests(IdentityDatabase database)
         Assert.Empty(await IssuedTokensAsync(database, session));
     }
 
-    /// <summary>Two exchanges of one code, both past OpenIddict's validation before either redeems it: one answers tokens.</summary>
+    /// <summary>
+    /// Two exchanges of one code, both past OpenIddict's validation before either redeems it: one answers
+    /// tokens, and the other ends their session (ADR-ARCH-061 decision 7).
+    /// </summary>
     [Fact]
     public async Task TwoExchangesAtOnceRedeemTheCodeOnce()
     {
@@ -101,6 +105,7 @@ public sealed class CodeExchangeTests(IdentityDatabase database)
         Assert.NotEmpty(tokens.RefreshToken);
         Assert.Single(answers, answer => answer.Status != HttpStatusCode.OK).AssertRefused("invalid_grant");
         Assert.Equal(2, (await IssuedTokensAsync(database, session)).Count);
+        Assert.Equal("revoked", await Rows.AuthorizationStatusAsync(database, session));
     }
 
     [Fact]

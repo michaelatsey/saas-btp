@@ -27,6 +27,7 @@ public sealed class RevocationLockOrderTests(IdentityDatabase database)
         TokensByAuthorizations,
         AuthorizationsBySubject,
         AuthorizationsByIdentifiers,
+        ValidAuthorizationsByIdentifiers,
     }
 
     public enum Position
@@ -104,6 +105,51 @@ public sealed class RevocationLockOrderTests(IdentityDatabase database)
         Statements.AssertOnLockedIdentifiers(Assert.Single(gate.Statements, statement => Markers.UpdatesTokens(statement.Text) || Markers.UpdatesAuthorizations(statement.Text)));
     }
 
+    /// <summary>
+    /// ADR-ARCH-061 decision 8, "revokes it if it is still valid": the status is read under the lock. An
+    /// authorization revoked before, and one another transaction revokes while this one waits for it, keep
+    /// the version that revoked them; the valid one is revoked.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_061_Decision8_ARevocationOfValidAuthorizationsLeavesARevokedOneUnwritten()
+    {
+        var now = NowToTheMicrosecond();
+        var subject = Guid.NewGuid().ToString();
+        var revoked = await Rows.AuthorizationAsync(database, subject, "revoked", now);
+        var meanwhile = await Rows.AuthorizationAsync(database, subject, "valid", now);
+        var valid = await Rows.AuthorizationAsync(database, subject, "valid", now);
+        var revokedVersion = await VersionAsync(revoked);
+        var connectionString = Rows.Named(database, "revoke-valid");
+        await using var module = Module(connectionString, new FakeTimeProvider(now));
+
+        Task<long> revoking;
+        await using (var other = new NpgsqlConnection(database.Identity))
+        {
+            await other.OpenAsync(TestContext.Current.CancellationToken);
+            await using var transaction = await other.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await using var end = new NpgsqlCommand("update identity.authorizations set status = 'revoked' where id = @id", other, transaction);
+            end.Parameters.AddWithValue("id", meanwhile);
+            await end.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+            revoking = module.InUnitOfWorkAsync(services => Rows.Authorizations(services)
+                .RevokeValidByIdsAsync([revoked.ToString(), meanwhile.ToString(), valid.ToString()], TestContext.Current.CancellationToken).AsTask());
+            await Rows.WaitingOnALockAsync(database, Rows.ApplicationName(connectionString));
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        var count = await revoking.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, count);
+        Assert.Equal(revokedVersion, await VersionAsync(revoked));
+        Assert.NotEqual(await VersionAsync(valid), await VersionAsync(meanwhile));
+        foreach (var id in new[] { revoked, meanwhile, valid })
+            Assert.Equal("revoked", await Rows.AuthorizationStatusAsync(database, id));
+
+        // The transaction that wrote the row's current version.
+        async Task<string> VersionAsync(Guid id) =>
+            Assert.Single(await database.ReadAsSuperuserAsync("select xmin::text from identity.authorizations where id = @id", ("id", id)));
+    }
+
     private static async Task RevokeAsync(IServiceProvider services, Revocation revocation, string subject, List<Guid> sessions)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -123,6 +169,9 @@ public sealed class RevocationLockOrderTests(IdentityDatabase database)
                 break;
             case Revocation.AuthorizationsByIdentifiers:
                 await Rows.Authorizations(services).RevokeByIdsAsync([.. sessions.Select(id => id.ToString())], cancellationToken);
+                break;
+            case Revocation.ValidAuthorizationsByIdentifiers:
+                await Rows.Authorizations(services).RevokeValidByIdsAsync([.. sessions.Select(id => id.ToString())], cancellationToken);
                 break;
         }
     }

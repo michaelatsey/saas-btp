@@ -78,12 +78,7 @@ internal sealed class IdentityAuthorizationStore(
     /// <returns>The number of authorizations revoked.</returns>
     public async ValueTask<long> RevokeByIdsAsync(IReadOnlyCollection<string> identifiers, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(identifiers);
-        var keys = identifiers.Select(identifier =>
-        {
-            ArgumentException.ThrowIfNullOrEmpty(identifier, nameof(identifiers));
-            return ConvertIdentifierFromString(identifier);
-        }).ToArray();
+        var keys = KeysOf(identifiers);
         if (keys.Length == 0)
             return 0;
 
@@ -94,6 +89,36 @@ internal sealed class IdentityAuthorizationStore(
             where a.id = any({keys})
             order by a.id
             for update of a
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        return await RevokeLockedAsync(ids, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Revokes, of the authorizations named, those still valid: every row is locked as
+    /// <see cref="RevokeByIdsAsync"/> locks it, then its status is read under that lock, so that a session
+    /// another transaction has ended, while this one waited included, is not written again (ADR-ARCH-061
+    /// decision 8).
+    /// </summary>
+    /// <param name="identifiers">The authorizations' identifiers.</param>
+    /// <param name="cancellationToken">Propagates notification that operations should be cancelled.</param>
+    /// <returns>The number of authorizations revoked.</returns>
+    public async ValueTask<long> RevokeValidByIdsAsync(IReadOnlyCollection<string> identifiers, CancellationToken cancellationToken)
+    {
+        var keys = KeysOf(identifiers);
+        if (keys.Length == 0)
+            return 0;
+
+        var ids = await sql.SqlQueryAsync<Guid>(
+            $"""
+            -- saasbtp: revoke valid authorizations by identifiers
+            with held as materialized (
+                select a.id, a.status from identity.authorizations a
+                where a.id = any({keys})
+                order by a.id
+                for update of a)
+            select h.id as "Value" from held h where h.status = {Statuses.Valid}
             """,
             cancellationToken).ConfigureAwait(false);
 
@@ -152,6 +177,16 @@ internal sealed class IdentityAuthorizationStore(
     /// <summary>Refused (ADR-ARCH-061 decision 1): it deletes the authorization's tokens in bulk.</summary>
     public override ValueTask DeleteAsync(OpenIddictEntityFrameworkCoreAuthorization<Guid> authorization, CancellationToken cancellationToken) =>
         throw ExcludedStatement.Refused(nameof(IdentityAuthorizationStore), nameof(DeleteAsync));
+
+    private Guid[] KeysOf(IReadOnlyCollection<string> identifiers)
+    {
+        ArgumentNullException.ThrowIfNull(identifiers);
+        return [.. identifiers.Select(identifier =>
+        {
+            ArgumentException.ThrowIfNullOrEmpty(identifier, nameof(identifiers));
+            return ConvertIdentifierFromString(identifier);
+        })];
+    }
 
     /// <summary>Sets the locked authorizations revoked, in one statement on exactly their identifiers.</summary>
     private async ValueTask<long> RevokeLockedAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)

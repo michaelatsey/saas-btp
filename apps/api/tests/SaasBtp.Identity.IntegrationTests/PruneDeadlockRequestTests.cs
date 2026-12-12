@@ -9,17 +9,16 @@ namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
 /// ADR-ARCH-061 decision 6 (#356 Done when 8): a request made to fail with a deadlock against the prune is
-/// answered 500, logged, and commits nothing, and the prune commits.
+/// answered 500, logged, and commits nothing, and the prune commits. The request revokes tokens as a redeemed
+/// token presented again does, so decision 8 applies to it: its sessions are then ended, each by a unit of
+/// work of its own (#357).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The request unit of work on <c>main</c> is <see cref="OpenIddictUnitOfWorkMiddleware"/>'s, around the
-/// token endpoint; no handler on <c>main</c> locks token or authorization rows yet (the revocations of
-/// OpenIddict's <c>ValidateTokenEntry</c> need the stored codes and refresh tokens of #272 and #273, and
-/// the units of work that end sessions are #274, #281, #282 and #287; the revocation inside OpenIddict's
-/// catch, event 6229, is #357's). So the test runs the real middleware and the Identity module in an
-/// in-process Kestrel on loopback, its pipeline as <c>Program.cs</c> builds it (the middleware, then
-/// authentication, no exception handler), with an endpoint of its own at the token path.
+/// The test runs the real middleware and the Identity module in an in-process Kestrel on loopback, its
+/// pipeline as <c>Program.cs</c> builds it (the middleware, then authentication, no exception handler
+/// middleware), with an endpoint of its own at the token path: OpenIddict's server is not registered, and
+/// <see cref="PresentedAgainRequestTests"/> runs the presentations themselves through it.
 /// </para>
 /// <para>
 /// In the request's unit of work, the endpoint revokes the tokens of session S2 (a write that must not
@@ -37,6 +36,7 @@ public sealed class PruneDeadlockRequestTests(ReadinessDatabase database) : ICla
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
     private static readonly string[] OneValid = ["valid"];
     private static readonly string[] TwoValid = ["valid", "valid"];
+    private static readonly string[] TwoRevoked = ["revoked", "revoked"];
 
     [Fact]
     public async Task ARequestDeadlockedAgainstThePruneIsAnswered500AndCommitsNothing()
@@ -132,8 +132,10 @@ public sealed class PruneDeadlockRequestTests(ReadinessDatabase database) : ICla
         Assert.Equal(
             OneValid,
             await ReadAsync(databases.SuperuserConnectionString, "select status from identity.tokens where id = @id", ("id", kept)));
+        // The tokens above show that the request committed nothing; the units of work of their own did end
+        // the two sessions it had recorded.
         Assert.Equal(
-            TwoValid,
+            TwoRevoked,
             await ReadAsync(
                 databases.SuperuserConnectionString, "select status from identity.authorizations where id = any(@ids)", ("ids", new[] { session, otherSession })));
 

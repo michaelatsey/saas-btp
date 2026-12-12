@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Diagnostics;
+
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
@@ -54,6 +56,51 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
         Assert.Empty(client.ToArray());
     }
 
+    /// <summary>
+    /// ADR-ARCH-061 decision 8: once the unit of work has ended without committing, the registered exception
+    /// handlers are given its exception, with a token the client's disconnection does not cancel, and the
+    /// exception goes on, whatever they answer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AUnitOfWorkThatDoesNotCommitIsGivenToTheExceptionHandlers(bool atCommit)
+    {
+        var unitOfWork = new RecordingUnitOfWork { FailCommit = atCommit };
+        var handler = new RecordingExceptionHandler(unitOfWork);
+        var context = Context(OpenIddictServer.TokenPath, unitOfWork, new MemoryStream(), handler);
+        context.RequestAborted = new CancellationToken(canceled: true);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenIddictUnitOfWorkMiddleware(
+            _ => atCommit ? Task.CompletedTask : throw new InvalidOperationException("Downstream failure.")).InvokeAsync(context));
+
+        var (given, ended, cancelled) = Assert.Single(handler.Calls);
+        Assert.Same(failure, given);
+        Assert.True(ended, "The handler ran inside the unit of work.");
+        Assert.False(cancelled);
+    }
+
+    /// <summary>A client gone once the unit of work has committed is no failure of it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACommittedUnitOfWorkIsNotGivenToTheExceptionHandlers(bool clientGone)
+    {
+        var unitOfWork = new RecordingUnitOfWork();
+        var handler = new RecordingExceptionHandler(unitOfWork);
+        var context = Context(OpenIddictServer.TokenPath, unitOfWork, new MemoryStream(), handler);
+        context.RequestAborted = new CancellationToken(clientGone);
+        var middleware = new OpenIddictUnitOfWorkMiddleware(request => request.Response.Body.WriteAsync(Answer, TestContext.Current.CancellationToken).AsTask());
+
+        if (clientGone)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => middleware.InvokeAsync(context));
+        else
+            await middleware.InvokeAsync(context);
+
+        Assert.True(unitOfWork.Committed);
+        Assert.Empty(handler.Calls);
+    }
+
     /// <summary>On the module's own unit of work, a row written before an exception is rolled back.</summary>
     [Fact]
     public async Task AnExceptionRollsBackWhatTheRequestWrote()
@@ -87,10 +134,12 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
         Assert.Equal(0L, await count.ExecuteScalarAsync(TestContext.Current.CancellationToken));
     }
 
-    private static DefaultHttpContext Context(string path, ITransactionalUnitOfWork unitOfWork, Stream client)
+    private static DefaultHttpContext Context(string path, ITransactionalUnitOfWork unitOfWork, Stream client, IExceptionHandler? handler = null)
     {
-        var services = new ServiceCollection().AddSingleton(unitOfWork).BuildServiceProvider();
-        var context = new DefaultHttpContext { RequestServices = services };
+        var services = new ServiceCollection().AddSingleton(unitOfWork);
+        if (handler is not null)
+            services.AddSingleton(handler);
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.Request.Path = path;
         context.Response.Body = client;
         return context;
@@ -103,10 +152,20 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
 
         public bool Committed { get; private set; }
 
+        /// <summary>Whether the operation and its commit, or its failure, are over.</summary>
+        public bool Ended { get; private set; }
+
         public async Task ExecuteAsync<TState>(Func<TState, CancellationToken, Task> operation, TState state, CancellationToken ct = default)
         {
-            await operation(state, ct);
-            Commit();
+            try
+            {
+                await operation(state, ct);
+                Commit();
+            }
+            finally
+            {
+                Ended = true;
+            }
         }
 
         public async Task<TResult> ExecuteAsync<TState, TResult>(Func<TState, CancellationToken, Task<TResult>> operation, TState state, CancellationToken ct = default)
@@ -128,6 +187,18 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
             }
 
             Committed = true;
+        }
+    }
+
+    /// <summary>Records each exception it is given, whether the unit of work was over, and whether its token was cancelled.</summary>
+    private sealed class RecordingExceptionHandler(RecordingUnitOfWork unitOfWork) : IExceptionHandler
+    {
+        public List<(Exception Given, bool Ended, bool Cancelled)> Calls { get; } = [];
+
+        public ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+        {
+            Calls.Add((exception, unitOfWork.Ended, cancellationToken.IsCancellationRequested));
+            return ValueTask.FromResult(true);
         }
     }
 
