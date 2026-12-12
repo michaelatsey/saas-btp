@@ -28,6 +28,7 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
+!.pnpmfile.mjs
 !apps/web/package.json
 !apps/web/next.config.ts
 !apps/web/tsconfig.json

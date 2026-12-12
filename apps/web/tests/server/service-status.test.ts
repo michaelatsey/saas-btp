@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readApiStatus } from "../../src/server/api-status";
+import { readApiStatus } from "../../src/server/data/service-status";
 import { createServerClients } from "../../src/server/clients";
 
 const config = { apiBaseUrl: "https://api.example.test", identityBaseUrl: "https://id.example.test" };

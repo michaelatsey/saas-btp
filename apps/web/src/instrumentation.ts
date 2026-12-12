@@ -3,7 +3,7 @@
 // every request with a 500: it never serves a page with a missing or malformed base URL.
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { readServerConfig } = await import("./server/config");
+    const { readServerConfig } = await import("@/server/config");
     readServerConfig();
   }
 }
