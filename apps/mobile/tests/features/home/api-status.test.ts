@@ -1,5 +1,5 @@
-import { readApiStatus } from "../src/api-status";
-import { createClients } from "../src/clients";
+import { createClients } from "@/clients";
+import { readApiStatus } from "@/features/home/api-status";
 
 const config = { apiBaseUrl: "http://api.test", identityBaseUrl: "http://identity.test" };
 

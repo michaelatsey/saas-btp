@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { formatHex, parse, toGamut, wcagContrast } from "culori";
 
-import { buildThemes, checkFonts, COLOUR_KEYS, themes, toNativeColour, toNativeRadius } from "../src/theme/theme";
+import { buildThemes, checkFonts, COLOUR_KEYS, themes, toNativeColour, toNativeRadius } from "@/theme/theme";
 
 // The theme the application draws is the conversion of design/registry.json, read here from the file
 // itself, and every pair it draws meets the field interface rules' ratios (rule 2) as converted.

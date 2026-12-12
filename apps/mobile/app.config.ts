@@ -4,8 +4,8 @@ import "tsx/cjs";
 
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-import { PRODUCT_NAME } from "./config/product";
 import { resolveAppConfig } from "./config/resolve";
+import { PRODUCT_NAME } from "./src/config/product";
 
 // The field application's config (ADR-ARCH-059 decisions 1 and 2): Android only, a development
 // build, one variant per environment (config/resolve.ts). No colour here: the theme comes from
@@ -27,6 +27,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // The web platform only for the screen check (e2e/), never shipped.
     platforms: process.env.SCREEN_CHECK === "1" ? ["android", "web"] : ["android"],
     userInterfaceStyle: "automatic",
+    // Expo Router (ADR-ARCH-069 decision 1), without its debugging route. No `scheme`: the router
+    // starts without one, and the sign-in returns through an https App Link (ADR-ARCH-059 decision 5).
+    plugins: [["expo-router", { sitemap: false }]],
+    experiments: { typedRoutes: true },
     android: {
       package: resolved.androidPackage,
     },

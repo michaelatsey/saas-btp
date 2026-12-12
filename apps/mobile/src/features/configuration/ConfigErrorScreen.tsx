@@ -1,11 +1,11 @@
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useTheme } from "../theme/theme";
-import { ConnectionBar } from "../ui/ConnectionBar";
-import { BODY_TEXT, SPACE, TITLE_TEXT } from "../ui/field";
+import { useTheme } from "@/theme/theme";
+import { ConnectionBar } from "@/ui/ConnectionBar";
+import { BODY_TEXT, SPACE, TITLE_TEXT } from "@/ui/field";
 
-// Shown when the build carries no valid address (src/config.ts); the variable is named in the log.
+// Shown when the build carries no valid address (src/config/runtime-config.ts); the variable is named in the log.
 // The connection bar stays visible, as on every screen; there is nothing to do here but say so, so
 // the screen offers no action.
 export function ConfigErrorScreen() {

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { useTheme } from "../theme/theme";
+import { useTheme } from "@/theme/theme";
 import { BODY_TEXT, ICON } from "./field";
 import type { Status } from "./status";
 

@@ -4,11 +4,12 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
 
-import type { ApiStatus } from "../src/api-status";
-import { HomeScreen } from "../src/screens/HomeScreen";
-import { type Mode, ThemeModeContext, themes } from "../src/theme/theme";
-import { BODY_TEXT, ICON, MAIN_ACTION_HEIGHT } from "../src/ui/field";
-import { CONNECTION, SERVICE, type Status, SYNC } from "../src/ui/status";
+import type { ApiStatus } from "@/features/home/api-status";
+import { HomeScreen } from "@/features/home/HomeScreen";
+import { SERVICE } from "@/features/home/service-status";
+import { type Mode, ThemeModeContext, themes } from "@/theme/theme";
+import { BODY_TEXT, ICON, MAIN_ACTION_HEIGHT } from "@/ui/field";
+import { CONNECTION, type Status, SYNC } from "@/ui/status";
 
 const client = {} as Client;
 const netInfo = useNetInfo as jest.MockedFunction<typeof useNetInfo>;

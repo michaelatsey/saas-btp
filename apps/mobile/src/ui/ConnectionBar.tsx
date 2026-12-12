@@ -1,7 +1,7 @@
 import { useNetInfo } from "@react-native-community/netinfo";
 import { StyleSheet, Text, View } from "react-native";
 
-import { useTheme } from "../theme/theme";
+import { useTheme } from "@/theme/theme";
 import { BODY_TEXT, SPACE } from "./field";
 import { CONNECTION, connectionState, SYNC } from "./status";
 import { StatusBadge } from "./StatusBadge";

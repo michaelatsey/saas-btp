@@ -2,7 +2,7 @@ import { LoaderCircle } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 
-import { useTheme } from "../theme/theme";
+import { useTheme } from "@/theme/theme";
 import { BODY_TEXT, ICON, MAIN_ACTION_HEIGHT } from "./field";
 
 type Props = { label: string; onPress: () => void; busy?: boolean; testID?: string };
