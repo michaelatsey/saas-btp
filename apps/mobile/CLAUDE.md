@@ -156,15 +156,31 @@ spends a build of the Free plan's monthly quota.
 
 - An app change whose CI mobile run on main failed is not delivered by a later run that skips: re-run
   that CI run once it passes. If the fix is a later commit outside those paths, the re-run still
-  fails: run the interactive staging build below, or deliver with the next change under those paths.
+  fails: run the staging build below from main, or deliver with the next change under those paths.
   A push whose range cannot be known skips and logs why; the same recovery applies.
+- The staging build, the same script in the workflow and by hand (logged in to Expo):
+
+  ```bash
+  EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile run build:staging
+  ```
+
+  It runs `eas build` inside `eas env:exec preview`
+  (https://docs.expo.dev/eas/environment-variables/usage/): EAS CLI evaluates `app.config.ts` a first
+  time before it loads the EAS environment's variables, and the staging variant refuses to resolve
+  without its addresses. `env:exec` evaluates the config before it has them too, so it runs in the
+  development variant, and only the build in the staging one. The addresses come from EAS's `preview`
+  environment alone: the script drops those of the shell, so one missing there stops the build.
+  `tests/staging-build.test.ts` runs the script against a stand-in for `eas`.
 - The maintainer's steps, once: create the Expo account and project, read its project ID; set
   `API_BASE_URL`, `IDENTITY_BASE_URL` (plain text, https) and `EAS_PROJECT_ID` in EAS's `preview`
   environment; run the first staging build interactively from main, so that EAS creates the Android
-  keystore:
+  keystore. `--non-interactive` stays on `env:exec`, which otherwise pipes the build's output and
+  leaves its questions without a terminal:
 
   ```bash
-  APP_VARIANT=staging EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile exec eas build --platform android --profile staging
+  EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile exec \
+    env -u API_BASE_URL -u IDENTITY_BASE_URL APP_VARIANT=development \
+    eas env:exec --non-interactive preview 'APP_VARIANT=staging eas build --platform android --profile staging'
   ```
 
   then create `EXPO_TOKEN` (Bitwarden first), and set it as the secret and `EAS_PROJECT_ID` as a

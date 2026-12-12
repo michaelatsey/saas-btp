@@ -15,13 +15,13 @@ name: Deliver mobile to staging
 # - an app change whose CI mobile run on main failed: re-run that run once it passes; its success
 #   delivers that commit. When the fix is a later commit outside the gate's paths (this workflow,
 #   ci-mobile.yml, apps/web/e2e/rules.ts, the lockfile, scripts/ci), the re-run still fails and the
-#   later run skips: the maintainer's interactive staging build, or the next change under
+#   later run skips: the maintainer's own run of the staging build, or the next change under
 #   apps/mobile/, a client package or design/registry.json, delivers it (apps/mobile/CLAUDE.md);
 # - a push whose range cannot be known (no previous commit): the gate skips and logs why; the same
 #   recovery applies.
 # Known limit: two app changes whose CI runs finish in reverse order leave the newest APK built from
-# the older commit (unlike ADR-ARCH-030 decision 15 for the API); the next app change or an
-# interactive build corrects it.
+# the older commit (unlike ADR-ARCH-030 decision 15 for the API); the next app change or the
+# maintainer's own run of the staging build corrects it.
 #
 # A workflow_run run takes this file, GITHUB_REF and GITHUB_SHA from the default branch, not from
 # the triggering run: the commit built is the triggering run's head_sha.
@@ -121,16 +121,14 @@ jobs:
         run: |
           [ -n "$EAS_PROJECT_ID" ] || { echo "::error::EAS_PROJECT_ID is not set in the mobile-staging Environment (apps/mobile/CLAUDE.md, Delivery)"; exit 1; }
 
-      # EAS CLI evaluates app.config.ts on this machine before it uploads: the selected EAS
-      # environment's plain-text and sensitive variables (API_BASE_URL, IDENTITY_BASE_URL) are
-      # available when it resolves the build configuration, secret ones are not
-      # (https://docs.expo.dev/eas/environment-variables/usage/). APP_VARIANT is set here
-      # explicitly, as the interactive build sets it, so the config resolves to the staging
-      # application ID whatever reaches that evaluation from eas.json's profile env.
+      # The script runs `eas build` inside `eas env:exec preview`: EAS CLI evaluates app.config.ts a
+      # first time before it loads the EAS environment's variables, and the staging variant has no
+      # address without them (apps/mobile/CLAUDE.md, Delivery). The addresses live in EAS's preview
+      # environment only. The script sets APP_VARIANT for each of the two commands: do not set it
+      # here. env:exec prints nothing when it fails by itself: a failure without a message may be
+      # that it could not read the environment's variables.
       - name: Trigger the EAS build (staging; a green step means "build triggered")
-        working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
-          APP_VARIANT: staging
-        run: pnpm exec eas build --platform android --profile staging --non-interactive --no-wait
+        run: pnpm --filter @saas-btp/mobile run build:staging
