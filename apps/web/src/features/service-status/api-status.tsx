@@ -1,8 +1,7 @@
 import { CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 import { connection } from "next/server";
 
-import { readApiStatus } from "@/server/api-status";
-import { serverClients } from "@/server/clients";
+import { readApiStatus } from "@/server/data/service-status";
 
 // A status is shown by its colour, an icon and a French word, never by colour alone
 // (design/field-interface-rules.md). The icon and the word are drawn in `<status>-foreground` on
@@ -25,8 +24,7 @@ const STATUS = {
 export async function ApiStatus() {
   // Read at request time: the status is never prerendered.
   await connection();
-  const clients = serverClients();
-  const status = await readApiStatus(clients.api);
+  const status = await readApiStatus();
   const { Icon, word, sentence, className } = STATUS[status];
   return (
     <div className="flex flex-col gap-3" data-api-status={status}>

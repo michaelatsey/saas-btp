@@ -9,9 +9,9 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
   },
   // As create-next-app 16.5.0 generates them: Cache Components, under which a component that reads
-  // request-time data calls `connection()` inside `<Suspense>` (src/components/api-status.tsx), and
-  // links that prefetch only a route's static parts (Next.js docs, cacheComponents and
-  // partialPrefetching).
+  // request-time data calls `connection()` inside `<Suspense>`
+  // (src/features/service-status/api-status.tsx), and links that prefetch only a route's static parts
+  // (Next.js docs, cacheComponents and partialPrefetching).
   cacheComponents: true,
   partialPrefetching: true,
   // The client packages export TypeScript source; Turbopack transpiles workspace packages by itself,

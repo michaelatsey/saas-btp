@@ -1,8 +1,4 @@
-import { Suspense } from "react";
-
-import { ApiStatus, ApiStatusPending } from "@/components/api-status";
-import { RecheckButton } from "@/components/recheck-button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { ServiceStatusCard } from "@/features/service-status/service-status-card";
 import { PRODUCT_NAME } from "@/lib/product";
 
 export default function Home() {
@@ -15,21 +11,7 @@ export default function Home() {
           Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.
         </p>
       </header>
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2 className="text-xl font-semibold">État du service</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Suspense fallback={<ApiStatusPending />}>
-            <ApiStatus />
-          </Suspense>
-        </CardContent>
-        <CardFooter className="bg-card">
-          <RecheckButton />
-        </CardFooter>
-      </Card>
+      <ServiceStatusCard />
     </main>
   );
 }

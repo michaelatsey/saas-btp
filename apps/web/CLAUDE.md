@@ -11,6 +11,36 @@ Run every command from the repository root.
 Read `design/field-interface-rules.md` before writing or changing a screen. Each rule names the
 check that enforces it; the rules no tool checks are verified on the pull request's screenshots.
 
+## Code organization
+
+ADR-ARCH-070 decides where each file goes, what it may import and the patterns; read it before adding
+a screen.
+
+| Folder | Holds | May import |
+|---|---|---|
+| `src/app/` | Routes only: Next.js's routing and metadata files, and `globals.css`. A page composes features; it reads no data itself, `generateMetadata` excepted | `app` without its `route.ts` files, `features`, `components`, `lib`, `server/data` |
+| `src/app/**/route.ts` | Route Handlers | `server`, `lib` |
+| `src/features/<feature>/` | The components of one business process's screens, named by its slug (`docs/business-processes/BP-XXX-<slug>/`), flat | its own folder, `components`, `lib`, `server/data`; never another feature |
+| `src/components/` | Shared interface: `ui/` (shadcn/ui), `hooks/` | `components`, `lib` |
+| `src/lib/` | Values and functions for both sides, with no React | `lib` |
+| `src/server/` | Server-only code; `data/<feature>.ts` is the data access layer, the only part a screen imports | `server`, `lib`, the generated clients |
+| `src/proxy.ts`, `src/instrumentation.ts` | Next.js's root files | `server`, `lib` |
+| `tests/<area>/`, `e2e/` | Unit tests by area of `src/`; screen and built-server tests | anything but the generated clients |
+
+- `import-boundaries.mjs` holds the last column; the lint fails on an import that crosses it, and
+  `tests/architecture/` on a file outside these folders. Write a module specifier as a plain string,
+  in the tests too: any other form is refused. A comment in a file disables no ESLint rule: write an
+  exception in `eslint.config.mjs`.
+- Read in an `async` Server Component under `<Suspense>`, through `src/server/data/`. A data function
+  that reads for a person reads the session itself, on every call, and returns only what the screen
+  shows.
+- Change state from a Client Component, through the BFF's Route Handlers, in a transition, then
+  `router.refresh()`. Return expected failures as values; throw the others to `error.tsx`.
+- Files in kebab-case; `@/` from one folder of the table to another, a relative path within one; no
+  `index` file that only re-exports.
+- `dependencies` holds what `src/` imports and what `next start` runs, `devDependencies` the rest. The
+  root `.pnpmfile.mjs` keeps Playwright out of the production install.
+
 ## Build and test
 
 ```bash
