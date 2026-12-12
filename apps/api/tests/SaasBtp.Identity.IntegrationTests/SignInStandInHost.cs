@@ -60,8 +60,9 @@ internal sealed class SignInStandInHost(
         return client;
     }
 
-    /// <summary>Sends the field client's authorization request, signed in to <paramref name="account"/>.</summary>
-    public static async Task<StandInAuthorization> AuthorizeAsync(HttpClient client, Guid account, string contact)
+    /// <summary>Sends the field client's authorization request for <paramref name="scope"/>, signed in to <paramref name="account"/>.</summary>
+    public static async Task<StandInAuthorization> AuthorizeAsync(
+        HttpClient client, Guid account, string contact, string scope = "offline_access api identity sync")
     {
         var verifier = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
         var query = QueryString.Create(new Dictionary<string, string?>
@@ -69,7 +70,7 @@ internal sealed class SignInStandInHost(
             ["response_type"] = "code",
             ["client_id"] = ClientId,
             ["redirect_uri"] = HostSettings.FieldRedirectUri,
-            ["scope"] = "offline_access api identity sync",
+            ["scope"] = scope,
             ["state"] = "state",
             ["code_challenge"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
             ["code_challenge_method"] = "S256",
@@ -91,7 +92,8 @@ internal sealed class SignInStandInHost(
         using var content = new FormUrlEncodedContent(form);
         using var response = await client.PostAsync(new Uri(OpenIddictServer.TokenPath, UriKind.Relative), content, TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        if (body.Length == 0)
+        // No body, or the text of the exception page Development adds to a 500.
+        if (response.Content.Headers.ContentType?.MediaType != "application/json")
             return (response.StatusCode, null);
         using var document = JsonDocument.Parse(body);
         return (response.StatusCode, document.RootElement.Clone());

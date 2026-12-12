@@ -19,11 +19,15 @@ internal sealed class InProcessServer : IDisposable
         provider.GetRequiredService<IOptions<OpenIddictServerAspNetCoreOptions>>().Value;
 
     /// <summary>Registers the server in Development with these signing certificates and one valid encryption certificate.</summary>
-    public static InProcessServer Start(params TestCertificate[] signing)
+    public static InProcessServer Start(params TestCertificate[] signing) => Start(syncAudience: null, signing);
+
+    /// <summary>The same server, with <paramref name="syncAudience"/> as its sync audience setting.</summary>
+    public static InProcessServer Start(string? syncAudience, params TestCertificate[] signing)
     {
         var settings = new Dictionary<string, string?>
         {
             ["Identity:EncryptionCertificates:0"] = TestCertificates.Encryption().Bundle,
+            ["Identity:SyncAudience"] = syncAudience,
         };
         for (var index = 0; index < signing.Length; index++)
         {

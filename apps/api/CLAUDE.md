@@ -119,6 +119,22 @@ project in a deployment:
   (ID0085, ID0086), with no valid encryption certificate (ID0087), or with a certificate bearing the
   subject of OpenIddict's development certificates.
 - OpenIddict requires HTTPS outside Development; a local run in Development is accepted over http.
+- `POST /connect/token` answers two grants, in one transaction per request. The code exchange gives an
+  access token whose only audience is `saasbtp-api`. The refresh gives one audience by its `scope`:
+  `identity` alone, `saasbtp-identity`; `sync` alone, the sync audience; any other, `saasbtp-api`; the
+  next refresh token keeps every scope granted at the exchange (ADR-ARCH-057 decision 2, ADR-ARCH-059
+  decisions 4 and 9). Every refresh token of a session expires 30 days after the sign-in. A refresh for
+  a session that has ended or an account that no longer exists is refused `invalid_grant`. A refresh
+  token is accepted again for 30 seconds after its first use; reused later, it ends its session
+  (ADR-ARCH-044 decisions 3 and 4). Both hold while its entry is in the store: the scheduler prunes a
+  used one created more than 14 days ago, and it is then refused and ends nothing (#417).
+- `Identity__SyncAudience`, not a secret: the audience the PowerSync service requires (ADR-ARCH-059
+  decision 9). Unset or blank, a refresh with `scope=sync` is refused `invalid_scope` and every other
+  one is answered. In every environment, an audience with white space in it, or equal to
+  `saasbtp-api` or `saasbtp-identity` whatever its case and trailing slashes, refuses the start,
+  naming the setting.
+- OpenIddict's log categories never go below `Debug`, whatever `Logging__LogLevel__*` says: at `Trace`
+  it writes the raw tokens it validates and issues (`Server/TokenLogFloor.cs`, contract.md section 6).
 
 - The compose database gives `saasbtp_identity` no password (`20-role-passwords.sh` sets the
   other two): the role cannot log in locally, and a local run of the identity host answers

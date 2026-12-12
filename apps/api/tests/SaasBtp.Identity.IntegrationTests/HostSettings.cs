@@ -10,6 +10,9 @@ internal static class HostSettings
 
     public const string RedirectUri = "Identity__FieldClient__RedirectUri";
 
+    /// <summary>The audience of the tokens PowerSync accepts (ADR-ARCH-059 decision 9).</summary>
+    public const string SyncAudience = "Identity__SyncAudience";
+
     /// <summary>The address of the proxy in front of the host, required outside Development (#269).</summary>
     public const string KnownProxy = "ClientAddress__KnownProxy";
 

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using SaasBtp.Identity.Adapters.Scheduling;
@@ -46,7 +47,7 @@ public sealed class AuthorizationCodes
 /// It runs the real <c>AddIdentityModule</c>, OpenIddict's server with what the flow needs and no more,
 /// and two pass-throughs: the authorization endpoint's stands for the sign-in pages and calls
 /// <see cref="AuthorizationSignIn"/> with the contact, the code and the answer a test gives in headers; the
-/// token endpoint's signs the code's principal in unchanged. It shows nothing of the host's own settings
+/// token endpoint's signs the code's or the refresh token's principal in unchanged. It shows nothing of the host's own settings
 /// (audience, lifetimes, certificates, scopes removed): <c>SaasBtp.Identity.IntegrationTests</c> does.
 /// </para>
 /// <para>
@@ -83,11 +84,14 @@ internal sealed class SignInServer : IAsyncDisposable
 
     private readonly WebApplication _app;
 
-    private SignInServer(WebApplication app, FakeTimeProvider clock, string applicationName)
+    private readonly string _connectionString;
+
+    private SignInServer(WebApplication app, FakeTimeProvider clock, string connectionString)
     {
         _app = app;
+        _connectionString = connectionString;
         Clock = clock;
-        ApplicationName = applicationName;
+        ApplicationName = OpenIddictStores.Rows.ApplicationName(connectionString);
     }
 
     /// <summary>The clock of OpenIddict's server and of the module: a day after the previous server's start.</summary>
@@ -138,7 +142,7 @@ internal sealed class SignInServer : IAsyncDisposable
         configure?.Invoke(builder.Services);
 
         var app = builder.Build();
-        var server = new SignInServer(app, clock, OpenIddictStores.Rows.ApplicationName(connectionString));
+        var server = new SignInServer(app, clock, connectionString);
         app.Use(server.InUnitOfWorkAsync);
         app.UseAuthentication();
         app.MapGet(AuthorizationPath, server.AuthorizeAsync);
@@ -217,6 +221,37 @@ internal sealed class SignInServer : IAsyncDisposable
         if (verifier is not null)
             form["code_verifier"] = verifier;
 
+        return await TokenAsync(form);
+    }
+
+    /// <summary>Refreshes with <paramref name="refreshToken"/>, for <paramref name="scope"/> when given.</summary>
+    public Task<TokenAnswer> RefreshAsync(string refreshToken, string? scope = null)
+    {
+        var form = new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["client_id"] = ClientId,
+            ["refresh_token"] = refreshToken,
+        };
+        if (scope is not null)
+            form["scope"] = scope;
+
+        return TokenAsync(form);
+    }
+
+    /// <summary>
+    /// Stops the server and closes its pool: each server has one of its own, whose idle connections would
+    /// otherwise stay open and count against the shared database's limit for the tests that follow.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        await using var connection = new NpgsqlConnection(_connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    private async Task<TokenAnswer> TokenAsync(Dictionary<string, string> form)
+    {
         using var client = _app.GetTestClient();
         using var content = new FormUrlEncodedContent(form);
         using var response = await client.PostAsync(new Uri(TokenPath, UriKind.Relative), content, TestContext.Current.CancellationToken);
@@ -225,12 +260,10 @@ internal sealed class SignInServer : IAsyncDisposable
         return new TokenAnswer(response.StatusCode, document.RootElement.Clone());
     }
 
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
-
     private static async Task ExchangeAsync(HttpContext context)
     {
-        var code = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-        await context.SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, code.Principal!);
+        var presented = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        await context.SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, presented.Principal!);
     }
 
     private async Task AuthorizeAsync(HttpContext context)

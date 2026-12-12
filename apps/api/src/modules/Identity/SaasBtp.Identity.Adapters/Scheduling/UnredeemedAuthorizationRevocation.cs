@@ -22,7 +22,7 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// It finds one such authorization without a lock, locks it (g) <c>for update</c>, then reads the condition
 /// again in a statement of its own: an exchange may have committed while the lock was awaited. It revokes
 /// only if the condition still holds, and a run that finds none takes no lock at all. An exchange holds
-/// the authorization <c>for share</c> until it commits (<see cref="SignIn.CodeExchangeCheck"/>), so
+/// the authorization <c>for share</c> until it commits (<see cref="SignIn.SessionCheck"/>), so
 /// whichever of the two takes it first decides. The job locks no token (f): with the exchange, which takes (f) then (g), it
 /// forms no cycle (ADR-ARCH-057 decision 5).
 /// </para>

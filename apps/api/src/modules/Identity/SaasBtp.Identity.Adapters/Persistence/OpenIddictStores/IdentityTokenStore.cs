@@ -50,7 +50,8 @@ internal sealed class IdentityTokenStore(
     IOpenIddictEntityFrameworkCoreContext context,
     IOptionsMonitor<OpenIddictEntityFrameworkCoreOptions> options,
     IUnitOfWorkSqlQuery<IdentityStoreDbContext> sql,
-    OpenIddictPruneBatch batch)
+    OpenIddictPruneBatch batch,
+    RevokedChains revoked)
     : OpenIddictEntityFrameworkCoreTokenStore<
         OpenIddictEntityFrameworkCoreToken<Guid>,
         OpenIddictEntityFrameworkCoreApplication<Guid>,
@@ -59,12 +60,14 @@ internal sealed class IdentityTokenStore(
 {
     /// <summary>
     /// Revokes every token of the authorization that is not revoked, as OpenIddict 7.9.0's statement
-    /// (line 862) selects them, its rows locked first in ascending identifier.
+    /// (line 862) selects them, its rows locked first in ascending identifier. The authorization is recorded
+    /// in <see cref="RevokedChains"/> before the statement runs (ADR-ARCH-061 decision 8).
     /// </summary>
     public override async ValueTask<long> RevokeByAuthorizationIdAsync(string identifier, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(identifier);
         var key = ConvertIdentifierFromString(identifier);
+        revoked.Record(identifier);
 
         var ids = await sql.SqlQueryAsync<Guid>(
             $"""
