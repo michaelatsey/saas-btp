@@ -28,6 +28,7 @@ public sealed class RevocationLockOrderTests(IdentityDatabase database)
         AuthorizationsBySubject,
         AuthorizationsByIdentifiers,
         ValidAuthorizationsByIdentifiers,
+        AuthorizationsFromASession,
     }
 
     public enum Position
@@ -172,6 +173,10 @@ public sealed class RevocationLockOrderTests(IdentityDatabase database)
                 break;
             case Revocation.ValidAuthorizationsByIdentifiers:
                 await Rows.Authorizations(services).RevokeValidByIdsAsync([.. sessions.Select(id => id.ToString())], cancellationToken);
+                break;
+            case Revocation.AuthorizationsFromASession:
+                Assert.True(await Rows.Authorizations(services).RevokeFromSessionAsync(
+                    sessions[1], subject, static _ => true, sessions, cancellationToken));
                 break;
         }
     }

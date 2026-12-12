@@ -126,6 +126,43 @@ internal sealed class IdentityAuthorizationStore(
     }
 
     /// <summary>
+    /// Revokes <paramref name="ended"/> on behalf of <paramref name="session"/>, unless that session has
+    /// itself ended: one statement locks its row and theirs, <c>for update</c>, in ascending identifier, its
+    /// result being the re-read of the session (ADR-ARCH-057 decisions 4 and 5, ADR-ARCH-061 decisions 2 and
+    /// 5). OpenIddict has no such statement.
+    /// </summary>
+    /// <param name="session">The session that ends the others, or itself.</param>
+    /// <param name="subject">The subject every one of them belongs to.</param>
+    /// <param name="isWithinItsLifetime">Whether a session created at that instant is still active, asked once the rows are held: the wait for them may outlast it.</param>
+    /// <param name="ended">The authorizations to revoke; one that is not valid, or not the subject's, is left as it is.</param>
+    /// <param name="cancellationToken">Propagates notification that operations should be cancelled.</param>
+    /// <returns>Whether <paramref name="session"/> was active; when not, nothing is revoked.</returns>
+    public async ValueTask<bool> RevokeFromSessionAsync(
+        Guid session, string subject, Func<DateTime?, bool> isWithinItsLifetime, IReadOnlyCollection<Guid> ended, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(subject);
+        ArgumentNullException.ThrowIfNull(isWithinItsLifetime);
+        ArgumentNullException.ThrowIfNull(ended);
+        Guid[] keys = [session, .. ended];
+
+        var held = await sql.SqlQueryAsync<HeldAuthorization>(
+            $"""
+            -- saasbtp: revoke authorizations from a session
+            select a.id as "Id", a.creation_date as "CreationDate" from identity.authorizations a
+            where a.id = any({keys}) and a.subject = {subject} and a.status = {Statuses.Valid}
+            order by a.id
+            for update of a
+            """,
+            cancellationToken).ConfigureAwait(false);
+        if (!held.Any(row => row.Id == session && isWithinItsLifetime(row.CreationDate)))
+            return false;
+
+        await RevokeLockedAsync([.. held.Select(row => row.Id).Where(ended.Contains)], cancellationToken).ConfigureAwait(false);
+
+        return true;
+    }
+
+    /// <summary>
     /// Deletes the authorizations OpenIddict 7.9.0's prune selects (lines 597 to 603), in batches locked
     /// <c>skip locked</c>, each deleting only those of its locked rows that still have no token, until a
     /// batch locks no row or the phase has run its batches (ADR-ARCH-061 decision 4). It catches nothing.
@@ -201,5 +238,13 @@ internal sealed class IdentityAuthorizationStore(
             .Where(authorization => EF.Parameter(keys).Contains(authorization.Id))
             .ExecuteUpdateAsync(setters => setters.SetProperty(authorization => authorization.Status, Statuses.Revoked), cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>An authorization whose row is locked, as read under that lock.</summary>
+    private sealed class HeldAuthorization
+    {
+        public Guid Id { get; init; }
+
+        public DateTime? CreationDate { get; init; }
     }
 }

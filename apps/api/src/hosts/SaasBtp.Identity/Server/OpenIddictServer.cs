@@ -31,6 +31,7 @@ internal static class OpenIddictServer
     /// <item>Endpoints: authorization and token, both in pass-through; discovery and the JWKS at
     /// OpenIddict's defaults (<c>.well-known/openid-configuration</c>, <c>.well-known/jwks</c>); no
     /// other.</item>
+    /// <item>Issuer: the host's own, one value whatever address a request names (<see cref="ServerIssuer"/>).</item>
     /// <item>Flows: the authorization code and the refresh token only; no custom grant, no token
     /// exchange (ADR-ARCH-059 decision 4, ADR-ARCH-057 decision 2).</item>
     /// <item>PKCE: required per client (<see cref="FieldClient"/>), with S256 only.
@@ -78,6 +79,8 @@ internal static class OpenIddictServer
             {
                 options.SetAuthorizationEndpointUris(AuthorizationPath.TrimStart('/'))
                     .SetTokenEndpointUris(TokenPath.TrimStart('/'));
+
+                options.SetIssuer(ServerIssuer.Read(configuration));
 
                 options.AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow();

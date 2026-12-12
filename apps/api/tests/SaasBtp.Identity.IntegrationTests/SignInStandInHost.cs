@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Matching;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -20,7 +22,9 @@ namespace SaasBtp.Identity.IntegrationTests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The stand-in runs after the host's whole pipeline (an <see cref="IStartupFilter"/>), hence inside its
+/// The stand-in replaces the host's authorization endpoint, for its own requests only, as routing selects it
+/// (a <see cref="MatcherPolicy"/>): it keeps that endpoint's metadata, so the host's own declaration is what
+/// lets it run without a token, and it runs after the host's whole pipeline, hence inside its
 /// <c>OpenIddictUnitOfWorkMiddleware</c>. The module's own completion is internal to it (ADR-ARCH-058
 /// decision 1), so the stand-in creates the authorization and its principal through OpenIddict's public
 /// managers, with the claims, the destinations and the property of the module's <c>AuthorizationSignIn</c>,
@@ -127,7 +131,7 @@ internal sealed class SignInStandInHost(
             }
 
             services.Remove(services.Single(service => service.ImplementationType?.FullName == "SaasBtp.Identity.Adapters.Scheduling.Scheduler"));
-            services.AddTransient<IStartupFilter>(_ => new StandIn(this));
+            services.AddSingleton<MatcherPolicy>(new StandIn(this));
         });
         configure?.Invoke(builder);
     }
@@ -166,16 +170,28 @@ internal sealed class SignInStandInHost(
             await written();
     }
 
-    private sealed class StandIn(SignInStandInHost host) : IStartupFilter
+    private sealed class StandIn(SignInStandInHost host) : MatcherPolicy, IEndpointSelectorPolicy
     {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        /// <summary>After routing's own policies, the method's among them.</summary>
+        public override int Order => int.MaxValue;
+
+        public bool AppliesToEndpoints(IReadOnlyList<Endpoint> endpoints) =>
+            endpoints.OfType<RouteEndpoint>().Any(endpoint => endpoint.RoutePattern.RawText == OpenIddictServer.AuthorizationPath);
+
+        public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
         {
-            next(app);
-            app.Use((context, following) =>
-                context.Request.Path == OpenIddictServer.AuthorizationPath && context.Request.Headers.ContainsKey(AccountHeader)
-                    ? host.SignInAsync(context)
-                    : following(context));
-        };
+            for (var index = 0; index < candidates.Count; index++)
+            {
+                if (candidates.IsValidCandidate(index) && httpContext.Request.Headers.ContainsKey(AccountHeader))
+                {
+                    var endpoint = candidates[index].Endpoint;
+                    candidates.ReplaceEndpoint(
+                        index, new Endpoint(host.SignInAsync, endpoint.Metadata, "stand-in"), candidates[index].Values);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
     }
 }
 

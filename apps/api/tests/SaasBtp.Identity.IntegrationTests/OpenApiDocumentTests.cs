@@ -129,6 +129,44 @@ public sealed class OpenApiDocumentTests
         Assert.Equal(1, retryAfter.GetProperty("schema").GetProperty("minimum").GetInt32());
     }
 
+    /// <summary>
+    /// The signed-in operations of contract.md §3.2 the host serves (#274): no body, no parameter, and 401 and
+    /// 500 with no body (ADR-ARCH-040). This asserts these operations, not that they are the only ones.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/v1/me/means", "get", "ReadMeans", "200")]
+    [InlineData("/api/v1/me/sessions/current", "delete", "EndCurrentSession", "204")]
+    [InlineData("/api/v1/me/sessions/others", "delete", "EndOtherSessions", "204")]
+    public void TheDocumentDescribesTheSignedInOperation(string path, string method, string operationId, string success)
+    {
+        using var document = ReadDocument();
+
+        Assert.True(document.RootElement.GetProperty("paths").TryGetProperty(path, out var operations), $"No {path} path in identity-v1.json.");
+        Assert.Equal([method], operations.EnumerateObject().Select(operation => operation.Name));
+        var operation = operations.GetProperty(method);
+        Assert.Equal(operationId, operation.GetProperty("operationId").GetString());
+        Assert.False(operation.TryGetProperty("requestBody", out _), $"{path} describes a request body.");
+        Assert.False(operation.TryGetProperty("parameters", out _), $"{path} describes a parameter.");
+        var responses = operation.GetProperty("responses");
+        Assert.Equal([success, "401", "500"], responses.EnumerateObject().Select(response => response.Name));
+        foreach (var status in responses.EnumerateObject().Where(response => response.Name != "200"))
+            Assert.False(status.Value.TryGetProperty("content", out _), $"The {status.Name} of {path} describes a body.");
+    }
+
+    /// <summary>The means are the contacts, each with its kind, its value and whether it is confirmed, all required.</summary>
+    [Fact]
+    public void TheMeansAreDescribedAsContacts()
+    {
+        using var document = ReadDocument();
+
+        Assert.True(document.RootElement.GetProperty("components").GetProperty("schemas").TryGetProperty("MeansResponse", out var means), "No MeansResponse schema.");
+        Assert.Equal(["contacts"], means.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        var contact = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ContactResponse");
+        string[] properties = ["kind", "value", "confirmed"];
+        Assert.Equal(properties, contact.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(properties, contact.GetProperty("properties").EnumerateObject().Select(property => property.Name));
+    }
+
     private static string? ProblemSchema(JsonElement responses, string status) =>
         responses.GetProperty(status).GetProperty("content").GetProperty("application/problem+json")
             .GetProperty("schema").GetProperty("$ref").GetString();

@@ -57,6 +57,10 @@ if (withServer)
     builder.Services.AddIdentityModule(builder.Configuration);
     builder.Services.AddOpenIddictServer(builder.Configuration, builder.Environment);
 
+    // The person's access tokens and the fallback policy (ADR-ARCH-057 decision 3, #274): every endpoint
+    // requires a signed-in person unless it declares itself anonymous.
+    builder.Services.AddPersonAuthentication();
+
     // The client's address behind the TLS proxy (ADR-ARCH-055 decision 7, #269): X-Forwarded-For read
     // from the proxy ClientAddress__KnownProxy names only, one hop; required outside Development.
     builder.Services.AddClientAddress(builder.Environment);
@@ -72,12 +76,14 @@ var app = builder.Build();
 
 // The client's address is settled first, before anything reads it (ClientAddressSetup). OpenIddict
 // handles its endpoints inside the authentication middleware, so the unit of work of its authorization
-// and token requests is opened before it (OpenIddictUnitOfWorkMiddleware).
+// and token requests is opened before it (OpenIddictUnitOfWorkMiddleware). The person's scheme runs in the
+// authorization middleware, no scheme being the default: by then OpenIddict has answered its own endpoints.
 if (withServer)
 {
     app.UseClientAddress();
     app.UseMiddleware<OpenIddictUnitOfWorkMiddleware>();
     app.UseAuthentication();
+    app.UseAuthorization();
 }
 
 // One route group per major (ADR-ARCH-018 decision 2); its name selects the OpenAPI document it
@@ -86,11 +92,12 @@ var v1 = app.MapGroup("/api/v1").WithGroupName("v1");
 
 v1.MapIdentityEndpoints();
 
-// OpenIddict's token endpoint, unversioned and absent from the OpenAPI document, mapped when its server
-// is registered.
+// OpenIddict's endpoints, unversioned and absent from the OpenAPI document, mapped when its server is
+// registered.
 if (withServer)
 {
     app.MapTokenEndpoint();
+    app.MapAnonymousServerEndpoints();
 }
 
 // Health endpoints are unversioned, anonymous and absent from the OpenAPI document.

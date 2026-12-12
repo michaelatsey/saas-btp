@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
+import type { EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -28,3 +28,9 @@ export const requestSignInCode = <ThrowOnError extends boolean = false>(options:
         ...options.headers
     }
 });
+
+export const readMeans = <ThrowOnError extends boolean = false>(options?: Options<ReadMeansData, ThrowOnError>): RequestResult<ReadMeansResponses, ReadMeansErrors, ThrowOnError> => (options?.client ?? client).get<ReadMeansResponses, ReadMeansErrors, ThrowOnError>({ url: '/api/v1/me/means', ...options });
+
+export const endCurrentSession = <ThrowOnError extends boolean = false>(options?: Options<EndCurrentSessionData, ThrowOnError>): RequestResult<EndCurrentSessionResponses, EndCurrentSessionErrors, ThrowOnError> => (options?.client ?? client).delete<EndCurrentSessionResponses, EndCurrentSessionErrors, ThrowOnError>({ url: '/api/v1/me/sessions/current', ...options });
+
+export const endOtherSessions = <ThrowOnError extends boolean = false>(options?: Options<EndOtherSessionsData, ThrowOnError>): RequestResult<EndOtherSessionsResponses, EndOtherSessionsErrors, ThrowOnError> => (options?.client ?? client).delete<EndOtherSessionsResponses, EndOtherSessionsErrors, ThrowOnError>({ url: '/api/v1/me/sessions/others', ...options });

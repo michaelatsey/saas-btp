@@ -40,7 +40,7 @@ public sealed class CodeExchangeRequestTests(ReadinessDatabase database) : IClas
             new TokenValidationParameters
             {
                 IssuerSigningKeys = keys.GetSigningKeys(),
-                ValidIssuer = "http://localhost/",
+                ValidIssuer = PersonRequests.Issuer,
                 ValidAudience = "saasbtp-api",
                 ValidTypes = ["at+jwt"],
                 ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256],
