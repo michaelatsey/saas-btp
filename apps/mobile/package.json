@@ -7,6 +7,7 @@
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
+    "build:staging": "env -u API_BASE_URL -u IDENTITY_BASE_URL APP_VARIANT=development eas env:exec --non-interactive preview 'APP_VARIANT=staging eas build --platform android --profile staging --non-interactive --no-wait'",
     "lint": "eslint .",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "test": "jest",
