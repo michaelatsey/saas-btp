@@ -24,6 +24,8 @@
     <!-- The injected clock the accounts' creation reads, faked, as in SaasBtp.Access.Adapters.IntegrationTests. -->
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Npgsql" />
+    <!-- OpenIddict's server on a TestServer, to run the module's sign-in through its real pipeline (#272). -->
+    <PackageReference Include="OpenIddict.Server.AspNetCore" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 

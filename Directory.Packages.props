@@ -51,6 +51,9 @@
          keep. -->
     <PackageVersion Include="OpenIddict.Core" Version="7.9.0" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <!-- The server's own package, for the Identity module's event handler on the code exchange (#272):
+         the module adds it to the server the identity host registers, and registers no server. -->
+    <PackageVersion Include="OpenIddict.Server" Version="7.9.0" />
     <!-- The server and its ASP.NET Core host only, on the identity host (#271); OpenIddict's
          validation handler is not chosen (ADR-ARCH-057 decision 8). -->
     <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.9.0" />

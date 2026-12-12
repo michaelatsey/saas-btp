@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
+using SaasBtp.Identity.Features.SignIn.WithCode;
 
 namespace SaasBtp.Identity.Features;
 
@@ -30,6 +31,7 @@ internal static class FeatureRegistration
     public static IServiceCollection AddPersistedFeatures(this IServiceCollection services)
     {
         services.AddScoped<RequestSignInCodeHandler>();
+        services.AddScoped<SignInWithCodeHandler>();
         return services;
     }
 }

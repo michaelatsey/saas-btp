@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenIddict.EntityFrameworkCore.Models;
+using OpenIddict.Server;
 using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
@@ -22,6 +23,7 @@ using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
+using SaasBtp.Identity.Adapters.SignIn;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
@@ -69,15 +71,18 @@ public static class IdentityModule
     /// the daily ceiling's store, scoped (ADR-ARCH-055 decision 5), and the code challenges: their
     /// repository, the code hasher over Identity's <c>IPasswordHasher&lt;AccountUser&gt;</c> (ADR-ARCH-042
     /// decision 2) and the two code handlers, each scoped (#394), and the sign-in code request's units of
-    /// work and handler, scoped (#395), and the notices' store and port, each scoped (#275, ADR-ARCH-066).
+    /// work and handler, scoped (#395), the sign-in with a code, scoped, with its check on the code's
+    /// exchange, a handler added to the OpenIddict server the host registers (#272), and the notices' store
+    /// and port, each scoped (#275, ADR-ARCH-066).
     /// None of these opens a connection when it is registered or resolved.
     /// </para>
     /// <para>
     /// With it, the module also registers the identity host's scheduler, a hosted service that runs its
     /// jobs every minute on that clock, each in a unit of work of its own without a subject, its first
-    /// run a minute after the start (contract.md §5): OpenIddict's pruning (ADR-ARCH-053 decision 6, in
-    /// batches that skip the rows another transaction holds, ADR-ARCH-061 decision 4), then
-    /// the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
+    /// run a minute after the start (contract.md §5): the revocation of the authorizations whose code was
+    /// never exchanged (ADR-ARCH-059 decision 4), then, unless it failed in that run, OpenIddict's pruning
+    /// (ADR-ARCH-053 decision 6, in batches that skip the rows another transaction holds, ADR-ARCH-061
+    /// decision 4), then the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
     /// (ADR-ARCH-062), the notices' retries and their operator alerts (#275, ADR-ARCH-066), and the
     /// pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
     /// <c>AddScheduledJob</c>, or <c>AddScheduledCall</c> for one that calls a service outside the database. The scheduler is not registered while the host generates its OpenAPI
@@ -277,6 +282,15 @@ public static class IdentityModule
         services.AddScoped<NoticeStore>();
         services.AddScoped<INotices, Notices.Notices>();
 
+        // The sign-in of an authorization request, and the check of its code's exchange (ADR-ARCH-059
+        // decision 4), added to the server the identity host registers: what AddEventHandler does on the
+        // server's builder (OpenIddict 7.9.0, OpenIddictServerBuilder.cs), without registering a server
+        // here. Without a server, as in a test of the module alone, these options are never read. Nothing
+        // else registers either.
+        services.AddScoped<AuthorizationSignIn>();
+        services.Add(CodeExchangeCheck.Descriptor.ServiceDescriptor);
+        services.Configure<OpenIddictServerOptions>(options => options.Handlers.Add(CodeExchangeCheck.Descriptor));
+
         services.AddOpenIddict()
             .AddCore(options =>
             {
@@ -301,13 +315,17 @@ public static class IdentityModule
         services.AddSingleton(OpenIddictPruneBatch.Default);
 
         // The scheduler and its jobs (contract.md §5, #266), each job run in a unit of work of the
-        // context above: OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
-        // ADR-ARCH-061 decision 4), then the expired Turnstile tokens (ADR-ARCH-055 decision 1), then the
-        // operator's daily ceiling alerts (ADR-ARCH-062), the notices' retries, which first give up the
-        // notices unsent after 24 hours, and their alerts (#275, ADR-ARCH-066), then the past days' counts.
+        // context above: the revocation of the authorizations whose code was never exchanged (ADR-ARCH-059
+        // decision 4); OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
+        // ADR-ARCH-061 decision 4), which does not run when that revocation failed, so that no such
+        // authorization is deleted without being revoked; then the expired Turnstile tokens
+        // (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts (ADR-ARCH-062), the notices'
+        // retries, which first give up the notices unsent after 24 hours, and their alerts (#275,
+        // ADR-ARCH-066), then the past days' counts.
         // Nothing else registers any of them.
         services.AddScheduler()
-            .AddScheduledJob<OpenIddictPruning>()
+            .AddScheduledJob<UnredeemedAuthorizationRevocation>()
+            .AddScheduledJobHeldBackBy<OpenIddictPruning, UnredeemedAuthorizationRevocation>()
             .AddScheduledJob<TurnstileTokenPruning>()
             .AddScheduledCall<DailyCeilingAlerts, DueAlert, SentMessage>()
             .AddScheduledCall<NoticeRetries, ClaimedNotice, AcceptedSend>()

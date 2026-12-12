@@ -74,7 +74,11 @@ public sealed class PruneDeadlockRequestTests(ReadinessDatabase database) : ICla
         builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders().AddProvider(logs).SetMinimumLevel(LogLevel.Information);
         builder.Services.AddSingleton<TimeProvider>(clock);
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:SaasBtp"] = connectionString });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:SaasBtp"] = connectionString,
+            ["Contacts:Destinations:0"] = "+225",
+        });
         builder.Services.AddIdentityModule(builder.Configuration);
         builder.Services.AddAuthentication();
         await using var app = builder.Build();

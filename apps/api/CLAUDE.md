@@ -169,7 +169,9 @@ project in a deployment:
   `HttpContext.RequestServices` inside its handling, as `POST /api/v1/sign-in/codes` does (#395).
 - With `ConnectionStrings__SaasBtp` set, the identity host runs its scheduler (contract.md section 5,
   #266): every minute, the first run a minute after the start, each job in a unit of work of its own
-  without a subject, a failing job logged and run again by the next run. Its jobs prune OpenIddict's
+  without a subject, a failing job logged and run again by the next run. Its jobs first revoke each
+  authorization whose authorization code expired unredeemed (ADR-ARCH-059 decision 4), then, only in a
+  run where that revocation did not fail, so that none is deleted unrevoked, prune OpenIddict's
   entries older than 14 days (ADR-ARCH-053 decision 6), under a lock timeout of half the database's
   `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens; then they send
   the daily ceiling's alerts; `NoticeRetries` sends the notices (#275) a change did not send or that

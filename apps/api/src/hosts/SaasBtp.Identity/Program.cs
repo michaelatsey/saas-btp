@@ -9,6 +9,9 @@ builder.Logging.AddJsonConsole(options =>
     options.TimestampFormat = "O";
 });
 
+// OpenIddict writes raw tokens at Trace: no configured level reaches it (TokenLogFloor).
+builder.Services.AddTokenLogFloor();
+
 // Every 429 describes its Retry-After header (TooManyAttemptsRetryAfterHeader).
 builder.Services.AddOpenApi("v1", options => options.AddOperationTransformer(TooManyAttemptsRetryAfterHeader.TransformAsync));
 
@@ -82,6 +85,13 @@ if (withServer)
 var v1 = app.MapGroup("/api/v1").WithGroupName("v1");
 
 v1.MapIdentityEndpoints();
+
+// OpenIddict's token endpoint, unversioned and absent from the OpenAPI document, mapped when its server
+// is registered.
+if (withServer)
+{
+    app.MapTokenEndpoint();
+}
 
 // Health endpoints are unversioned, anonymous and absent from the OpenAPI document.
 var liveness = new HealthCheckOptions { Predicate = _ => false };

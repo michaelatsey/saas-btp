@@ -13,8 +13,10 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// <para>
 /// A unit of work that then reads the account's means to decide on them, or changes them, takes (e)
 /// on the account row and reads its contacts again under that lock: it never decides on the
-/// snapshot. Contacts are locked only by a unit of work that holds their account's row, per (e). The
-/// load that locks the account row before it reads the contacts, and the write-back of changed
+/// snapshot. Contacts are locked only by a unit of work that holds their account's row, per (e). A
+/// sign-in, which reads the means and changes none, takes (e) with <see cref="HoldAsync"/>, then looks
+/// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4). The load that
+/// locks the account row <c>for update</c> before it reads the contacts, and the write-back of changed
 /// contacts, come with the first change of contacts; this port has neither.
 /// </para>
 /// <para>
@@ -39,6 +41,18 @@ public interface IAccountRepository
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The account, not <see cref="Account.IsNew"/>, or null.</returns>
     ValueTask<Account?> FindByContactAsync(Contact contact, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes class (e) of ADR-ARCH-057 decision 5 on the account's row, <c>for share</c>, until the
+    /// caller's transaction ends: while it is held, no other unit of work changes the account's means or
+    /// ends its sessions, which take the row <c>for update</c>, and another sign-in to the same account
+    /// does not wait. What the caller read of the account before is a snapshot: it reads it again.
+    /// </summary>
+    /// <param name="account">The account, as <see cref="FindByContactAsync"/> found it.</param>
+    /// <param name="cancellationToken">Cancels the hold.</param>
+    /// <returns>True when the row is held; false when the account no longer exists.</returns>
+    /// <exception cref="InvalidOperationException">No unit of work's transaction is open.</exception>
+    ValueTask<bool> HoldAsync(AccountId account, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adds a new account to the unit of work: only the instance <see cref="Account.Create"/> returned

@@ -28,6 +28,16 @@ internal static class SchedulerRegistration
         services.AddJob<TJob>(Scheduler.RunInUnitOfWorkAsync<TJob>);
 
     /// <summary>
+    /// Registers <typeparamref name="TJob"/> as <see cref="AddScheduledJob{TJob}"/> does, held back by
+    /// <typeparamref name="TFirst"/>, registered before it: in a run where that one fails,
+    /// <typeparamref name="TJob"/> does not run, and the next run takes both again.
+    /// </summary>
+    public static IServiceCollection AddScheduledJobHeldBackBy<TJob, TFirst>(this IServiceCollection services)
+        where TJob : class, IScheduledJob
+        where TFirst : class, IScheduledJob =>
+        services.AddJob<TJob>(Scheduler.RunInUnitOfWorkAsync<TJob>, typeof(TFirst).Name);
+
+    /// <summary>
     /// The way a job that calls a service outside the database joins the scheduler:
     /// <typeparamref name="TJob"/> registered scoped, resolved in the scope of each of its steps (claim,
     /// calls, record), and run once at every run, after the jobs registered before it. Its type name is
@@ -41,7 +51,8 @@ internal static class SchedulerRegistration
 
     private static IServiceCollection AddJob<TJob>(
         this IServiceCollection services,
-        Func<IServiceScopeFactory, CancellationToken, Task<bool>> run)
+        Func<IServiceScopeFactory, CancellationToken, Task<bool>> run,
+        string? heldBackBy = null)
         where TJob : class
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -51,6 +62,6 @@ internal static class SchedulerRegistration
             return services;
 
         services.TryAddScoped<TJob>();
-        return services.AddSingleton(new ScheduledJob(name, run));
+        return services.AddSingleton(new ScheduledJob(name, run, heldBackBy));
     }
 }

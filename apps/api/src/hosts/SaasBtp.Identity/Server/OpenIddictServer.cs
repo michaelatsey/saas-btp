@@ -40,7 +40,8 @@ internal static class OpenIddictServer
     /// <c>plain</c> is removed from it here.</item>
     /// <item>Scopes: <c>offline_access</c>, <c>api</c>, <c>identity</c> and <c>sync</c>; OpenIddict's
     /// default <c>openid</c> is removed. Audiences: <c>saasbtp-api</c> and <c>saasbtp-identity</c>.</item>
-    /// <item>Access tokens signed and not encrypted (ADR-ARCH-044 decision 1).</item>
+    /// <item>Access tokens signed and not encrypted, valid for 10 minutes (ADR-ARCH-044). An authorization
+    /// code keeps OpenIddict's default, 5 minutes (ADR-ARCH-059 decision 4).</item>
     /// <item>Signing: the configured certificates, through <see cref="SigningKeys"/> (ADR-ARCH-060).
     /// Encryption: the configured RSA certificates, through OpenIddict's <c>AddEncryptionCertificate</c>,
     /// which orders them and refuses the start when none is valid (ID0087). Outside Production, a kind
@@ -83,7 +84,8 @@ internal static class OpenIddictServer
                 options.RegisterScopes(Scopes.OfflineAccess, IdentityScopes.Api, IdentityScopes.Identity, IdentityScopes.Sync);
                 options.RegisterAudiences(IdentityAudiences.Api, IdentityAudiences.Identity);
 
-                options.DisableAccessTokenEncryption();
+                options.DisableAccessTokenEncryption()
+                    .SetAccessTokenLifetime(TimeSpan.FromMinutes(10));
 
                 foreach (var configured in certificates.Encryption)
                 {

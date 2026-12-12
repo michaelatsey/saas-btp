@@ -31,6 +31,9 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="OpenIddict.Core" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <!-- The server's event model only: the module's check on the code exchange (#272) is a handler of
+         the server the identity host registers. -->
+    <PackageReference Include="OpenIddict.Server" />
   </ItemGroup>
 
   <!-- ADR-ARCH-034 §2: the module's integration tests only. -->
