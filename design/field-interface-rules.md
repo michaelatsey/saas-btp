@@ -64,7 +64,7 @@ outdoors with work gloves needs. Its sizes are named once, in `apps/mobile/src/u
 
 1. **Main actions 56px high.** Above rule 1's 48: a gloved thumb on a site.
    Source: Android's 48dp minimum (rule 1), raised for gloves (#313).
-   Checked: `apps/mobile/tests/HomeScreen.test.tsx` (its style) and
+   Checked: `apps/mobile/tests/features/home/HomeScreen.test.tsx` (its style) and
    `apps/mobile/e2e/first-screen.spec.ts` (the rendered height).
 2. **Body text 18px.** Read outdoors, in sunlight: no text of the field application is smaller.
    Checked: the same two tests, on every text of the screen.
@@ -77,9 +77,9 @@ outdoors with work gloves needs. Its sizes are named once, in `apps/mobile/src/u
 5. **The connection and synchronisation state always visible, in words, never blocking the work.**
    Each by its colour, an icon and a French word (rule 5), above the content, never a modal; the
    screen and its primary action stay usable offline.
-   Checked: `apps/mobile/tests/HomeScreen.test.tsx` (every state, the content and the action enabled
-   offline) and the screen test (online, offline and not known yet, each at 390px in light and dark,
-   the action usable offline). Review: the wording.
+   Checked: `apps/mobile/tests/features/home/HomeScreen.test.tsx` (every state, the content and the
+   action enabled offline) and the screen test (online, offline and not known yet, each at 390px in
+   light and dark, the action usable offline). Review: the wording.
 
 A state not known yet (the service being read, the connection not reported yet) is drawn in the
 `warning` pair, told apart by its own icon and word: rule 5 has no other pair.

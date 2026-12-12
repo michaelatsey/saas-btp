@@ -1,14 +1,25 @@
-import { render, screen } from "@testing-library/react-native";
+import { renderRouter, screen } from "expo-router/testing-library";
 
-import { resolveAppConfig } from "../config/resolve";
-import { Root } from "../src/App";
+import { resolveAppConfig } from "../../config/resolve";
 
 // The development variant starts on its first screen with no variable set: the empty environment of a
 // production-mode command (expo export, an EAS build of the development profile), through the same
-// resolution app.config.ts uses, then the application's own reader of `extra`.
+// resolution app.config.ts uses, then the application's own reader of `extra` and the real routes.
+let mockExtra: Record<string, unknown>;
+
+jest.mock("@/config/runtime-config", () => {
+  const actual = jest.requireActual("@/config/runtime-config");
+  return { ...actual, readRuntimeConfig: () => actual.readRuntimeConfig(mockExtra) };
+});
+
 function extraOf(env: Record<string, string | undefined>) {
   const resolved = resolveAppConfig(env);
   return { variant: resolved.variant, apiBaseUrl: resolved.apiBaseUrl, identityBaseUrl: resolved.identityBaseUrl };
+}
+
+async function start(extra: Record<string, unknown>, initialUrl = "/") {
+  mockExtra = extra;
+  await renderRouter("./src/app", { initialUrl });
 }
 
 beforeEach(() => {
@@ -20,16 +31,22 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 it("starts the development variant on its first screen with no variable set", async () => {
-  await render(<Root extra={extraOf({})} />);
+  await start(extraOf({}));
   expect(screen.getByRole("heading", { name: "Bienvenue" })).toBeOnTheScreen();
   expect(screen.queryByTestId("config-error")).not.toBeOnTheScreen();
   expect(await screen.findByText("Indisponible")).toBeOnTheScreen();
   expect(console.error).not.toHaveBeenCalled();
 });
 
-it("shows the configuration error in French when the build carries no address", async () => {
+it("opens the first screen on a link to no route", async () => {
+  await start(extraOf({}), "/nowhere");
+  expect(await screen.findByRole("heading", { name: "Bienvenue" })).toBeOnTheScreen();
+  expect(screen).toHavePathname("/");
+});
+
+it.each(["/", "/nowhere"])("shows the configuration error in French when the build carries no address, opened on %s", async (url) => {
   const { identityBaseUrl } = extraOf({});
-  await render(<Root extra={{ identityBaseUrl }} />);
+  await start({ identityBaseUrl }, url);
   expect(screen.getByTestId("config-error")).toBeOnTheScreen();
   expect(screen.getByRole("heading", { name: "L’application est mal configurée" })).toBeOnTheScreen();
   expect(screen.queryByText("Bienvenue")).not.toBeOnTheScreen();

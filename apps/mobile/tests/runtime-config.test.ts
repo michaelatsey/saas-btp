@@ -1,4 +1,4 @@
-import { readRuntimeConfig } from "../src/config";
+import { readRuntimeConfig } from "@/config/runtime-config";
 
 describe("readRuntimeConfig", () => {
   it("reads both addresses from the build's extra", () => {

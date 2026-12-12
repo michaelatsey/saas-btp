@@ -3,7 +3,7 @@ import Constants from "expo-constants";
 // The addresses the build was configured with (app.config.ts `extra`): in a build, the config embedded
 // at build time; during development, the config the development server serves
 // (https://docs.expo.dev/versions/latest/sdk/constants/). A missing or invalid address is refused, its
-// variable named in the log and a French message on screen (src/App.tsx).
+// variable named in the log and a French message on screen (src/app/_layout.tsx).
 
 export type RuntimeConfig = { apiBaseUrl: string; identityBaseUrl: string };
 

@@ -23,3 +23,17 @@ allowBuilds:
 catalog:
   "@hey-api/openapi-ts": 0.99.0
   typescript: 6.0.3
+
+# expo-router depends on react-native-drawer-layout, whose required peers pnpm would install at
+# versions outside the Expo SDK's list, and autolinking would then build into the Android
+# application, which has no drawer. Optional here: the change that first needs a drawer or a gesture
+# installs them at the SDK's versions and removes this entry (ADR-ARCH-069 decision 1).
+packageExtensions:
+  react-native-drawer-layout:
+    peerDependenciesMeta:
+      react-native-gesture-handler:
+        optional: true
+      react-native-reanimated:
+        optional: true
+      react-native-worklets:
+        optional: true

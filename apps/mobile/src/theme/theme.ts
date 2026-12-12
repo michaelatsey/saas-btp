@@ -126,7 +126,7 @@ export function buildThemes(item: Item = themeItem()): Record<Mode, Theme> {
 
 export const themes = buildThemes();
 
-/** The mode the screens draw in. src/App.tsx provides the device's colour scheme. */
+/** The mode the screens draw in. src/app/_layout.tsx provides the device's colour scheme. */
 export const ThemeModeContext = createContext<Mode>("light");
 
 export function useTheme(): Theme {

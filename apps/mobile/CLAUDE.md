@@ -15,6 +15,37 @@ bottom, the connection and synchronisation state always visible in words). Each 
 that enforces it; the rules no tool checks are verified on the pull request's screenshots and on the
 field device.
 
+## Code organization
+
+Decided by ADR-ARCH-069. Navigation is Expo Router: a route is a file of `src/app/`, under one root
+stack. No URL scheme is set: the sign-in's return is an https App Link (#322).
+
+| Place | Holds | May import, besides itself and npm packages |
+|---|---|---|
+| `src/app/` | Routes and layouts only; `_layout.tsx` builds the clients and provides the theme's mode | `src/features`, `src/theme`, `src/config`, `src/clients.ts` |
+| `src/features/<name>/` | One folder per business process (its slug), or per screen that belongs to none: screens, components, hooks, statuses, calls to the API | `src/ui`, `src/theme`, `src/config`, `src/clients.ts`, the two client packages; never another feature |
+| `src/ui/` | Components, sizes and statuses several features share | `src/theme` |
+| `src/theme/` | The theme | `design/registry.json` |
+| `src/config/` | What the running application reads of its configuration; the product's name | nothing |
+| `src/clients.ts` | The generated clients and their context (`useClients`) | `src/config`, the two client packages |
+| `app.config.ts`, `config/` | The build configuration, never shipped | `src/config/product.ts` |
+| `tests/`, `e2e/` | `tests/features/<name>/` and `tests/app/` mirror `src/`; shared modules and checks of the whole application at the root of `tests/` | anything |
+
+- A route reads its parameters (untrusted: any link can open it), takes the clients from their context
+  and renders one screen of a feature. Among shipped files, only `src/app/` imports `expo-router`.
+- A screen receives its dependencies, and its navigation as callbacks, through its props; its state and
+  effects live in a hook of its feature. A status only one feature shows is defined in that feature,
+  with the types of `src/ui/status.ts`.
+- A component's file is in PascalCase, any other module in kebab-case, a hook `use-<name>.ts`. An import
+  that leaves its folder goes through `@/`.
+- Import with `import`, `export ... from` or `import()` of a plain string: `lint` refuses any other form,
+  a forbidden import, and a file without a place (`eslint/boundaries.js`;
+  `tests/import-boundaries.test.ts` breaks each rule).
+- Code several features share that has no place above (a session, local data) gets its own folder of
+  `src/`: its issue adds the folder, its row in `eslint/boundaries.js`, that row's test cases and its line
+  here, as ADR-ARCH-069 decision 2 says.
+- `typecheck` first writes the routes' types (`.expo/types/`, `expo-env.d.ts`, both ignored by git).
+
 ## Build and test
 
 ```bash
