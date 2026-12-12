@@ -1,13 +1,14 @@
 name: Publish API images
 
-# Builds the API, migration runner and identity host images for one commit of main, attests them,
-# and publishes them to GHCR as sha-<full SHA> (ADR-ARCH-022, ADR-ARCH-030, ADR-ARCH-065). Called by
-# "Deliver API to staging" once CI API passes on a push to main, before the commit is deployed;
-# dispatched by hand from main to publish a commit again, or to complete a run where one image
-# failed. A failed image fails the run, and the delivery then deploys nothing.
-# The identity host image is required only from the commit that added its Dockerfile on: for an
-# older commit its entry ends with a notice and the other images are published as before
-# (ADR-ARCH-065).
+# Builds the API, migration runner, identity host and web application images for one commit of main,
+# attests them, and publishes them to GHCR as sha-<full SHA> (ADR-ARCH-022, ADR-ARCH-030,
+# ADR-ARCH-065, ADR-ARCH-068). Called by "Deliver API to staging" once CI API passes on a push to
+# main, before the commit is deployed; dispatched by hand from main to publish a commit again, or to
+# complete a run where one image failed. A failed image fails the run, and the delivery then deploys
+# nothing.
+# The identity host and web application images are each required only from the commit that added
+# their Dockerfile on: for an older commit the entry ends with a notice and the other images are
+# published as before (ADR-ARCH-065, ADR-ARCH-068).
 on:
   workflow_dispatch:
     inputs:
@@ -57,9 +58,10 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
-      # healthcheck: the image must declare a HEALTHCHECK (ADR-ARCH-039, ADR-ARCH-065).
+      # healthcheck: the image must declare a HEALTHCHECK (ADR-ARCH-039, ADR-ARCH-065,
+      # ADR-ARCH-068).
       # required-from-dockerfile: the image is skipped for a commit whose history never held its
-      # Dockerfile, a commit made before the image existed (ADR-ARCH-065).
+      # Dockerfile, a commit made before the image existed (ADR-ARCH-065, ADR-ARCH-068).
       matrix:
         include:
           - image: saas-btp-api
@@ -69,6 +71,10 @@ jobs:
             dockerfile: apps/api/database/SaasBtp.Migrations/Dockerfile
           - image: saas-btp-identity
             dockerfile: apps/api/src/hosts/SaasBtp.Identity/Dockerfile
+            healthcheck: true
+            required-from-dockerfile: true
+          - image: saas-btp-web
+            dockerfile: apps/web/Dockerfile
             healthcheck: true
             required-from-dockerfile: true
     env:
@@ -111,14 +117,15 @@ jobs:
             exit 1
           fi
 
-      # The identity host image is published from the commit that added its Dockerfile on
-      # (ADR-ARCH-065). A commit whose history never held it predates the image: the entry ends
-      # successfully with a notice, so that the API and runner images of an older commit are still
-      # published and delivered. A commit whose history held it and that no longer has it fails.
+      # The identity host and web application images are published from the commit that added their
+      # Dockerfile on (ADR-ARCH-065, ADR-ARCH-068). A commit whose history never held it predates
+      # the image: the entry ends successfully with a notice, so that the other images of an older
+      # commit are still published and delivered. A commit whose history held it and that no longer
+      # has it fails.
       # --full-history: a merge that resolved the path to absent matches the parent that never had
       # it, and git log's default simplification would follow that parent only. The check follows
       # the path this matrix names: moving the Dockerfile changes which commits are skipped.
-      - name: Check the identity image's Dockerfile at the commit
+      - name: Check the image's Dockerfile at the commit
         id: dockerfile
         if: matrix.required-from-dockerfile
         run: |
@@ -236,7 +243,7 @@ jobs:
       # No BuildKit provenance or SBOM (ADR-ARCH-030): the published reference stays a single
       # linux/amd64 image manifest, and its provenance is the GitHub attestation created below.
       # The image is loaded under a local name only: nothing reaches GHCR before the non-root
-      # check and, for the API and identity host images, the HEALTHCHECK check.
+      # check and, for the images the matrix marks, the HEALTHCHECK check.
       # ci-api-images.yml builds with the same options, labels and metadata file aside, for pull
       # requests: change both together.
       - name: Build
@@ -265,10 +272,11 @@ jobs:
             exit 1
           fi
 
-      # The API's and the identity host's health checks are declared in their images
-      # (ADR-ARCH-039, ADR-ARCH-065): such an image without one is not pushed. It checks the
-      # declaration, not that the check passes: the probe's tests and the staging delivery prove
-      # that. ci-api-images.yml runs a copy of this check on pull requests: change both together.
+      # The API's, the identity host's and the web application's health checks are declared in their
+      # images (ADR-ARCH-039, ADR-ARCH-065, ADR-ARCH-068): such an image without one is not pushed.
+      # It checks the declaration, not that the check passes: the probes' tests, the image check of
+      # the web application and the staging delivery prove that. ci-api-images.yml runs a copy of
+      # this check on pull requests: change both together.
       - name: Check the image declares a HEALTHCHECK
         if: steps.existing.outputs.published == 'false' && matrix.healthcheck
         run: |
