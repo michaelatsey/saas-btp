@@ -55,8 +55,13 @@ its step, not to find as many points as possible.
   The cycle in which you find a defect never changes its priority.
 - Plan review: a P1 blocks only when the approach must change to meet it. When the
   approach can meet it unchanged, write it as a verification obligation, with the evidence
-  the diff review must find (a test and what it shows, or an observed output). A P0 is
-  always blocking, never an obligation.
+  the diff review must find (a test and what it shows, or an observed output). That
+  evidence is one the diff review can see: in the diff, or in the verification output of
+  step 6 of `.claude/skills/fix-issue/SKILL.md`. Evidence that exists only once the pull
+  request is opened or merged (its CI runs, an attestation, a deployment, staging, a
+  device, or a build the agent's session cannot make) is not an obligation: write the
+  point as a non-blocking finding, to be checked under the issue's Proof after the merge.
+  A P0 is always blocking, never an obligation.
 - Diff review and issue breakdown review: every P0 and P1 is blocking; write no
   obligation. At the diff review, each obligation the input lists is resolved only by
   evidence in the diff or in the verification output: passing tests that do not exercise
