@@ -53,7 +53,7 @@ public sealed class IdentityModuleTests
         builder.Services.AddIdentityModule(builder.Configuration);
 
         await using var app = builder.Build();
-        app.MapGroup("/api/v1").MapIdentityEndpoints();
+        app.MapIdentityEndpoints();
 
         var exception = await Record.ExceptionAsync(() => app.StartAsync(cancellationToken));
 
@@ -75,7 +75,7 @@ public sealed class IdentityModuleTests
         builder.Services.AddIdentityModule(builder.Configuration);
 
         await using var app = builder.Build();
-        app.MapGroup("/api/v1").MapIdentityEndpoints();
+        app.MapIdentityEndpoints();
 
         // Each of the three groups fails on its own, so the start reports them together.
         var exception = await Assert.ThrowsAsync<AggregateException>(() => app.StartAsync(cancellationToken));

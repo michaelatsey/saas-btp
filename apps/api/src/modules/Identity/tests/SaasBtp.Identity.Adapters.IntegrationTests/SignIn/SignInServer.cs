@@ -274,6 +274,7 @@ internal sealed class SignInServer : IAsyncDisposable
             context.Request.Headers[ContactHeader],
             context.Request.Headers[CodeHeader],
             Enum.Parse<CreationAnswer>(context.Request.Headers[AnswerHeader]!),
+            null,
             context.RequestAborted);
         if (result is AuthorizationSignInResult.Completed completed)
         {

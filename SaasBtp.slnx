@@ -22,6 +22,7 @@
     <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
     <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
     <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+    <Project Path="apps/api/src/modules/Identity/SaasBtp.Identity.Pages/SaasBtp.Identity.Pages.csproj" />
   </Folder>
   <Folder Name="/apps/api/src/modules/Identity/tests/">
     <Project Path="apps/api/src/modules/Identity/tests/SaasBtp.Identity.Adapters.IntegrationTests/SaasBtp.Identity.Adapters.IntegrationTests.csproj" />

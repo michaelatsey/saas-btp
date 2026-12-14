@@ -111,7 +111,7 @@ internal sealed partial class RequestSignInCodeHandler(
     {
         var sent = await delivery.SendAsync(contact, Message.Code(recorded.Code), hostStopped).ConfigureAwait(false);
         if (sent.IsSuccess)
-            return SignInCodeAnswer.Sent.Instance;
+            return new SignInCodeAnswer.Sent(recorded.SentAt);
 
         if (IsDefinite(sent.Error))
         {
@@ -164,14 +164,8 @@ internal abstract record SignInCodeAnswer
     }
 
     /// <summary>202: a code was sent.</summary>
-    internal sealed record Sent : SignInCodeAnswer
-    {
-        public static readonly Sent Instance = new();
-
-        private Sent()
-        {
-        }
-    }
+    /// <param name="SentAt">The code's sending instant, its issuance, which the sign-in pages bind their flow to (#318).</param>
+    internal sealed record Sent(DateTimeOffset SentAt) : SignInCodeAnswer;
 
     /// <summary>422: neither a mobile number of the destination list nor an e-mail address.</summary>
     internal sealed record ContactNotUsable : SignInCodeAnswer

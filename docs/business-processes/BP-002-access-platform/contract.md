@@ -508,6 +508,14 @@ d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact e
 |---|---|---|
 | No connection (TSK-1, BP002-AC-07) | Both applications | « La connexion à votre compte demande du réseau. Réessayez une fois connecté. » |
 | Creation question (TSK-2) | The sign-in pages | « Aucun compte ne correspond à {contact}. Un nouveau compte sera créé avec ce contact. Si vous avez déjà un compte avec un autre contact, connectez-vous avec celui-ci. Si vous avez perdu tous vos contacts, demandez une récupération assistée à l'opérateur : {tél}, {e-mail}. » Buttons « Créer le compte » and « Ne pas créer ». |
+| Contact not usable (§3.1, `contact_not_usable`) | The sign-in pages | « Ce contact n'est pas utilisable : saisissez un numéro de téléphone mobile ou une adresse e-mail. » |
+| Turnstile refused (§3.1, `check_failed`) | The sign-in pages | « La vérification a échoué. Réessayez. » |
+| Too many code requests (§3.1, `too_many_attempts`; BP002-AC-17) | The sign-in pages | « Trop de demandes de code. Réessayez après le {date}. » |
+| Wrong code (BP002-AC-12) | The sign-in pages | « Le code est incorrect. Saisissez-le à nouveau. » |
+| Expired, used or replaced code (BP002-AC-13, BP002-AC-14) | The sign-in pages | « Le code a expiré. Demandez-en un nouveau. » |
+| Contact locked (BP002-AC-16) | The sign-in pages | « Trop de codes incorrects. Réessayez après le {date}. » |
+| Sign-in request no longer valid (ADR-ARCH-059 decision 4) | The sign-in pages | « Cette demande de connexion n'est plus valable. Recommencez depuis l'application. » |
+| Every page | The sign-in pages | The code messages' sentence « L'opérateur ne vous demandera jamais un code : {tél}, {e-mail}. » Labels « Téléphone mobile ou adresse e-mail », « Code reçu »; buttons « Recevoir un code », « Valider », « Demander un nouveau code », « Utiliser un autre contact ». After « Ne pas créer », the creation question's two last sentences. |
 | Contact suspended (BP002-R10) | The sign-in pages | « Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant. » Button « Arrêter la récupération ». |
 | Phone-only notice (BP002-D2), at creation and when the second contact is suggested | The sign-in pages at creation; both applications when the second contact is suggested again | « Votre compte n'a qu'un numéro de téléphone. Quiconque détient ce numéro peut se connecter à votre compte, et si vous le perdez, seule la récupération assistée par l'opérateur vous y ramènera. Ajoutez une adresse e-mail ou un second numéro. Vous pouvez aussi créer des codes de secours, qui ne dépendent d'aucun numéro. » |
 | Second contact offered (BP002-D2) | The sign-in pages at creation; both applications when it is suggested again | « Ajoutez un second contact : il vous permettra de récupérer votre compte si vous perdez le premier. » Buttons « Ajouter » and « Plus tard ». |

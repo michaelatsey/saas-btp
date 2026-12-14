@@ -13,6 +13,9 @@
   <ItemGroup>
     <ProjectReference Include="../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
     <ProjectReference Include="../SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
+    <!-- The module's pages, Razor components the sign-in pages' renderer maps each page to (ADR-ARCH-071):
+         this project is the only one that references them. -->
+    <ProjectReference Include="../SaasBtp.Identity.Pages/SaasBtp.Identity.Pages.csproj" />
   </ItemGroup>
 
   <!-- The module's EF Core context and unit of work come through the copied PostgreSQL provider,
@@ -34,6 +37,9 @@
     <!-- The server's event model only: the module's check on the code exchange (#272) is a handler of
          the server the identity host registers. -->
     <PackageReference Include="OpenIddict.Server" />
+    <!-- The server's ASP.NET Core host, for the sign-in pages (#318): the authorization request it
+         validated, read from the HTTP context, and the sign-in to its scheme, which answers the redirect. -->
+    <PackageReference Include="OpenIddict.Server.AspNetCore" />
   </ItemGroup>
 
   <!-- ADR-ARCH-034 §2: the module's integration tests only. -->

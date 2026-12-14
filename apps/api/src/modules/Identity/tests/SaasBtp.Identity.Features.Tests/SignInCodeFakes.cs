@@ -81,7 +81,7 @@ internal sealed class FakeSignInCodeStore(List<(string, CancellationToken)> jour
 
     public TokenAcceptance Acceptance { get; set; } = TokenAcceptance.Accepted;
 
-    public CodeRecording Recording { get; set; } = new CodeRecording.Recorded(Code, "hash-1");
+    public CodeRecording Recording { get; set; } = new CodeRecording.Recorded(Code, "hash-1", SignInCodeBench.Now);
 
     public DateTimeOffset? Refusal { get; set; }
 

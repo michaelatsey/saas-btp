@@ -27,6 +27,7 @@ COPY apps/api/src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj a
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj apps/api/src/modules/Identity/SaasBtp.Identity.Domain/
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj apps/api/src/modules/Identity/SaasBtp.Identity.Features/
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/
+COPY apps/api/src/modules/Identity/SaasBtp.Identity.Pages/SaasBtp.Identity.Pages.csproj apps/api/src/modules/Identity/SaasBtp.Identity.Pages/
 COPY libraries/MicroKit.Domain/src/MicroKit.Domain/MicroKit.Domain.csproj libraries/MicroKit.Domain/src/MicroKit.Domain/
 COPY libraries/MicroKit.Result/src/MicroKit.Result/MicroKit.Result.csproj libraries/MicroKit.Result/src/MicroKit.Result/
 COPY libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/MicroKit.Persistence.Abstractions.csproj libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/
@@ -42,6 +43,7 @@ COPY apps/api/src/hosts/SaasBtp.Api.HealthProbe/ apps/api/src/hosts/SaasBtp.Api.
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Domain/ apps/api/src/modules/Identity/SaasBtp.Identity.Domain/
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Features/ apps/api/src/modules/Identity/SaasBtp.Identity.Features/
 COPY apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/ apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/
+COPY apps/api/src/modules/Identity/SaasBtp.Identity.Pages/ apps/api/src/modules/Identity/SaasBtp.Identity.Pages/
 COPY libraries/MicroKit.Domain/src/MicroKit.Domain/ libraries/MicroKit.Domain/src/MicroKit.Domain/
 COPY libraries/MicroKit.Result/src/MicroKit.Result/ libraries/MicroKit.Result/src/MicroKit.Result/
 COPY libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/ libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/

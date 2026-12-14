@@ -17,14 +17,16 @@ public sealed class AuthorizationRequestTests(FieldHost host)
 
     /// <summary>
     /// The control: OpenIddict reads the client from the database, in the request's unit of work,
-    /// accepts the request and hands it to the pass-through, where nothing maps the endpoint yet.
+    /// accepts the request and hands it to the pass-through, the sign-in pages (#318). This host sets neither
+    /// <c>Messages</c> nor the Turnstile settings, so the pages answer 500 with no body, where every refusal of
+    /// OpenIddict is a 400 with its own body (<see cref="PassedThrough"/>).
     /// </summary>
     [Fact]
     public async Task AValidRequestPassesOpenIddictAndReachesThePassThrough()
     {
         using var response = await AuthorizeAsync(Request());
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await PassedThrough(response);
     }
 
     /// <summary>
@@ -40,7 +42,7 @@ public sealed class AuthorizationRequestTests(FieldHost host)
 
         using var response = await client.GetAsync(new Uri($"/connect/authorize/?{query}", UriKind.Relative), TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await PassedThrough(response);
     }
 
     [Theory]
@@ -101,7 +103,7 @@ public sealed class AuthorizationRequestTests(FieldHost host)
 
         using var response = await AuthorizeAsync(request);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await PassedThrough(response);
     }
 
     /// <summary>A scope the server does not register, refused at server level (<c>ValidateScopes</c>).</summary>
@@ -195,4 +197,11 @@ public sealed class AuthorizationRequestTests(FieldHost host)
 
     private static string Base64Url(byte[] value) =>
         Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    /// <summary>The request reached the sign-in pages: on this host, without their settings, 500 with no body.</summary>
+    private static async Task PassedThrough(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
 }

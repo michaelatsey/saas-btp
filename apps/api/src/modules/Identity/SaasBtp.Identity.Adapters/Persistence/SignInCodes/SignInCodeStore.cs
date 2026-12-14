@@ -103,7 +103,7 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
                 var sent = IssueCodeHandler.Record(challenge, prepared, at, held.At);
                 await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(cancellationToken).ConfigureAwait(false);
                 await ceiling.CountHeldAsync(held, cancellationToken).ConfigureAwait(false);
-                return new CodeRecording.Recorded(sent.Code, prepared.Hash);
+                return new CodeRecording.Recorded(sent.Code, prepared.Hash, challenge.Live!.SentAt);
 
             default:
                 throw new InvalidOperationException("A code request came to a preparation the store does not answer.");

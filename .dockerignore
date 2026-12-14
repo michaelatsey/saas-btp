@@ -17,6 +17,7 @@
 !apps/api/src/modules/Identity/SaasBtp.Identity.Domain/
 !apps/api/src/modules/Identity/SaasBtp.Identity.Features/
 !apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/
+!apps/api/src/modules/Identity/SaasBtp.Identity.Pages/
 !libraries/MicroKit.Domain/src/MicroKit.Domain/
 !libraries/MicroKit.Result/src/MicroKit.Result/
 !libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/

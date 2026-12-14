@@ -357,4 +357,45 @@ public sealed class SignInWithCodeHandlerTests
         foreach (var value in new[] { code, Bench.Other(code), P1, bench.Accounts.Added[0].Id.Value.ToString() })
             Assert.DoesNotContain(bench.Logs.Lines, line => line.Message.Contains(value, StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// #318: under a flow issued for one code, a later code for the same contact is answered as replaced,
+    /// neither verified nor counted, and the code of that issuance still signs in.
+    /// </summary>
+    [Fact]
+    public async Task ALaterCodeUnderAnEarlierIssuanceIsAnsweredExpiredWithoutBeingVerifiedOrCounted()
+    {
+        var bench = new SignInWithCodeBench();
+        var account = bench.Seed(E1);
+        var first = bench.Send(E1);
+        var firstIssuance = bench.Challenges.Of(bench.Read(E1)).Live!.SentAt;
+        bench.Clock.Advance(TimeSpan.FromMinutes(1));
+        var later = bench.Send(E1);
+        var laterIssuance = bench.Challenges.Of(bench.Read(E1)).Live!.SentAt;
+
+        Assert.IsType<SignInWithCodeOutcome.Expired>(await bench.EnterIssuedAsync(E1, later, firstIssuance));
+        Assert.IsType<SignInWithCodeOutcome.Expired>(await bench.EnterIssuedAsync(E1, "12345678", firstIssuance));
+
+        var challenge = bench.Challenges.Of(bench.Read(E1));
+        Assert.Equal(0, challenge.ConsecutiveFailures);
+        Assert.False(challenge.Live!.Used);
+        Assert.Empty(bench.Accounts.Calls);
+        Assert.IsType<SignInWithCodeOutcome.Expired>(await bench.EnterIssuedAsync(E1, first, laterIssuance));
+        var signedIn = Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterIssuedAsync(E1, later, laterIssuance));
+        Assert.Equal(account.Id, signedIn.Account);
+    }
+
+    /// <summary>#318: under an earlier issuance, a locked contact is answered with its lock, nothing verified.</summary>
+    [Fact]
+    public async Task ALockedContactUnderAnEarlierIssuanceIsAnsweredWithTheLock()
+    {
+        var bench = new SignInWithCodeBench();
+        var code = bench.Send(E1);
+        var issuance = bench.Challenges.Of(bench.Read(E1)).Live!.SentAt;
+        var locked = Assert.IsType<SignInWithCodeOutcome.Locked>((await bench.LockAsync(E1, code))[^1]);
+
+        var answer = await bench.EnterIssuedAsync(E1, code, issuance - TimeSpan.FromMinutes(1));
+
+        Assert.Equal(locked, answer);
+    }
 }

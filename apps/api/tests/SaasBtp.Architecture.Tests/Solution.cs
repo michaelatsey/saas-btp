@@ -9,7 +9,9 @@ namespace SaasBtp.Architecture.Tests;
 /// folders under <c>apps/api/src/modules/</c> and the hosts under <c>apps/api/src/hosts/</c>
 /// (ADR-ARCH-034 §7), their project files in the working tree, and their assemblies as built
 /// into this project's output. A module that lacks one of its three projects, or whose assemblies
-/// this project does not load, fails every test that reads the solution.
+/// this project does not load, fails every test that reads the solution. A module's Pages project
+/// is optional (ADR-ARCH-071): loaded when its project file exists, through its Adapters, the only
+/// project that may reference it.
 /// </summary>
 internal static partial class Solution
 {
@@ -138,8 +140,25 @@ internal static partial class Solution
             return new Layer(name, project, assembly);
         }
 
-        return new Module(context, directory, Schema(context), Layer(suffixes[0]), Layer(suffixes[1]), Layer(suffixes[2]));
+        // The Pages project, optional, is not referenced by this project: only the module's Adapters
+        // may reference it (ADR-ARCH-071), which brings its assembly into this project's output.
+        var adapters = Layer(suffixes[2]);
+        var pagesName = Name(PagesSuffix);
+        var pagesProject = Project(PagesSuffix);
+        Layer? pages = null;
+        if (File.Exists(pagesProject))
+        {
+            var message = $"Module {context}'s {pagesName} is not loaded by SaasBtp.Architecture.Tests: reference it from {adapters.Name}'s project file.";
+            pages = ProjectFile.ProjectReferences(adapters.ProjectFile).Contains(pagesProject, StringComparer.Ordinal)
+                ? new Layer(pagesName, pagesProject, LoadAssembly(pagesName, message))
+                : throw new InvalidOperationException(message);
+        }
+
+        return new Module(context, directory, Schema(context), Layer(suffixes[0]), Layer(suffixes[1]), adapters, pages);
     }
+
+    /// <summary>The suffix of a module's optional Pages project (ADR-ARCH-071).</summary>
+    public const string PagesSuffix = "Pages";
 
     // A module's schema is its bounded-context name in snake_case (sql.md).
     private static string Schema(string context) => UpperCaseBoundary().Replace(context, "$1_$2").ToLowerInvariant();
@@ -159,10 +178,13 @@ internal static partial class Solution
     private sealed record Loaded(string Root, IReadOnlyList<Module> Modules, IReadOnlyList<Host> Hosts, ArchUnitNET.Domain.Architecture Architecture);
 }
 
-/// <summary>A module, <c>apps/api/src/modules/&lt;Context&gt;/</c>, and its three projects.</summary>
-internal sealed record Module(string Context, string Directory, string Schema, Layer Domain, Layer Features, Layer Adapters)
+/// <summary>
+/// A module, <c>apps/api/src/modules/&lt;Context&gt;/</c>, its three projects, and its Pages project
+/// when it has one (ADR-ARCH-071).
+/// </summary>
+internal sealed record Module(string Context, string Directory, string Schema, Layer Domain, Layer Features, Layer Adapters, Layer? Pages)
 {
-    public IEnumerable<Layer> Layers => [Domain, Features, Adapters];
+    public IEnumerable<Layer> Layers => Pages is null ? [Domain, Features, Adapters] : [Domain, Features, Adapters, Pages];
 
     /// <summary>The name of the module's entry point, <c>&lt;Context&gt;Module</c> (ADR-ARCH-034 §2).</summary>
     public string EntryPointFullName => $"{Adapters.Name}.{Context}Module";
@@ -180,7 +202,7 @@ internal sealed record Module(string Context, string Directory, string Schema, L
         Path.GetFullPath(path).StartsWith(Directory + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 }
 
-/// <summary>One of a module's three projects.</summary>
+/// <summary>One of a module's projects.</summary>
 internal sealed record Layer(string Name, string ProjectFile, Assembly Assembly);
 
 /// <summary>A host under <c>apps/api/src/hosts/</c>.</summary>

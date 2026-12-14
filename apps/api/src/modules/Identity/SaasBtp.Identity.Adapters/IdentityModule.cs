@@ -1,6 +1,8 @@
 using MicroKit.Persistence.EntityFrameworkCore;
 using MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -27,6 +29,7 @@ using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.SignIn;
+using SaasBtp.Identity.Adapters.SignIn.Pages;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
@@ -187,7 +190,7 @@ public static class IdentityModule
             return services;
         }
 
-        services.AddPersistence(connectionString);
+        services.AddPersistence(connectionString, configuration);
 
         return services;
     }
@@ -204,18 +207,21 @@ public static class IdentityModule
         configuration[HostDefaults.EnvironmentKey] is { Length: > 0 } name ? name : Environments.Production;
 
     /// <summary>
-    /// Maps the routes of the Identity module's slices on the given route builder, each explicitly:
-    /// the anonymous ones of contract.md §3.1, each declared so, and the signed-in ones of its §3.2, which the
-    /// host's fallback policy protects (ADR-ARCH-057 decision 3). The host maps them in
-    /// every run, the generation of its OpenAPI document included, where the module is not registered.
+    /// Maps the routes of the Identity module's slices, each explicitly: under <c>/api/v1</c>, the group of
+    /// the OpenAPI document <c>v1</c>, the anonymous ones of contract.md §3.1, each declared so, and the
+    /// signed-in ones of its §3.2, which the host's fallback policy protects (ADR-ARCH-057 decision 3); and,
+    /// unversioned, the sign-in pages in the pass-through of OpenIddict's authorization endpoint (#318),
+    /// anonymous and absent from the document. The host maps them in every run, the generation of its
+    /// OpenAPI document included, where the module is not registered.
     /// </summary>
-    /// <param name="endpoints">The route builder of the identity host's major version.</param>
+    /// <param name="endpoints">The identity host's root route builder.</param>
     /// <returns>The same route builder.</returns>
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapFeatures();
+        endpoints.MapGroup("/api/v1").WithGroupName("v1").MapFeatures();
+        return endpoints.MapPassThrough();
     }
 
     /// <summary>
@@ -248,7 +254,7 @@ public static class IdentityModule
     /// The persistence adapter: the module's context and unit of work through the copied PostgreSQL
     /// provider, and the stores of ASP.NET Core Identity and OpenIddict on that context.
     /// </summary>
-    private static void AddPersistence(this IServiceCollection services, string connectionString)
+    private static void AddPersistence(this IServiceCollection services, string connectionString, IConfiguration configuration)
     {
         services.AddMicroKitPersistence(persistence => persistence.AddEntityFrameworkCore()
             .UsePostgreSQLWithoutSubject<IdentityStoreDbContext>(connectionString)
@@ -305,9 +311,19 @@ public static class IdentityModule
         // the module alone, these options are never read. Nothing else registers any of them.
         services.AddScoped<AuthorizationSignIn>();
         services.AddScoped<SessionsToEnd>();
+
+        // The sign-in pages' ports (#318): the authorization request and its sign-in, the flow's protection
+        // under the host's keys, held in memory by its one instance, the widget's site key and the pages'
+        // rendering (ADR-ARCH-071); and the handler that keeps the pages' fields out of the server's log.
+        // Nothing else registers any of them.
+        services.AddScoped<IAuthorizationPass, AuthorizationPass>();
+        services.AddSingleton<ISignInPageRenderer, RazorSignInPageRenderer>();
+        services.AddSingleton<ISignInFlowProtection, SignInFlowProtection>();
+        services.AddSingleton<ITurnstileWidget>(new TurnstileWidget(configuration));
         foreach (var descriptor in new[]
                  {
                      RefreshCheck.Descriptor, SessionCheck.Descriptor, SessionDeadline.Descriptor, TokenPresentedAgain.Descriptor,
+                     PageFieldsOutOfLogs.Descriptor,
                  })
         {
             services.Add(descriptor.ServiceDescriptor);

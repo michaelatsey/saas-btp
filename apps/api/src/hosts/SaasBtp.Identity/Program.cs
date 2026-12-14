@@ -86,11 +86,10 @@ if (withServer)
     app.UseAuthorization();
 }
 
-// One route group per major (ADR-ARCH-018 decision 2); its name selects the OpenAPI document it
-// belongs to.
-var v1 = app.MapGroup("/api/v1").WithGroupName("v1");
-
-v1.MapIdentityEndpoints();
+// The module maps one route group per major (ADR-ARCH-018 decision 2), whose name selects the OpenAPI
+// document it belongs to, and the sign-in pages in the pass-through of OpenIddict's authorization
+// endpoint, unversioned and absent from the document (#318).
+app.MapIdentityEndpoints();
 
 // OpenIddict's endpoints, unversioned and absent from the OpenAPI document, mapped when its server is
 // registered.

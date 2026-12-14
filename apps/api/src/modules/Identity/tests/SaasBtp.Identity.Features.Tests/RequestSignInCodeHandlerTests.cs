@@ -21,7 +21,7 @@ public sealed class RequestSignInCodeHandlerTests
 
         var answer = await RunAsync(bench);
 
-        Assert.Same(SignInCodeAnswer.Sent.Instance, answer);
+        Assert.Equal(new SignInCodeAnswer.Sent(SignInCodeBench.Now), answer);
         Assert.Equal(["verify", "accept", "permit", "record", "send"], bench.Calls);
         Assert.Equal([Request, Request], bench.Journal.Take(2).Select(entry => entry.Token));
         Assert.Equal([Host, Host], bench.Journal.Skip(3).Select(entry => entry.Token));
