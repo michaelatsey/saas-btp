@@ -648,5 +648,22 @@ ok "nothing carried from a P0, a regression or an escalation" '[ "$(jq length "$
 # 82. the issue breakdown review is unchanged: a new P1 at its second cycle stops
 dec breakdown-c2-new-p1 stop breakdown 2 "$F/approve.json" "$F/h318-a1.json"
 
+# 83-87. the diff review continues when nothing is open (issue #434; ADR-ORG-010 §5,
+# ADR-ORG-011, ADR-ORG-012): pinned at both cycles, so that a change of decide that stops or
+# drafts an approved diff fails here and not on a real run.
+rv o1-resolved.json approve '[]' '[]' '[["O1","resolved"]]'
+rv c1-resolved.json approve '[]' '[]' '[["C1","resolved"]]'
+# 83. diff review, first cycle: both approve, nothing listed
+dec diff-c1-clean continue diff 1 "$F/approve.json" "$F/approve.json"
+# 84. diff review, first cycle: both resolve the plan's obligation
+dec diff-c1-obligations-resolved continue diff 1 "$F/o1-resolved.json" "$F/o1-resolved.json"
+# 85. diff review, second cycle: both approve, without identifiers files
+dec diff-c2-clean continue diff 2 "$F/approve.json" "$F/approve.json"
+# 86. diff review, second cycle: an earlier P1 resolved by its reviewer, with identifiers files
+dec diff-c2-earlier-resolved continue diff 2 "$F/c1-resolved.json" "$F/approve.json" "$W/ids-c1-p1" "$W/ids-none"
+# 87. diff review, second cycle: the obligation one reviewer left in the first cycle, resolved
+# now; the other resolved it then and is not asked again (ADR-ORG-011)
+dec diff-c2-obligation-resolved continue diff 2 "$F/o1-resolved.json" "$F/approve.json" "$W/ids-o-p" "$W/ids-none"
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
