@@ -231,7 +231,7 @@ cmd_obligations() {
   # ADR-ORG-012: a new P1 of the plan review's second cycle, neither a regression nor
   # escalated, carried to step 7 as an obligation; its criterion is its recommendation
   [ ${#carried[@]} -eq 0 ] || car="$(jq -s '[.[].blocking_findings[]
-      | select(.priority == "P1" and (.regression | not) and (has("escalation") | not))
+      | select(.priority == "P1" and (.regression | not) and .escalation == null)
       | {title, detail, location, basis, priority, criterion: .recommendation, origin: "plan-c2"}]' "${carried[@]}")"
   jq -n --argjson a "$obl" --argjson b "$car" '$a + $b | to_entries | map({id: "O\(.key + 1)"} + .value)'
 }
