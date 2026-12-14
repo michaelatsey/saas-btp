@@ -104,6 +104,9 @@ internal sealed class FakeChallenges : ICodeChallengeRepository
         Holds++;
         return ValueTask.FromResult(Of(contact));
     }
+
+    public ValueTask<bool> ForgetCreatedAsync(CodeChallenge challenge, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(false);
 }
 
 /// <summary>The accounts' repository: every call it received is recorded, in order.</summary>
@@ -151,6 +154,17 @@ internal sealed class FakeAccounts : IAccountRepository
     {
         Calls.Add("add");
         Added.Add(account);
+        Held.Add(account);
+        return ValueTask.CompletedTask;
+    }
+
+    public List<Account> Updated { get; } = [];
+
+    public ValueTask UpdateAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        Calls.Add("update");
+        Updated.Add(account);
+        Held.RemoveAll(held => held.Id == account.Id);
         Held.Add(account);
         return ValueTask.CompletedTask;
     }

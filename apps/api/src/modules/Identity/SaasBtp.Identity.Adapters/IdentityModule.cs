@@ -289,6 +289,8 @@ public static class IdentityModule
         // and the request's handler, whose ports need the database (FeatureRegistration). Nothing else
         // registers either.
         services.AddScoped<ISignInCodeStore, SignInCodeStore>();
+        // The signed-in code request's (#276): its check and its recording, each in a scope of its own.
+        services.AddScoped<ISignedInCodeStore, SignedInCodeStore>();
         services.AddPersistedFeatures();
 
         // The signed-in person, from the principal the host authenticated, and their sessions, in the

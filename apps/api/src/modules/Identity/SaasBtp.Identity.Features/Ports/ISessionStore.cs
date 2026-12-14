@@ -19,8 +19,9 @@ namespace SaasBtp.Identity.Features.Ports;
 internal interface ISessionStore
 {
     /// <summary>
-    /// Runs <paramref name="operation"/> in one unit of work and commits it; when it returns null, the
-    /// caller's session has ended, and everything it wrote is rolled back.
+    /// Runs <paramref name="operation"/> in one unit of work and commits it, flushing first what the
+    /// operation changed through the unit of work; when it returns null, the caller's session has ended,
+    /// and everything it wrote is rolled back.
     /// </summary>
     /// <typeparam name="TOutcome">What the operation comes to.</typeparam>
     /// <param name="operation">The operation; null for an ended session.</param>

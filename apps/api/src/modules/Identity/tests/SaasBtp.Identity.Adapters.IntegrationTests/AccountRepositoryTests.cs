@@ -500,6 +500,91 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
         await Assert.ThrowsAsync<InvalidOperationException>(() => FindAsync(module, email));
     }
 
+    /// <summary>
+    /// An added contact is written confirmed at its addition, beside the ones held, and the account's row is
+    /// stamped with the change; a lookup by the added contact finds the account (#276).
+    /// </summary>
+    [Fact]
+    public async Task UpdateWritesTheAddedContactConfirmedAndStampsTheAccount()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var created = await module.InUnitOfWorkAsync(services => CreateAsync(services, NewEmail()));
+        var added = NewMobile();
+        var at = At.AddMinutes(5);
+
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            var account = (await services.GetRequiredService<IAccountRepository>().FindAsync(created.Id, TestContext.Current.CancellationToken))!;
+            account.AddContact(Read(services, added), new Actor("account-updater"), new FakeTimeProvider(at));
+            await services.GetRequiredService<IAccountRepository>().UpdateAsync(account, TestContext.Current.CancellationToken);
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(TestContext.Current.CancellationToken);
+        });
+
+        Assert.Equal(created.Id, (await FindAsync(module, added))?.Id);
+        Assert.Equal(
+            ["2"],
+            await database.ReadAsSuperuserAsync("select count(*)::text from identity.contacts where account_id = @id", ("id", created.Id.Value)));
+        Assert.Equal(
+            ["true|account-updater"],
+            await database.ReadAsSuperuserAsync(
+                """
+                select (c.confirmed_at = @at and u.updated_at = @at)::text || '|' || u.updated_by
+                from identity.contacts c join identity.accounts u on u.id = c.account_id
+                where c.normalized_value = @value
+                """,
+                ("at", at.ToUniversalTime()),
+                ("value", Read(module, added).NormalizedValue)));
+    }
+
+    /// <summary>
+    /// INV-ACCESS-10: a contact another account holds, added to an account that does not hold it, fails on
+    /// the unique key at the commit; neither account changes.
+    /// </summary>
+    [Fact]
+    public async Task INV_ACCESS_10_AnAddedContactAnotherAccountHoldsFailsOnTheUniqueKey()
+    {
+        var (writing, otherWriting) = TwoWritings("email");
+        await using var module = ModuleServices.Start(database.Identity);
+        var holder = await module.InUnitOfWorkAsync(services => CreateAsync(services, writing));
+        var other = await module.InUnitOfWorkAsync(services => CreateAsync(services, NewMobile()));
+        var before = await database.ReadAsSuperuserAsync(
+            "select u::text from identity.accounts u where id = @a or id = @b order by id", ("a", holder.Id.Value), ("b", other.Id.Value));
+
+        var exception = await Assert.ThrowsAsync<PersistenceException>(() => module.InUnitOfWorkAsync(async services =>
+        {
+            var account = (await services.GetRequiredService<IAccountRepository>().FindAsync(other.Id, TestContext.Current.CancellationToken))!;
+            account.AddContact(Read(services, otherWriting), Creator, new FakeTimeProvider(At.AddMinutes(1)));
+            await services.GetRequiredService<IAccountRepository>().UpdateAsync(account, TestContext.Current.CancellationToken);
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(TestContext.Current.CancellationToken);
+        }));
+
+        AssertUniqueViolation(exception);
+        Assert.Equal(
+            [holder.Id.Value.ToString()],
+            await database.ReadAsSuperuserAsync(
+                "select account_id::text from identity.contacts where normalized_value = @value",
+                ("value", holder.Contacts[0].Contact.NormalizedValue)));
+        Assert.Equal(["1"], await database.ReadAsSuperuserAsync("select count(*)::text from identity.contacts where account_id = @id", ("id", other.Id.Value)));
+        Assert.Equal(before, await database.ReadAsSuperuserAsync(
+            "select u::text from identity.accounts u where id = @a or id = @b order by id", ("a", holder.Id.Value), ("b", other.Id.Value)));
+    }
+
+    /// <summary>An account created in this unit of work is added, not updated.</summary>
+    [Fact]
+    public async Task UpdateRefusesANewAccount()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => module.InUnitOfWorkAsync(services =>
+            services.GetRequiredService<IAccountRepository>().UpdateAsync(Create(services, NewEmail()), TestContext.Current.CancellationToken).AsTask()));
+    }
+
+    private static Contact Read(ModuleServices module, string writing)
+    {
+        using var scope = module.Scope();
+        return Read(scope.ServiceProvider, writing);
+    }
+
     private static (string Writing, string OtherWriting) TwoWritings(string kind)
     {
         if (kind == "phone")

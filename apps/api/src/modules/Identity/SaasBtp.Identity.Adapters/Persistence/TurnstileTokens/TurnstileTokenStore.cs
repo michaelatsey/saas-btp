@@ -34,6 +34,12 @@ internal sealed class TurnstileTokenStore(
     IUnitOfWorkSqlQuery<IdentityStoreDbContext> sql,
     TimeProvider clock) : ITurnstileTokenStore
 {
+    /// <summary>The tokens this store held in its scope's unit of work, with what it found.</summary>
+    private readonly Dictionary<string, HeldToken> _held = new(StringComparer.Ordinal);
+
+    /// <summary>The transaction <see cref="_held"/>'s rows are locked in: a later unit of work of the same scope finds none.</summary>
+    private Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? _transaction;
+
     /// <summary>A token's validity, from its acceptance ("Validity period: 300 seconds").</summary>
     public static readonly TimeSpan Validity = TimeSpan.FromSeconds(300);
 
@@ -88,6 +94,99 @@ internal sealed class TurnstileTokenStore(
 
         return TokenAcceptance.Repeated;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The insert gives a new row an acceptance at the insert's instant, as <see cref="TryAcceptAsync"/>'s
+    /// does: until <see cref="AcceptHeldAsync"/> or the end of the transaction, the row is locked, and no other
+    /// unit of work reads it. A row that the lock finds gone (a prune deleted it in between) is inserted and
+    /// locked once more; found gone again, it is answered repeated (fail closed).
+    /// </remarks>
+    public async Task<bool> HoldAsync(string token, CancellationToken cancellationToken = default)
+    {
+        var transaction = context.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("A token is held only in a unit of work's transaction.");
+        if (!ReferenceEquals(transaction, _transaction))
+        {
+            _held.Clear();
+            _transaction = transaction;
+        }
+
+        var held = await LockAsync(token, cancellationToken).ConfigureAwait(false);
+        _held[token] = held;
+        return !held.Repeated;
+    }
+
+    private async Task<HeldToken> LockAsync(string token, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        if (token.Length > MaxTokenLength)
+            throw new ArgumentException("A Turnstile token is at most 2048 characters.", nameof(token));
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var now = Now();
+            var inserted = await context.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                insert into identity.turnstile_tokens (token_hash, accepted_at, expires_at)
+                values ({hash}, {now}, {now + Validity})
+                on conflict (token_hash) do nothing
+                """,
+                cancellationToken).ConfigureAwait(false);
+
+            var locked = await sql.SqlQueryAsync<DateTimeOffset>(
+                $"""
+                select expires_at as "Value" from identity.turnstile_tokens
+                where token_hash = {hash}
+                for update
+                """,
+                cancellationToken).ConfigureAwait(false);
+
+            var held = Now();
+            if (inserted == 0 && locked.Count == 0)
+                continue;
+            return new HeldToken(hash, inserted == 1, inserted == 0 && locked[0] > held, held);
+        }
+
+        return new HeldToken(hash, Created: false, Repeated: true, Now());
+    }
+
+    /// <inheritdoc />
+    public async Task AcceptHeldAsync(string token, CancellationToken cancellationToken = default)
+    {
+        var held = HeldBefore(token);
+        if (held.Repeated)
+            throw new InvalidOperationException("A token accepted before is not accepted again.");
+
+        await AcceptAtAsync(held.Hash, held.HeldAt, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task ForgetHeldAsync(string token, CancellationToken cancellationToken = default)
+    {
+        var held = HeldBefore(token);
+        if (!held.Created)
+            return;
+
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"delete from identity.turnstile_tokens where token_hash = {held.Hash}", cancellationToken).ConfigureAwait(false);
+    }
+
+    private HeldToken HeldBefore(string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        return _transaction is not null && ReferenceEquals(context.Database.CurrentTransaction, _transaction) && _held.TryGetValue(token, out var held)
+            ? held
+            : throw new InvalidOperationException("Only a token this store held is accepted or forgotten.");
+    }
+
+    /// <summary>A token's row held by <see cref="HoldAsync"/>.</summary>
+    /// <param name="Hash">The token's SHA-256.</param>
+    /// <param name="Created">Whether this unit of work's insert created the row.</param>
+    /// <param name="Repeated">Whether the row held an acceptance still within its validity, or could not be held.</param>
+    /// <param name="HeldAt">The instant the row was held at, from which an acceptance runs.</param>
+    private sealed record HeldToken(byte[] Hash, bool Created, bool Repeated, DateTimeOffset HeldAt);
 
     /// <summary>Sets the held row's acceptance to <paramref name="at"/>, and its expiry 300 seconds later.</summary>
     private Task<int> AcceptAtAsync(byte[] hash, DateTimeOffset at, CancellationToken cancellationToken)

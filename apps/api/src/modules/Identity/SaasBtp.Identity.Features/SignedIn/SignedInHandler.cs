@@ -17,11 +17,12 @@ namespace SaasBtp.Identity.Features.SignedIn;
 /// </para>
 /// <para>
 /// The locks: the classes before the account, (b) to (d), taken by the operation that has some before the
-/// account; the account, (e) (<see cref="HoldAccountAsync"/>); the pending recovery and the operation's own
+/// account (<see cref="HoldBeforeAccountAsync"/>: an addition takes its contact's code challenge there, #276);
+/// the account, (e) (<see cref="HoldAccountAsync"/>); the pending recovery and the operation's own
 /// rows, read and changed once it is held (<see cref="OperateAsync"/>); the session, (g)
 /// (<see cref="ConfirmSessionAsync"/>). The day's count of an operation that sends a code, (h), comes
-/// after the session, last of all. No operation of this issue has a recovery to refuse, a code or a count:
-/// the operations that bring them (#281, #278) insert them at these places.
+/// after the session, last of all. The operations that bring a recovery to refuse or a factor (#281, #278)
+/// insert them at these places.
 /// </para>
 /// </remarks>
 /// <typeparam name="TOutcome">What the operation comes to, a refusal of its own included.</typeparam>
@@ -48,6 +49,8 @@ internal abstract class SignedInHandler<TOutcome>(ICaller caller, IAccountReposi
         return await Sessions.InUnitOfWorkAsync(
             async token =>
             {
+                await HoldBeforeAccountAsync(person, token).ConfigureAwait(false);
+
                 // An account that no longer exists has no session.
                 if (!await HoldAccountAsync(person.Account, token).ConfigureAwait(false))
                     return null;
@@ -58,6 +61,12 @@ internal abstract class SignedInHandler<TOutcome>(ICaller caller, IAccountReposi
             },
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Takes the rows of classes (b) to (d) the operation needs before the account (ADR-ARCH-057 decision 5:
+    /// "a signed-in operation that proves contacts takes (b) for all of them before (e)"); none by default.
+    /// </summary>
+    protected virtual Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
     /// Takes the account's row, <c>for share</c>; an operation that changes the account's means or ends its

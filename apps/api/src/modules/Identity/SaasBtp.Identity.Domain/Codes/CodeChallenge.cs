@@ -33,8 +33,9 @@ namespace SaasBtp.Identity.Domain.Codes;
 /// The rolling hour is half-open: a code sent at <c>t</c> counts, and its hash is kept if replaced,
 /// while <c>now - t</c> is under one hour. A code expires <see cref="Lifetime"/> after its sending:
 /// it is valid while <c>now</c> is before <see cref="LiveCode.ExpiresAt"/>. Every operation first
-/// drops the replaced codes that left the rolling hour; one left in the state until the next
-/// operation is never counted or compared. The live hash is kept, whatever its age, until a new code
+/// drops the replaced codes that left the rolling hour, but <see cref="VerifyKeepingReplaced"/>, which
+/// only ignores them, so that the addition of a contact's refusal writes nothing but the failure count
+/// and the lock (#276); one left in the state is never counted or compared. The live hash is kept, whatever its age, until a new code
 /// replaces it, or the provider definitely refuses it; then the code it replaced, if any, takes the
 /// live slot again, used (<see cref="Withdraw"/>).
 /// </para>
@@ -238,7 +239,26 @@ public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
     {
         ArgumentNullException.ThrowIfNull(matches);
         DropReplacedOutsideTheHour(now);
+        return Check(matches, now);
+    }
 
+    /// <summary>
+    /// Verifies an entered code as <see cref="Verify"/> does, but writes nothing besides the failure count
+    /// and the lock: the replaced codes that left the rolling hour are ignored, not dropped, and stay stored
+    /// until the next <see cref="Issue"/> or <see cref="Use"/>. The addition of a contact verifies so, as a
+    /// refusal of it writes nothing else (contract.md §3.2; #276).
+    /// </summary>
+    /// <param name="matches">Whether the entered code is the one a given hash was made from.</param>
+    /// <param name="now">The instant of the entry.</param>
+    /// <returns>What the entry comes to; a correct code is not used by its verification.</returns>
+    public CodeVerification VerifyKeepingReplaced(Func<string, bool> matches, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(matches);
+        return Check(matches, now);
+    }
+
+    private CodeVerification Check(Func<string, bool> matches, DateTimeOffset now)
+    {
         if (IsLockedAt(now))
             return new CodeVerification(CodeCheck.Locked, LockedUntil);
 
@@ -251,7 +271,7 @@ public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
             return new CodeVerification(CodeCheck.Correct);
         }
 
-        if (_replaced.Exists(replaced => matches(replaced.Hash)))
+        if (_replaced.Exists(replaced => IsWithinTheHour(replaced.SentAt, now) && matches(replaced.Hash)))
             return new CodeVerification(CodeCheck.Expired);
 
         ConsecutiveFailures++;

@@ -32,8 +32,8 @@ namespace SaasBtp.Identity.Domain.Codes;
 /// </para>
 /// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;CodeChallenge, CodeChallengeId&gt;</c>: no caller finds
-/// a challenge by identifier, states an expected version or deletes one; every caller holds the
-/// challenge of a contact it read.
+/// a challenge by identifier or states an expected version, and only <see cref="ForgetCreatedAsync"/>
+/// deletes a row, the one its own transaction created; every caller holds the challenge of a contact it read.
 /// </para>
 /// </remarks>
 public interface ICodeChallengeRepository
@@ -50,4 +50,17 @@ public interface ICodeChallengeRepository
     /// normalized value sorts after <paramref name="contact"/>'s.
     /// </exception>
     ValueTask<CodeChallenge> HoldAsync(Contact contact, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the row of <paramref name="challenge"/> when this transaction's <see cref="HoldAsync"/> created
+    /// it and it still holds no code, no failure and no lock: for a refusal that commits and must leave no new
+    /// challenge row (contract.md §3.2, "A refusal writes nothing of the operation"; #276). A row that existed
+    /// before, empty or not, is never deleted, so that a unit of work waiting on its lock never finds it gone;
+    /// a concurrent insert waits on the uncommitted row and inserts it again once it is gone. The challenge is
+    /// no longer held afterwards.
+    /// </summary>
+    /// <param name="challenge">A challenge this transaction holds.</param>
+    /// <param name="cancellationToken">Cancels the delete.</param>
+    /// <returns>Whether the row was deleted.</returns>
+    ValueTask<bool> ForgetCreatedAsync(CodeChallenge challenge, CancellationToken cancellationToken = default);
 }

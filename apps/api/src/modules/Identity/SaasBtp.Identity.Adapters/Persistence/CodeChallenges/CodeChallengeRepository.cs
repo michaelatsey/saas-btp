@@ -43,6 +43,7 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
     private readonly IdentityStoreDbContext _context;
     private readonly TimeProvider _clock;
     private readonly List<(CodeChallengeRecord Record, CodeChallenge Challenge)> _held = [];
+    private readonly HashSet<string> _created = new(StringComparer.Ordinal);
     private IDbContextTransaction? _transaction;
 
     public CodeChallengeRepository(IdentityStoreDbContext context, TimeProvider clock)
@@ -61,6 +62,7 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
         if (!ReferenceEquals(transaction, _transaction))
         {
             _held.Clear();
+            _created.Clear();
             _transaction = transaction;
         }
 
@@ -93,13 +95,15 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
     {
         var value = contact.NormalizedValue;
         var opened = CodeChallenge.Open(contact, _clock.GetUtcNow());
-        await _context.Database.ExecuteSqlInterpolatedAsync(
+        var inserted = await _context.Database.ExecuteSqlInterpolatedAsync(
             $"""
             insert into identity.code_challenges (id, normalized_value, replaced_codes, consecutive_failures, aggregate_version)
             values ({opened.Id.Value}, {value}, '[]'::jsonb, 0, 1)
             on conflict (normalized_value) do nothing
             """,
             cancellationToken).ConfigureAwait(false);
+        if (inserted == 1)
+            _created.Add(value);
 
         foreach (var stale in _context.ChangeTracker.Entries<CodeChallengeRecord>()
                      .Where(entry => string.Equals(entry.Entity.NormalizedValue, value, StringComparison.Ordinal))
@@ -113,7 +117,9 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
             .AsTracking()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        // Nothing deletes a challenge: a row missing once inserted is stored data at fault.
+        // Nothing deletes a challenge another unit of work created (ForgetCreatedAsync deletes only its own
+        // transaction's, uncommitted, on which a concurrent insert waits): a row missing once inserted is
+        // stored data at fault.
         var held = rows.Count == 1
             ? rows[0]
             : throw new InvalidOperationException("The code challenge just created could not be locked.");
@@ -125,6 +131,33 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
             held.ConsecutiveFailures,
             held.LockedUntil);
         return (held, restored);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> ForgetCreatedAsync(CodeChallenge challenge, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(challenge);
+        if (!ReferenceEquals(_context.Database.CurrentTransaction, _transaction))
+            return false;
+
+        var index = _held.FindIndex(held => ReferenceEquals(held.Challenge, challenge));
+        if (index < 0)
+            return false;
+
+        var (record, _) = _held[index];
+        if (!_created.Contains(record.NormalizedValue)
+            || challenge.Live is not null || challenge.Replaced.Count > 0 || challenge.ConsecutiveFailures != 0 || challenge.LockedUntil is not null
+            || record.LiveHash is not null || record.ConsecutiveFailures != 0 || record.LockedUntil is not null)
+        {
+            return false;
+        }
+
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"delete from identity.code_challenges where id = {record.Id}", cancellationToken).ConfigureAwait(false);
+        _context.Entry(record).State = EntityState.Detached;
+        _held.RemoveAt(index);
+        _created.Remove(record.NormalizedValue);
+        return true;
     }
 
     /// <summary>Compares <paramref name="x"/> and <paramref name="y"/> as <c>collate "C"</c> does: by their UTF-8 bytes.</summary>

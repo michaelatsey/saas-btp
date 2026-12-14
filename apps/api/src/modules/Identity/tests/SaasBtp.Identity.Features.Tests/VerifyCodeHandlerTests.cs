@@ -184,6 +184,24 @@ public sealed class VerifyCodeHandlerTests
         Assert.Empty(bench.Challenge.Replaced);
     }
 
+    /// <summary>
+    /// The addition of a contact's verification (#276) answers the same, and writes nothing but the count:
+    /// the replaced hash that left the rolling hour stays stored, where the sign-in's drops it (above).
+    /// </summary>
+    [Fact]
+    public void AReplacedCodeOlderThanTheRollingHourIsAnsweredWrongAndCountedAndKeptByTheAdditionsVerification()
+    {
+        var bench = new Bench();
+        var first = bench.Send();
+        bench.Wait(TimeSpan.FromMinutes(5));
+        bench.Send();
+        bench.Wait(TimeSpan.FromMinutes(55));
+
+        Assert.IsType<VerifyCodeOutcome.Wrong>(bench.Verifier.HandleKeepingReplaced(bench.Challenge, first));
+        Assert.Equal(1, bench.Challenge.ConsecutiveFailures);
+        Assert.Single(bench.Challenge.Replaced);
+    }
+
     [Fact]
     public void AReplacedCodeNeverMakesACodeCorrect()
     {
