@@ -123,6 +123,97 @@ public sealed class StartupRefusalTests
         await AssertRefusedAsync("Production", settings, "Identity:FieldClient:RedirectUri");
     }
 
+    /// <summary>
+    /// The web client's settings (#320) are all or nothing: one set without the other refuses the start in
+    /// Production, as a setting of the field client does.
+    /// </summary>
+    [Theory]
+    [InlineData(HostSettings.WebRedirectUriSetting, "Identity:WebClient:RedirectUri")]
+    [InlineData(HostSettings.WebPublicKey, "Identity:WebClient:PublicKey")]
+    public async Task InProductionTheHostRefusesToStartWithTheWebClientPartlySet(string variable, string setting)
+    {
+        var settings = HostSettings.Valid();
+        settings.Remove(variable);
+
+        await AssertRefusedAsync("Production", settings, setting);
+    }
+
+    /// <summary>
+    /// With neither web client setting, the web client is not configured, and the host starts in Production
+    /// without it (#320): a deployment that has no web application yet, and so no BFF key pair, keeps its
+    /// identity host.
+    /// </summary>
+    [Fact]
+    public async Task InProductionTheHostStartsWithoutTheWebClient()
+    {
+        using var timeout = NewTimeout();
+        var settings = HostSettings.Valid();
+        settings.Remove(HostSettings.WebRedirectUriSetting);
+        settings.Remove(HostSettings.WebPublicKey);
+
+        using var host = await IsolatedHost.StartAsync("Production", timeout.Token, settings);
+        using var client = new HttpClient { BaseAddress = host.Address };
+        using var response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), timeout.Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("http://app.example.test/bff/callback")]
+    [InlineData("https://app.example.test/bff/callback#fragment")]
+    [InlineData("/bff/callback")]
+    public async Task InProductionTheHostRefusesToStartWithAnInvalidWebClientRedirectUri(string redirectUri)
+    {
+        var settings = HostSettings.Valid();
+        settings[HostSettings.WebRedirectUriSetting] = redirectUri;
+
+        await AssertRefusedAsync("Production", settings, "Identity:WebClient:RedirectUri");
+    }
+
+    /// <summary>
+    /// The web client's public key is one <c>PUBLIC KEY</c> PEM block of an ECDSA key on P-256 (#320). A
+    /// private key is refused, never written to the store nor printed (the helper checks that no
+    /// <c>PRIVATE KEY</c> appears in the output); so are an RSA key, another curve, two blocks and text
+    /// that is no PEM.
+    /// </summary>
+    [Theory]
+    [InlineData("a PKCS#8 private key")]
+    [InlineData("an EC private key")]
+    [InlineData("an RSA public key")]
+    [InlineData("a P-384 public key")]
+    [InlineData("two public keys")]
+    [InlineData("not PEM")]
+    public async Task InProductionTheHostRefusesToStartWithAnInvalidWebClientPublicKey(string key)
+    {
+        var settings = HostSettings.Valid();
+        settings[HostSettings.WebPublicKey] = InvalidPublicKey(key);
+
+        await AssertRefusedAsync("Production", settings, "Identity:WebClient:PublicKey");
+    }
+
+    private static string InvalidPublicKey(string key)
+    {
+        switch (key)
+        {
+            case "a PKCS#8 private key":
+                return TestClientKeys.Other.ExportPkcs8PrivateKeyPem();
+            case "an EC private key":
+                return TestClientKeys.Other.ExportECPrivateKeyPem();
+            case "an RSA public key":
+                using (var rsa = RSA.Create(2048))
+                    return rsa.ExportSubjectPublicKeyInfoPem();
+            case "a P-384 public key":
+                using (var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384))
+                    return p384.ExportSubjectPublicKeyInfoPem();
+            case "two public keys":
+                return TestClientKeys.WebPublicKeyPem + "\n" + TestClientKeys.Other.ExportSubjectPublicKeyInfoPem();
+            case "not PEM":
+                return "not-a-public-key";
+            default:
+                throw new ArgumentOutOfRangeException(nameof(key), key, null);
+        }
+    }
+
     /// <summary>A P-384 key would sign ES384 (<c>OpenIddictServerBuilder.AddSigningKey</c>): refused in every environment.</summary>
     [Theory]
     [InlineData("Development")]

@@ -25,7 +25,7 @@ internal static class OpenIddictServer
     /// </remarks>
     public static bool IsDocumentGeneration => AppDomain.CurrentDomain.FriendlyName == "GetDocument.Insider";
 
-    /// <summary>Registers the server, its credentials and the field client's settings.</summary>
+    /// <summary>Registers the server, its credentials and the settings of its two clients.</summary>
     /// <remarks>
     /// <list type="bullet">
     /// <item>Endpoints: authorization and token, both in pass-through; discovery and the JWKS at
@@ -34,7 +34,12 @@ internal static class OpenIddictServer
     /// <item>Issuer: the host's own, one value whatever address a request names (<see cref="ServerIssuer"/>).</item>
     /// <item>Flows: the authorization code and the refresh token only; no custom grant, no token
     /// exchange (ADR-ARCH-059 decision 4, ADR-ARCH-057 decision 2).</item>
-    /// <item>PKCE: required per client (<see cref="FieldClient"/>), with S256 only.
+    /// <item>Clients: the field client (<see cref="FieldClient"/>) and the web client (<see cref="WebClient"/>),
+    /// whose assertions (<c>private_key_jwt</c>) OpenIddict accepts with no option of its own. In Production a
+    /// missing or invalid setting of either refuses the start; elsewhere the host starts, and that client's
+    /// registration logs the refusal and writes nothing. The web client's settings are all or nothing: with
+    /// neither, it is not configured, and the host starts and is ready without it.</item>
+    /// <item>PKCE: required per client (<see cref="FieldClient"/>, <see cref="WebClient"/>), with S256 only.
     /// <c>OpenIddictServerOptions.CodeChallengeMethods</c> holds <c>plain</c> and <c>S256</c> by
     /// default (OpenIddict 7.9.0, <c>OpenIddictServerOptions.cs</c>), and no builder method removes
     /// one; <c>ValidateCodeChallengeParameters</c> rejects a method outside that set (ID2032), so
@@ -142,9 +147,14 @@ internal static class OpenIddictServer
         serverOptions.ValidateOnStart();
 
         var fieldClient = services.AddOptions<FieldClientOptions>().Bind(configuration.GetSection(FieldClient.Section));
+        var webClient = services.AddOptions<WebClientOptions>().Bind(configuration.GetSection(WebClient.Section));
         if (environment.IsProduction())
         {
             fieldClient.Validate(options => FieldClient.TryReadRedirectUri(options, out _), FieldClient.RedirectUriRule)
+                .ValidateOnStart();
+            // The web client is all or nothing: with neither setting the host starts without it.
+            webClient.Validate(options => !WebClient.IsConfigured(options) || WebClient.TryReadRedirectUri(options, out _), WebClient.RedirectUriRule)
+                .Validate(options => !WebClient.IsConfigured(options) || WebClient.TryReadPublicKey(options, out _), WebClient.PublicKeyRule)
                 .ValidateOnStart();
         }
     }

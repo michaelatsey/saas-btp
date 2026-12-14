@@ -16,8 +16,8 @@ builder.Services.AddTokenLogFloor();
 builder.Services.AddOpenApi("v1", options => options.AddOperationTransformer(TooManyAttemptsRetryAfterHeader.TransformAsync));
 
 // Readiness reports the host's dependencies (ADR-ARCH-018 decision 6): the database the Identity
-// context connects to, the field client in the store, and, outside Development, certificates rather
-// than ephemeral keys (#271). The database check reads its connection string when it runs, so that
+// context connects to, the field client and, once configured, the web client in the store (#271, #320), and, outside
+// Development, certificates rather than ephemeral keys (#271). The database check reads its connection string when it runs, so that
 // the host starts without one (decision 5).
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(
@@ -25,16 +25,18 @@ builder.Services.AddHealthChecks()
         tags: [DatabaseHealthCheck.ReadinessTag],
         timeout: DatabaseHealthCheck.Timeout)
     .AddCheck<FieldClientHealthCheck>(FieldClientHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag])
+    .AddCheck<WebClientHealthCheck>(WebClientHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag])
     .AddCheck<ServerKeysHealthCheck>(ServerKeysHealthCheck.Name, tags: [DatabaseHealthCheck.ReadinessTag]);
 
-// The Identity module, OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and the
-// field client, written to the store once the host has started. None of them is registered when the
+// The Identity module, OpenIddict's server, registered on this host (ADR-ARCH-058 decision 2), and its
+// two clients, the field client and the web client, each written to the store once the host has started. None of them is registered when the
 // host runs to generate its OpenAPI document, which needs no certificate, secret or database
 // (ADR-ARCH-057 decision 9: the stores, the delivery adapters, Turnstile and the scheduler, which the
-// module registers with its stores, are skipped then); the client is written only when the module has a
-// database to write it to.
+// module registers with its stores, are skipped then); the clients are written only when the module has a
+// database to write them to.
 var withServer = !OpenIddictServer.IsDocumentGeneration;
 builder.Services.AddSingleton<FieldClientState>();
+builder.Services.AddSingleton<WebClientState>();
 if (withServer)
 {
     // The Identity module reads the host's environment from the configuration's `environment` key, the
@@ -67,6 +69,7 @@ if (withServer)
     if (builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
     {
         builder.Services.AddHostedService<FieldClientRegistration>();
+        builder.Services.AddHostedService<WebClientRegistration>();
     }
 }
 

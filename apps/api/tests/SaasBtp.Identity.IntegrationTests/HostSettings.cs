@@ -10,6 +10,12 @@ internal static class HostSettings
 
     public const string RedirectUri = "Identity__FieldClient__RedirectUri";
 
+    /// <summary>The web client's one redirect URI (#320, ADR-ARCH-059 decision 6).</summary>
+    public const string WebRedirectUriSetting = "Identity__WebClient__RedirectUri";
+
+    /// <summary>The web client's public key, one <c>PUBLIC KEY</c> PEM block (#320).</summary>
+    public const string WebPublicKey = "Identity__WebClient__PublicKey";
+
     /// <summary>The audience of the tokens PowerSync accepts (ADR-ARCH-059 decision 9).</summary>
     public const string SyncAudience = "Identity__SyncAudience";
 
@@ -22,12 +28,29 @@ internal static class HostSettings
     /// <summary>A redirect URI on a hostname other than the identity host's (ADR-ARCH-059 decision 5).</summary>
     public const string FieldRedirectUri = "https://field.example.test/sign-in/callback";
 
+    /// <summary>An exact https redirect URI of the web application (ADR-ARCH-059 decision 6).</summary>
+    public const string WebRedirectUri = "https://app.example.test/bff/callback";
+
     public static string SigningCertificate(int index) => $"Identity__SigningCertificates__{index}";
 
     public static string EncryptionCertificate(int index) => $"Identity__EncryptionCertificates__{index}";
 
     /// <summary>The log message the host writes once the field client is in the store.</summary>
     public const string FieldClientRegistered = "The field client saasbtp-field is registered.";
+
+    /// <summary>The log message the host writes once the web client is in the store.</summary>
+    public const string WebClientRegistered = "The web client saasbtp-web is registered.";
+
+    /// <summary>The log message the host writes when neither web client setting is set.</summary>
+    public const string WebClientNotConfigured =
+        "The web client saasbtp-web is not configured: neither Identity:WebClient:RedirectUri nor Identity:WebClient:PublicKey is set, so it is not registered.";
+
+    /// <summary>The web client's two settings, with the test key pair's public key.</summary>
+    public static Dictionary<string, string> WebClient() => new()
+    {
+        [WebRedirectUriSetting] = WebRedirectUri,
+        [WebPublicKey] = TestClientKeys.WebPublicKeyPem,
+    };
 
     /// <summary>The fake Twilio API key secret of <see cref="Delivery"/>, never to appear in an output.</summary>
     public const string TwilioKeySecret = "fake-twilio-key-secret-3Rw8";
@@ -69,9 +92,9 @@ internal static class HostSettings
     };
 
     /// <summary>
-    /// A redirect URI, one valid signing certificate, one valid encryption certificate, the fake
-    /// delivery settings and a fake proxy address: every setting the host requires in Production but the
-    /// connection string.
+    /// The field client's redirect URI, the web client's settings, one valid signing certificate, one
+    /// valid encryption certificate, the fake delivery settings and a fake proxy address: every setting
+    /// the host requires in Production but the connection string.
     /// </summary>
     public static Dictionary<string, string> Valid()
     {
@@ -83,6 +106,8 @@ internal static class HostSettings
             [EncryptionCertificate(0)] = TestCertificates.Encryption().Bundle,
         };
         foreach (var (name, value) in Delivery())
+            settings[name] = value;
+        foreach (var (name, value) in WebClient())
             settings[name] = value;
 
         return settings;

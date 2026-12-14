@@ -101,6 +101,20 @@ internal sealed class IsolatedHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reads log lines until the host has logged each of <paramref name="messages"/>, in any order,
+    /// counting the entries already read: the two clients' registrations run side by side.
+    /// </summary>
+    public async Task ReadUntilEachAsync(CancellationToken cancellationToken, params string[] messages)
+    {
+        bool Logged(string message) => entries.Any(entry => HasMessage(entry, message));
+
+        while (messages.FirstOrDefault(message => !Logged(message)) is not null)
+        {
+            await ReadUntilAsync(entry => messages.Any(message => HasMessage(entry, message)), cancellationToken);
+        }
+    }
+
     /// <summary>The value named <paramref name="name"/> in one of a log entry's scopes, if any.</summary>
     public static string? ScopeValue(JsonElement entry, string name)
     {
