@@ -284,6 +284,15 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    to `<dir>/<step>-c<n>-<reviewer>.ids`: that reviewer must answer each of them, and no
    other, in its `resolutions`. Within a cycle, neither input holds the other reviewer's
    output.
+
+   The plan or the diff given to the reviewers names no finding identifier (`C<n>`, `X<n>`,
+   `O<n>`): what the author changed for each finding goes only in that reviewer's own
+   section of its input, under its identifier, so that no reviewer is led to answer an
+   identifier its input did not list (issue #422). In step 2, before building the inputs of
+   a cycle, run `$R noids <plan file>` on the plan as it will be given. Exit `10` names the
+   identifiers and their lines: rebuild the plan without them, and run it again. In step 7,
+   write none into the diff (a comment, a test name, a message); `noids` is not run on
+   `git diff main`, whose code may hold such a word for its own reasons.
 2. The `reviewer` subagent:
    - `$R guard <dir>/<step>-c<n>-claude.before`;
    - delegate to the `reviewer` subagent, its prompt being the input file's content,

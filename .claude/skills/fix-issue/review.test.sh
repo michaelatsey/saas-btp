@@ -515,5 +515,31 @@ chmod +x "$W/bin/codex"
 PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/c2-out.json" "$W/c2" "$W/ids-c" >"$W/58.log" 2>&1; expect "codex cycle 2 with identifiers" 0 $?
 PATH="$W/bin:$PATH" bash "$R" codex "$W/clean.in" "$W/c2b-out.json" "$W/c2b" >"$W/58b.log" 2>&1; expect "codex cycle 2 without identifiers" 5 $?
 
+# 59-64. noids: a plan given to the reviewers names no finding identifier, so that no reviewer
+# is led to answer one it was not given (issue #422; runs of #275 and #272 stopped on it).
+# 59-61. one identifier of each prefix, as a whole word, is refused (10) and named
+printf 'Plan\n1. Add the test the first review asked for (C1).\n' > "$W/plan-c.md"
+bash "$R" noids "$W/plan-c.md" >"$W/59.log" 2>&1; expect "noids refuses C1" 10 $?
+ok "noids names C1 and its line" 'grep -qF "finding identifier(s) C1 at line(s) 2 of $W/plan-c.md" "$W/59.log"'
+printf 'Plan\n2. Handle the port bound, as `X2` asked.\n' > "$W/plan-x.md"
+bash "$R" noids "$W/plan-x.md" >"$W/60.log" 2>&1; expect "noids refuses X2" 10 $?
+ok "noids names X2" 'grep -qF "finding identifier(s) X2 at line(s) 2 of" "$W/60.log"'
+printf 'Plan\n3. Cover the midnight boundary.\nO3: a test at 23:59:59.\n' > "$W/plan-o.md"
+bash "$R" noids "$W/plan-o.md" >"$W/61.log" 2>&1; expect "noids refuses O3" 10 $?
+ok "noids names O3 and its line" 'grep -qF "finding identifier(s) O3 at line(s) 3 of" "$W/61.log"'
+# 62. a plan with none passes, near misses included: BP and ADR identifiers, a prefix inside a
+# word, a digit run followed by a letter, lower case
+printf 'Plan\nCover BPXXX-AC-01 and INV-ACCESS-01 (ADR-ORG-010, ADR-ARCH-055).\nKeep SC1, C1x, X2_y, o3 and c1 as they are.\n' > "$W/plan-clean.md"
+bash "$R" noids "$W/plan-clean.md" >"$W/62.log" 2>&1; expect "noids accepts a plan with none" 0 $?
+ok "noids reports the plan clean" 'grep -qF "noids: clean ($W/plan-clean.md)" "$W/62.log"'
+# 63. several identifiers, and several files: every one is named, once, with its lines
+printf 'Plan\nC1, O3 and C10.\nX2 again, and C1.\n' > "$W/plan-many.md"
+bash "$R" noids "$W/plan-clean.md" "$W/plan-many.md" >"$W/63.log" 2>&1; expect "noids refuses one file of two" 10 $?
+ok "noids names every identifier once, with their lines" 'grep -qF "finding identifier(s) C1,C10,O3,X2 at line(s) 2,3 of $W/plan-many.md" "$W/63.log"'
+ok "noids reports the clean file clean" 'grep -qF "noids: clean ($W/plan-clean.md)" "$W/63.log"'
+# 64. a file that does not exist is a usage error (2), named
+bash "$R" noids "$W/no-such-plan.md" >"$W/64.log" 2>&1; expect "noids on a missing file" 2 $?
+ok "noids names the missing file" 'grep -qF "no such file: $W/no-such-plan.md" "$W/64.log"'
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
