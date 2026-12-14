@@ -228,6 +228,11 @@ deciding, and stopping for the maintainer. Only these points differ:
   each under the identifier `review.sh ids` gives it, with what the author changed for it;
   that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
   body: no issue exists yet.
+- The breakdown names no finding identifier either (`.claude/skills/fix-issue/SKILL.md`, One
+  cycle, item 1). Before building the inputs of each cycle, run
+  `.claude/skills/fix-issue/review.sh noids <scratch>/breakdown/manifest.json` followed by
+  every body of `<scratch>/breakdown/`. Exit `10` names the identifiers, their lines and their
+  files: rewrite those files without them, and go through step 5 again.
 - A revised breakdown goes through step 5 again before the second cycle, whose input carries
   the new digest, `check` output and DoR table. Any change to the breakdown changes its digest,
   and an output carrying an earlier digest approves nothing.

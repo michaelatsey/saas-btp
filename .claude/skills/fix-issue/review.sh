@@ -17,6 +17,9 @@
 #   review.sh obligations <output.json>...
 #       the verification obligations of step 2's outputs, as one JSON array, numbered
 #       O1, O2 ... in the order of the files given.
+#   review.sh noids   <file>...                0 none, 10 a finding identifier found
+#       a plan (or breakdown file) given to the reviewers names no finding identifier, C<n>,
+#       X<n> or O<n> as a whole word (issue #422); each one found is named with its lines.
 #   review.sh decide  <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>
 #       the decision of a cycle on two outputs that passed check: one line
 #       "decide: continue|revise|draft|stop", then its reasons. 0, or 2 on usage.
@@ -204,6 +207,28 @@ cmd_obligations() {
   local f
   for f in "$@"; do [ -f "$f" ] || die 2 "no such output: $f"; done
   jq -s '[.[].verification_obligations[]] | to_entries | map({id: "O\(.key + 1)"} + .value)' "$@"
+}
+
+# A finding identifier in the plan leads a reviewer to answer it in its resolutions, although
+# its input did not list it for that reviewer, and check refuses the output (issue #422). What
+# the author changed for each finding goes only in that reviewer's own section of its input.
+FINDING_ID='[CXO][0-9]+'
+cmd_noids() {
+  local f found=0 ids lines
+  for f in "$@"; do [ -f "$f" ] || die 2 "no such file: $f"; done
+  for f in "$@"; do
+    ids="$(grep -owE -e "$FINDING_ID" -- "$f" | sort -uV | paste -sd, -)" || true
+    if [ -n "$ids" ]; then
+      lines="$(grep -nwE -e "$FINDING_ID" -- "$f" | cut -d: -f1 | paste -sd, -)" || true
+      echo "noids: finding identifier(s) $ids at line(s) $lines of $f"
+      found=1
+    else
+      echo "noids: clean ($f)"
+    fi
+  done
+  [ "$found" -eq 0 ] && return 0
+  echo "noids: rebuild it without them; what was changed for a finding goes only in its reviewer's own section"
+  return 10
 }
 
 # The decision of a cycle (ADR-ORG-010, rules 3 to 8), on outputs that passed check; an
@@ -437,9 +462,11 @@ case "${1:-}" in
   ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
            if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
   obligations) [ $# -ge 2 ] || die 2 "usage: obligations <output.json>..."; shift; cmd_obligations "$@" ;;
+  noids)   [ $# -ge 2 ] || die 2 "usage: noids <file>..."; shift
+           files=(); for f in "$@"; do files+=("$(abs "$f")"); done; cmd_noids "${files[@]}" ;;
   decide)  [ $# -eq 5 ] || die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>"
            shift; cmd_decide "$@" ;;
   codex)   [ $# -eq 4 ] || [ $# -eq 5 ] || die 2 "usage: codex <input> <output.json> <prefix> [<ids>]"
            cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" "${5:+$(abs "$5")}" ;;
-  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|decide|codex ..." ;;
+  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|noids|decide|codex ..." ;;
 esac
