@@ -676,5 +676,42 @@ bash "$R" check "$F/h318-a1.json" >"$W/89.log" 2>&1; expect "check: blocking fin
 bash "$R" obligations --carry "$F/h318-a1.json" "$F/esc-meaning.json" >"$W/90.json" 2>&1; expect "obligations --carry with escalation null" 0 $?
 ok "the P1 with escalation null is carried, the escalated one is not" '[ "$(jq -r "[.[] | .title] | join(\";\")" "$W/90.json")" = "A completed flow can still verify another contact" ]'
 
+# 91-98. issue #445: idsfile writes a reviewer's identifiers file for a cycle, from the
+# obligations file and that reviewer's previous output, so that the agent never writes it
+# by hand (#320 on #444: both files left empty at the diff review's first cycle, exit 5)
+# 91. plan review, first cycle: nothing to answer, an empty file
+bash "$R" idsfile "$W/91.ids" C >"$W/91.log" 2>&1; expect "idsfile: plan, first cycle" 0 $?
+ok "idsfile: plan, first cycle, an empty file" '[ -f "$W/91.ids" ] && [ ! -s "$W/91.ids" ]'
+# 92. diff review, first cycle: every obligation, as pending prints them
+bash "$R" idsfile "$W/92.ids" X --obligations "$W/obl3.json" >"$W/92.log" 2>&1; expect "idsfile: diff, first cycle" 0 $?
+ok "idsfile: diff, first cycle, every obligation" 'cmp -s "$W/92.ids" <(bash "$R" pending "$W/obl3.json" invalid)'
+# 93. diff review, second cycle: the obligations left open, then the reviewer's own findings
+rv o-first-block.json block '[["P1",false,"The retry is not bounded"]]' '[]' '[["O1","resolved"],["O2","unresolved"],["O3","unresolved"]]'
+bash "$R" idsfile "$W/93.ids" C --obligations "$W/obl3.json" --previous "$F/o-first-block.json" >"$W/93.log" 2>&1; expect "idsfile: diff, second cycle" 0 $?
+ok "idsfile: diff, second cycle, pending obligations then findings" '[ "$(cut -f1 "$W/93.ids" | paste -sd, -)" = "O2,O3,C1" ]'
+ok "idsfile: diff, second cycle, the finding's priority and title" '[ "$(sed -n 3p "$W/93.ids")" = "$(printf "C1\tP1\tThe retry is not bounded")" ]'
+# 94. plan review, second cycle: the reviewer's own findings only
+bash "$R" idsfile "$W/94.ids" X --previous "$F/c-block-p1.json" >"$W/94.log" 2>&1; expect "idsfile: plan, second cycle" 0 $?
+ok "idsfile: plan, second cycle, as ids prints them" 'cmp -s "$W/94.ids" <(bash "$R" ids X "$F/c-block-p1.json")'
+# 95. after an invalid first-cycle output: every obligation, no finding
+bash "$R" idsfile "$W/95.ids" C --obligations "$W/obl3.json" --previous invalid >"$W/95.log" 2>&1; expect "idsfile: after an invalid output" 0 $?
+ok "idsfile: after an invalid output, every obligation and nothing else" '[ "$(cut -f1 "$W/95.ids" | paste -sd, -)" = "O1,O2,O3" ]'
+# 96. an existing file is never overwritten
+printf 'C9\tP1\tkept\n' > "$W/96.ids"
+bash "$R" idsfile "$W/96.ids" C --obligations "$W/obl3.json" >"$W/96.log" 2>&1; expect "idsfile: existing file refused" 2 $?
+ok "idsfile: existing file left as it was" '[ "$(cat "$W/96.ids")" = "$(printf "C9\tP1\tkept")" ]'
+# 97. usage: a bad prefix, a missing obligations or previous file, an unknown option -> 2
+bash "$R" idsfile "$W/97a.ids" c >"$W/97a.log" 2>&1; expect "idsfile: bad prefix" 2 $?
+bash "$R" idsfile "$W/97b.ids" C --obligations "$W/no-such.json" >"$W/97b.log" 2>&1; expect "idsfile: missing obligations file" 2 $?
+bash "$R" idsfile "$W/97c.ids" C --previous "$W/no-such.json" >"$W/97c.log" 2>&1; expect "idsfile: missing previous output" 2 $?
+bash "$R" idsfile "$W/97d.ids" C --other x >"$W/97d.log" 2>&1; expect "idsfile: unknown option" 2 $?
+ok "idsfile: no file left by a refused call" '[ ! -e "$W/97a.ids" ] && [ ! -e "$W/97b.ids" ] && [ ! -e "$W/97c.ids" ] && [ ! -e "$W/97d.ids" ]'
+# 98. the friction itself: a first-cycle output that answers every obligation fails check
+# against an empty file, and passes against the file idsfile wrote
+rv o-all.json approve '[]' '[]' '[["O1","resolved"],["O2","resolved"],["O3","resolved"]]'
+: > "$W/98-empty.ids"
+bash "$R" check "$F/o-all.json" "$W/98-empty.ids" >"$W/98a.log" 2>&1; expect "check: answers against an empty file" 5 $?
+bash "$R" check "$F/o-all.json" "$W/92.ids" >"$W/98b.log" 2>&1; expect "check: answers against the file idsfile wrote" 0 $?
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
