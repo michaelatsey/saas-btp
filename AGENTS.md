@@ -61,7 +61,16 @@ its step, not to find as many points as possible.
   request is opened or merged (its CI runs, an attestation, a deployment, staging, a
   device, or a build the agent's session cannot make) is not an obligation: write the
   point as a non-blocking finding, to be checked under the issue's Proof after the merge.
-  A P0 is always blocking, never an obligation.
+  A P0 is always blocking, never an obligation. At the plan review's second cycle, a new
+  P1 that is not a regression is carried to the diff review as an obligation whatever its
+  disposition (ADR-ORG-012): give its `recommendation` as the criterion that resolves it.
+- Escalation, at the plan review and the diff review: give a blocking finding an
+  `escalation` only when no revision by the author can resolve it and it needs the
+  maintainer: `requirement_meaning` (the meaning of a requirement is open),
+  `decision_conflict` (two decisions of the repository contradict each other) or
+  `product_choice` (a product or business choice is needed). The run then stops. A finding
+  whose resolution a decision of the repository already gives is not escalated: the author
+  applies that decision, which is not arbitrating, and the next review checks it.
 - Diff review and issue breakdown review: every P0 and P1 is blocking; write no
   obligation. At the diff review, each obligation the input lists is resolved only by
   evidence in the diff or in the verification output: passing tests that do not exercise

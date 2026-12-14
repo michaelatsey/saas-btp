@@ -94,6 +94,11 @@
         "recommendation": {
           "description": "The criterion that resolves the finding, and what would meet it.",
           "type": "string"
+        },
+        "escalation": {
+          "description": "Only when no revision by the author can resolve the finding and it needs the maintainer (ADR-ORG-012): requirement_meaning, the meaning of a requirement is open; decision_conflict, two decisions of the repository contradict each other; product_choice, a product or business choice is needed. Absent otherwise.",
+          "type": "string",
+          "enum": ["requirement_meaning", "decision_conflict", "product_choice"]
         }
       }
     },

@@ -235,8 +235,8 @@ fixed in `declare-stop.sh`.
 ## Agreement review (steps 2 and 7)
 
 A step that needs approval advances without the maintainer on the decision of the
-agreement rule, within two cycles (ADR-ORG-010, and ADR-ORG-011 for the diff review's second
-cycle). What makes a finding blocking, its
+agreement rule, within two cycles (ADR-ORG-010; ADR-ORG-011 for the diff review's second
+cycle; ADR-ORG-012 for the plan review's second cycle and for escalated findings). What makes a finding blocking, its
 priority and its disposition are defined there and in `AGENTS.md`; the output contract is
 `.claude-context/context/ai-os/review-output.schema.json`; `review.sh decide` gives the
 decision of each cycle.
@@ -372,7 +372,12 @@ without them, any unresolved identifier stops.
 
 - `continue`: the step goes on. In step 2, write the obligations of both cycles' outputs
   that passed `check` with `$R obligations <outputs...> > <dir>/obligations.json`: step 7's
-  inputs list them.
+  inputs list them. When `decide` printed `carried:` lines (step 2, second cycle;
+  ADR-ORG-012), revise the plan to meet each carried P1's recommendation, record the change
+  in the ledger, and write the obligations with
+  `$R obligations <outputs...> --carry <dir>/<step>-c2-claude.json <dir>/<step>-c2-codex.json`
+  (each that passed `check`): each carried P1 becomes an obligation with `"origin": "plan-c2"`,
+  verified in step 7 like the others. This is not a third review of the plan.
 - `revise` (first cycle only): revise the plan or the diff for each blocking finding and
   each unresolved obligation, and record the change in the ledger. In step 7, run step 6
   again, so that the second cycle carries the current verification output. Then run the
@@ -383,7 +388,8 @@ without them, any unresolved identifier stops.
 - `draft` (step 7, second cycle only): a P1 is left open, new, earlier or an obligation,
   with no P0, regression or invalid output (ADR-ORG-011). Go on to step 8, and open the
   pull request as a draft listing the open findings (step 9).
-- `stop`: stop for the maintainer.
+- `stop`: stop for the maintainer. An escalated finding stops the plan review and the diff
+  review at either cycle, with its reason (ADR-ORG-012).
 - A blocking finding the author disputes: a disagreement, stop for the maintainer,
   whatever the decision. The author never dismisses a blocking finding, never changes a
   priority, a disposition or a resolution, and never edits an output.
