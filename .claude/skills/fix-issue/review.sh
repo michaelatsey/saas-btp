@@ -22,6 +22,10 @@
 #   review.sh obligations <output.json>...
 #       the verification obligations of step 2's outputs, as one JSON array, numbered
 #       O1, O2 ... in the order of the files given.
+#   review.sh obligations [<output.json>...] [--carry <plan-cycle-2 output.json>...]
+#       with --carry, also the new P1s of the plan review's second cycle that are neither
+#       regressions nor escalated, numbered after the obligations, each with
+#       "origin": "plan-c2" and its finding's recommendation as criterion (ADR-ORG-012).
 #   review.sh noids   <file>...                0 none, 10 a finding identifier found
 #       a plan (or breakdown file) given to the reviewers names no finding identifier, C<n>,
 #       X<n> or O<n> as a whole word (issue #422); each one found is named with its lines.
@@ -32,6 +36,9 @@
 #       identifiers files the second cycle gave each reviewer give the priority of an
 #       earlier identifier it left unresolved: at the diff review's second cycle, an open P1
 #       opens a draft, and one whose priority they do not give as P1 stops (ADR-ORG-011).
+#       At the plan review's second cycle, a new P1 that is neither a regression nor
+#       escalated is carried to step 7 as an obligation ("carried: " lines); an escalated
+#       finding stops the plan and the diff at either cycle (ADR-ORG-012).
 #   review.sh codex   <input> <output.json> <prefix> [<ids>]
 #       scan, copy of the working tree, auth record, guard, codex exec on the copy under a
 #       permission profile that denies the repository, guard, check (with <ids>).
@@ -213,9 +220,20 @@ cmd_ids() {
 
 # The obligations step 2 hands to step 7, from every step-2 output that passed check.
 cmd_obligations() {
-  local f
-  for f in "$@"; do [ -f "$f" ] || die 2 "no such output: $f"; done
-  jq -s '[.[].verification_obligations[]] | to_entries | map({id: "O\(.key + 1)"} + .value)' "$@"
+  local f carry=0 obl='[]' car='[]'
+  local -a plain=() carried=()
+  for f in "$@"; do
+    if [ "$f" = --carry ]; then carry=1; continue; fi
+    [ -f "$f" ] || die 2 "no such output: $f"
+    if [ "$carry" = 1 ]; then carried+=("$f"); else plain+=("$f"); fi
+  done
+  [ ${#plain[@]} -eq 0 ] || obl="$(jq -s '[.[].verification_obligations[]]' "${plain[@]}")"
+  # ADR-ORG-012: a new P1 of the plan review's second cycle, neither a regression nor
+  # escalated, carried to step 7 as an obligation; its criterion is its recommendation
+  [ ${#carried[@]} -eq 0 ] || car="$(jq -s '[.[].blocking_findings[]
+      | select(.priority == "P1" and (.regression | not) and (has("escalation") | not))
+      | {title, detail, location, basis, priority, criterion: .recommendation, origin: "plan-c2"}]' "${carried[@]}")"
+  jq -n --argjson a "$obl" --argjson b "$car" '$a + $b | to_entries | map({id: "O\(.key + 1)"} + .value)'
 }
 
 # The obligations a reviewer did not resolve at the diff review's first cycle, which its
@@ -283,7 +301,8 @@ cmd_decide() {
     fi
     [ -f "$f" ] || die 2 "no such output: $f"
     all="$(jq -c --arg n "$n" --arg step "$step" --slurpfile o "$f" '. +
-      [$o[0].blocking_findings[] | {who: $n, kind: "blocking", priority, regression, title}] +
+      [$o[0].blocking_findings[] | {who: $n, kind: "blocking", priority, regression, title,
+         escalation: (.escalation // null)}] +
       [$o[0].verification_obligations[] | if $step == "plan"
          then {who: $n, kind: "obligation", priority, title}
          else {who: $n, kind: "blocking", priority, regression: false, title} end] +
@@ -292,24 +311,39 @@ cmd_decide() {
             title: ([$id, ($pri[$id].title // empty)] | join(" "))}]' --argjson pri "$pri" <<< "$all")"
   done
   obl="$(jq '[.[] | select(.kind == "obligation")] | length' <<< "$all")"
+  local carried=""
+  # ADR-ORG-012: an escalated finding stops the plan and the diff at either cycle, since no
+  # revision answers it
+  if [ "$step" != breakdown ]; then
+    stop="$(jq -r '.[] | select(.kind == "blocking" and .escalation != null)
+      | "\(.who): escalated \(.escalation) \(.priority) \(.title)"' <<< "$all")"
+  fi
   if [ "$cycle" = 1 ]; then
     revise="$(jq -r '.[] | select(.kind != "obligation") | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
   else
     # ADR-ORG-011: at the diff review, a P1 left open (new, earlier or an obligation) goes
     # to a draft; a P0, a regression, an invalid output, or an unresolved identifier whose
     # priority is not given as P1 stops. The plan and the breakdown keep ADR-ORG-010.
-    stop="$(jq -r --arg step "$step" '.[] | select(.kind == "invalid"
+    # ADR-ORG-012: at the plan review, a new P1 that is neither a regression nor escalated
+    # is carried to step 7 as an obligation; the breakdown keeps ADR-ORG-010.
+    stop="$stop${stop:+$'\n'}$(jq -r --arg step "$step" '.[] | select(.kind == "invalid"
         or (.kind == "unresolved" and ($step != "diff" or .priority != "P1"))
-        or (.kind == "blocking" and (.priority == "P0" or .regression or $step != "diff")))
+        or (.kind == "blocking" and (.priority == "P0" or .regression or $step == "breakdown")))
       | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
     draft="$(jq -r --arg step "$step" '.[] | select($step == "diff" and .priority == "P1"
-        and ((.kind == "blocking" and (.regression | not)) or .kind == "unresolved"))
+        and ((.kind == "blocking" and (.regression | not) and .escalation == null) or .kind == "unresolved"))
       | "\(.who): \(if .kind == "unresolved" then "unresolved P1" else "open P1" end) \(.title)"' <<< "$all")"
+    carried="$(jq -r --arg step "$step" '.[] | select($step == "plan" and .kind == "blocking"
+        and .priority == "P1" and (.regression | not) and .escalation == null)
+      | "\(.who): P1 \(.title)"' <<< "$all")"
   fi
+  stop="$(sed '/^$/d' <<< "$stop")"
   if [ -n "$stop" ]; then echo "decide: stop"; printf '%s\n' "$stop" | sed 's/  */ /g; s/^/reason: /'
   elif [ -n "$revise" ]; then echo "decide: revise"; printf '%s\n' "$revise" | sed 's/  */ /g; s/^/reason: /'
   elif [ -n "$draft" ]; then echo "decide: draft"; printf '%s\n' "$draft" | sed 's/^/reason: /'
-  else echo "decide: continue"; fi
+  else echo "decide: continue"
+       [ -z "$carried" ] || printf '%s\n' "$carried" | sed 's/^/carried: /'
+       obl=$((obl + $(grep -c . <<< "$carried" || true))); fi
   echo "obligations: $obl"
 }
 
@@ -503,7 +537,7 @@ case "${1:-}" in
            cmd_check "$(abs "$2")" "${3:+$(abs "$3")}" ;;
   ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
            if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
-  obligations) [ $# -ge 2 ] || die 2 "usage: obligations <output.json>..."; shift; cmd_obligations "$@" ;;
+  obligations) [ $# -ge 2 ] || die 2 "usage: obligations [<output.json>...] [--carry <output.json>...]"; shift; cmd_obligations "$@" ;;
   pending)     [ $# -eq 3 ] || die 2 "usage: pending <obligations.json> <output.json|invalid>"
                if [ "$3" = invalid ]; then cmd_pending "$(abs "$2")" invalid; else cmd_pending "$(abs "$2")" "$(abs "$3")"; fi ;;
   noids)   [ $# -ge 2 ] || die 2 "usage: noids <file>..."; shift
