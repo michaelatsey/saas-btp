@@ -150,6 +150,91 @@ public sealed class AuthorizationRequestTests(FieldHost host)
         await AssertRefusedAsync(Request("unknown-client"), "invalid_request", "ID2052");
     }
 
+    /// <summary>The web client's control (#320): its own request reaches the pass-through, as the field client's does.</summary>
+    [Fact]
+    public async Task AValidWebClientRequestReachesThePassThrough()
+    {
+        using var response = await AuthorizeAsync(WebRequest());
+
+        await PassedThrough(response);
+    }
+
+    /// <summary>ADR-ARCH-059 decision 14, "Redirect URIs", for <c>saasbtp-web</c>: its one URI, compared exactly.</summary>
+    [Theory]
+    [InlineData(HostSettings.WebRedirectUri + "/")]
+    [InlineData("https://app.example.test/bff/other")]
+    [InlineData("https://elsewhere.example.test/bff/callback")]
+    [InlineData("http://app.example.test/bff/callback")]
+    [InlineData("https://APP.example.test/bff/callback?x=1")]
+    [InlineData(HostSettings.FieldRedirectUri)]
+    public async Task AWebClientRedirectUriThatIsNotTheRegisteredOneExactlyIsRefused(string redirectUri)
+    {
+        var request = WebRequest();
+        request["redirect_uri"] = redirectUri;
+
+        await AssertRefusedAsync(request, "invalid_request", "ID2043");
+    }
+
+    /// <summary>ADR-ARCH-059 decision 14, "PKCE", for <c>saasbtp-web</c>: refused before the pass-through.</summary>
+    [Theory]
+    [InlineData("none", "ID2054")]
+    [InlineData("plain", "ID2032")]
+    [InlineData("no method", "ID2029")]
+    public async Task AWebClientRequestWithoutAnS256ChallengeIsRefused(string challenge, string identifier)
+    {
+        var request = WebRequest();
+        switch (challenge)
+        {
+            case "none":
+                request.Remove("code_challenge");
+                request.Remove("code_challenge_method");
+                break;
+            case "plain":
+                request["code_challenge_method"] = "plain";
+                break;
+            default:
+                request.Remove("code_challenge_method");
+                break;
+        }
+
+        await AssertRefusedAsync(request, "invalid_request", identifier);
+    }
+
+    /// <summary>
+    /// ADR-ARCH-059 decision 14, "Permissions": <c>sync</c> is a registered scope, so the request passes the
+    /// server's own scope check and is refused by the client's permissions only (<c>ValidateScopePermissions</c>,
+    /// ID2051), as the control above shows the same request without <c>sync</c> passes.
+    /// </summary>
+    [Theory]
+    [InlineData("offline_access api identity sync")]
+    [InlineData("sync")]
+    public async Task TheWebClientIsRefusedTheSyncScope(string scope)
+    {
+        var request = WebRequest();
+        request["scope"] = scope;
+
+        await AssertRefusedAsync(request, "invalid_request", "ID2051");
+    }
+
+    /// <summary>
+    /// ADR-ARCH-059 decision 14, "Permissions": the pushed authorization endpoint is not the web client's, since
+    /// #318 chose no pushed authorization request, and the server has none: discovery names none, and its
+    /// usual address is a path nothing serves, answered 401 by the fallback policy.
+    /// </summary>
+    [Fact]
+    public async Task ThereIsNoPushedAuthorizationEndpoint()
+    {
+        using var client = host.Client();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var content = new FormUrlEncodedContent(WebRequest());
+
+        using var pushed = await client.PostAsync(new Uri("/connect/par", UriKind.Relative), content, cancellationToken);
+        using var discovery = JsonDocument.Parse(await client.GetStringAsync(new Uri("/.well-known/openid-configuration", UriKind.Relative), cancellationToken));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, pushed.StatusCode);
+        Assert.False(discovery.RootElement.TryGetProperty("pushed_authorization_request_endpoint", out _));
+    }
+
     private async Task AssertRefusedAsync(Dictionary<string, string> request, string error, string identifier)
     {
         using var response = await AuthorizeAsync(request);
@@ -186,6 +271,15 @@ public sealed class AuthorizationRequestTests(FieldHost host)
             ["code_challenge"] = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
             ["code_challenge_method"] = "S256",
         };
+    }
+
+    /// <summary>The request the web application's server would send (#320), with its own scopes and redirect URI.</summary>
+    private static Dictionary<string, string> WebRequest()
+    {
+        var request = Request("saasbtp-web");
+        request["redirect_uri"] = HostSettings.WebRedirectUri;
+        request["scope"] = "offline_access api identity";
+        return request;
     }
 
     /// <summary>The <c>name:value</c> lines of OpenIddict's local error body, split at the first colon.</summary>

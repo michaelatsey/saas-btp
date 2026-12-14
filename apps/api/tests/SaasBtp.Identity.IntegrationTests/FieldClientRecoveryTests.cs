@@ -19,11 +19,16 @@ public sealed class FieldClientRecoveryTests(ReadinessDatabase database) : IClas
         await SetLoginAsync(allowed: false, timeout.Token);
         try
         {
-            using var host = await IsolatedHost.StartAsync("Development", timeout.Token, new Dictionary<string, string>
+            var variables = new Dictionary<string, string>
             {
                 [HostSettings.ConnectionString] = database.Migrated.Database.IdentityConnectionString,
                 [HostSettings.RedirectUri] = HostSettings.FieldRedirectUri,
-            });
+            };
+
+            // The web client is also required for readiness (#320), and is written the same way.
+            foreach (var (name, value) in HostSettings.WebClient())
+                variables[name] = value;
+            using var host = await IsolatedHost.StartAsync("Development", timeout.Token, variables);
             using var client = new HttpClient { BaseAddress = host.Address };
 
             await host.ReadUntilAsync(
@@ -34,7 +39,7 @@ public sealed class FieldClientRecoveryTests(ReadinessDatabase database) : IClas
 
             await SetLoginAsync(allowed: true, timeout.Token);
 
-            await host.ReadUntilAsync(entry => IsolatedHost.HasMessage(entry, HostSettings.FieldClientRegistered), timeout.Token);
+            await host.ReadUntilEachAsync(timeout.Token, HostSettings.FieldClientRegistered, HostSettings.WebClientRegistered);
             Assert.Equal(HttpStatusCode.OK, await StatusAsync(client, "/health/ready", timeout.Token));
         }
         finally

@@ -102,6 +102,25 @@ project in a deployment:
   the store once it has started, in its own unit of work, and tries again every 5 s on a failure;
   `/health/ready` answers 503 until it is written. In Production, a missing or invalid value refuses
   the start; elsewhere the host starts, logs the refusal and is not ready.
+- `Identity__WebClient__RedirectUri` and `Identity__WebClient__PublicKey`, not secrets: the web client
+  `saasbtp-web`, the web application's server, confidential and authenticated with `private_key_jwt`
+  (ADR-ARCH-059 decision 6). The first is its one redirect URI, an absolute `https` URI without a
+  fragment, compared exactly. The second is its public key: one PEM block labelled `PUBLIC KEY` (as
+  `openssl pkey -pubout` writes it) of an ECDSA key on P-256, so the BFF signs its client assertions
+  ES256; a private key, an RSA key or another curve is refused. Each assertion is typed
+  `client-authentication+jwt` (OpenIddict 7.9.0 refuses one typed `JWT`), its `iss` and `sub`
+  `saasbtp-web`, its audience the host's issuer (below). The private key is the BFF's alone, in
+  the `saas-btp-web` Doppler project and Bitwarden, never in `saas-btp-identity`. The two settings are
+  all or nothing. With neither, the web client is not configured: the host logs so, writes nothing for
+  it, and starts and is ready without it, so that a deployment with no web application yet keeps its
+  identity host; a row an earlier start wrote stays in the store, so removing the settings does not
+  revoke the client. With either set, the host writes the client to the store as it writes the field
+  client, and on the same terms: once started, in its own unit of work, again every 5 s on a failure,
+  `/health/ready` 503 until written; in Production a missing or invalid value refuses the start;
+  elsewhere the host starts, logs the rules broken (never the value), writes the field client still,
+  and is not ready. The key set holds one key and the row is written at start: rotating the key means
+  changing the setting, restarting the host and switching the BFF's private key together, and web
+  sign-ins and refreshes fail in between.
 - `Identity__SigningCertificates__<n>` and `Identity__EncryptionCertificates__<n>`, secrets: each a PEM
   bundle, the certificate followed by its unencrypted PKCS#8 private key (`-----BEGIN CERTIFICATE-----`
   then the `PRIVATE KEY` block). A signing certificate holds an ECDSA key on P-256, so that tokens are

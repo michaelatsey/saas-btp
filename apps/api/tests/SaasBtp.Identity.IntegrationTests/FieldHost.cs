@@ -1,10 +1,11 @@
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
-/// One identity host in Development on a migrated database, with the field client's redirect URI,
+/// One identity host in Development on a migrated database, with the field client's redirect URI, the web
+/// client's settings (#320),
 /// three signing certificates (the current one, the next of a rotation, not valid yet, and an expired
 /// one; ADR-ARCH-044 decision 6, ADR-ARCH-060) and one encryption certificate, started once the store also holds <see cref="ClientWithoutSync"/>
-/// and returned once the host has registered <c>saasbtp-field</c>.
+/// and returned once the host has registered <c>saasbtp-field</c> and <c>saasbtp-web</c>.
 /// </summary>
 public sealed class FieldHost : IAsyncLifetime
 {
@@ -33,7 +34,7 @@ public sealed class FieldHost : IAsyncLifetime
     /// <summary>The address the host listens on.</summary>
     public Uri Address => (_host ?? throw new InvalidOperationException("The host is not started.")).Address;
 
-    /// <summary>Every log entry the host wrote up to the field client's registration.</summary>
+    /// <summary>Every log entry the host wrote up to the two clients' registration.</summary>
     public IReadOnlyList<System.Text.Json.JsonElement> StartEntries =>
         (_host ?? throw new InvalidOperationException("The host is not started.")).Entries;
 
@@ -49,7 +50,7 @@ public sealed class FieldHost : IAsyncLifetime
         _database = await MigratedDatabase.StartAsync(timeout.Token);
         await InsertClientWithoutSyncAsync(_database.Database.SuperuserConnectionString, timeout.Token);
 
-        _host = await IsolatedHost.StartAsync("Development", timeout.Token, new Dictionary<string, string>
+        var variables = new Dictionary<string, string>
         {
             [HostSettings.ConnectionString] = _database.Database.IdentityConnectionString,
             [HostSettings.RedirectUri] = HostSettings.FieldRedirectUri,
@@ -57,8 +58,11 @@ public sealed class FieldHost : IAsyncLifetime
             [HostSettings.SigningCertificate(1)] = Next.Bundle,
             [HostSettings.SigningCertificate(2)] = Expired.Bundle,
             [HostSettings.EncryptionCertificate(0)] = TestCertificates.Encryption().Bundle,
-        });
-        await _host.ReadUntilAsync(entry => IsolatedHost.HasMessage(entry, HostSettings.FieldClientRegistered), timeout.Token);
+        };
+        foreach (var (name, value) in HostSettings.WebClient())
+            variables[name] = value;
+        _host = await IsolatedHost.StartAsync("Development", timeout.Token, variables);
+        await _host.ReadUntilEachAsync(timeout.Token, HostSettings.FieldClientRegistered, HostSettings.WebClientRegistered);
     }
 
     public async ValueTask DisposeAsync()

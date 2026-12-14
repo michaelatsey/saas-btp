@@ -53,28 +53,37 @@ internal sealed class SignInStandInHost(
     /// <summary>Runs once OpenIddict has written its code and its answer, in the request's unit of work.</summary>
     public Func<Task>? CodeWritten { get; set; }
 
-    /// <summary>The host, once its field client is in the store.</summary>
+    /// <summary>The host, once its two clients, the field client and the web client, are in the store.</summary>
     public async Task<HttpClient> StartAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var client = CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         patience.CancelAfter(TimeSpan.FromSeconds(60));
-        while (!Logs.Entries.Any(entry => entry.Message == HostSettings.FieldClientRegistered))
+        while (!Logs.Entries.Any(entry => entry.Message == HostSettings.FieldClientRegistered)
+               || !Logs.Entries.Any(entry => entry.Message == HostSettings.WebClientRegistered))
             await Task.Delay(TimeSpan.FromMilliseconds(20), patience.Token);
         return client;
     }
 
-    /// <summary>Sends the field client's authorization request for <paramref name="scope"/>, signed in to <paramref name="account"/>.</summary>
+    /// <summary>
+    /// Sends the authorization request of <paramref name="clientId"/> (the field client's by default) for
+    /// <paramref name="scope"/>, with an S256 challenge, signed in to <paramref name="account"/>.
+    /// </summary>
     public static async Task<StandInAuthorization> AuthorizeAsync(
-        HttpClient client, Guid account, string contact, string scope = "offline_access api identity sync")
+        HttpClient client,
+        Guid account,
+        string contact,
+        string scope = "offline_access api identity sync",
+        string clientId = ClientId,
+        string redirectUri = HostSettings.FieldRedirectUri)
     {
         var verifier = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
         var query = QueryString.Create(new Dictionary<string, string?>
         {
             ["response_type"] = "code",
-            ["client_id"] = ClientId,
-            ["redirect_uri"] = HostSettings.FieldRedirectUri,
+            ["client_id"] = clientId,
+            ["redirect_uri"] = redirectUri,
             ["scope"] = scope,
             ["state"] = "state",
             ["code_challenge"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
@@ -88,7 +97,7 @@ internal sealed class SignInStandInHost(
             ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query)["code"].ToString()
             : null;
 
-        return new StandInAuthorization(response.StatusCode, code, verifier);
+        return new StandInAuthorization(response.StatusCode, code, verifier, clientId, redirectUri);
     }
 
     /// <summary>Sends <paramref name="form"/> to the host's token endpoint.</summary>
@@ -104,16 +113,26 @@ internal sealed class SignInStandInHost(
         return (response.StatusCode, document.RootElement.Clone());
     }
 
-    /// <summary>Exchanges the code of <paramref name="authorization"/>.</summary>
-    public static Task<(HttpStatusCode Status, JsonElement? Body)> ExchangeAsync(HttpClient client, StandInAuthorization authorization) =>
-        TokenAsync(client, new Dictionary<string, string>
+    /// <summary>
+    /// Exchanges the code of <paramref name="authorization"/> as the client that asked for it, with
+    /// <paramref name="extra"/> added to the form (a client assertion, for the web client).
+    /// </summary>
+    public static Task<(HttpStatusCode Status, JsonElement? Body)> ExchangeAsync(
+        HttpClient client, StandInAuthorization authorization, IReadOnlyDictionary<string, string>? extra = null)
+    {
+        var form = new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
-            ["client_id"] = ClientId,
-            ["redirect_uri"] = HostSettings.FieldRedirectUri,
+            ["client_id"] = authorization.ClientId,
+            ["redirect_uri"] = authorization.RedirectUri,
             ["code"] = authorization.Code!,
             ["code_verifier"] = authorization.Verifier,
-        });
+        };
+        foreach (var (name, value) in extra ?? new Dictionary<string, string>())
+            form[name] = value;
+
+        return TokenAsync(client, form);
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -122,6 +141,8 @@ internal sealed class SignInStandInHost(
             builder.UseSetting(name.Replace("__", ":", StringComparison.Ordinal), value);
         builder.UseSetting("ConnectionStrings:SaasBtp", connectionString);
         builder.UseSetting("Identity:FieldClient:RedirectUri", HostSettings.FieldRedirectUri);
+        foreach (var (name, value) in HostSettings.WebClient())
+            builder.UseSetting(name.Replace("__", ":", StringComparison.Ordinal), value);
         // The pages' settings (#318): the widget's site key, and the verifier the code request uses.
         builder.UseSetting("Turnstile:SiteKey", "0x4AAAAAAAstandinsitekey");
         builder.UseSetting("Turnstile:SecretKey", "fake-turnstile-secret");
@@ -200,8 +221,16 @@ internal sealed class SignInStandInHost(
     }
 }
 
-/// <summary>The answer to a stand-in's authorization request: a code when it redirected with one.</summary>
-internal sealed record StandInAuthorization(HttpStatusCode Status, string? Code, string Verifier);
+/// <summary>
+/// The answer to a stand-in's authorization request: a code when it redirected with one, the verifier of its
+/// challenge, and the client and redirect URI the request named.
+/// </summary>
+internal sealed record StandInAuthorization(
+    HttpStatusCode Status,
+    string? Code,
+    string Verifier,
+    string ClientId = SignInStandInHost.ClientId,
+    string RedirectUri = HostSettings.FieldRedirectUri);
 
 /// <summary>Every log event with its message, its properties and its exception.</summary>
 internal sealed class CapturedEvents : ILoggerProvider
