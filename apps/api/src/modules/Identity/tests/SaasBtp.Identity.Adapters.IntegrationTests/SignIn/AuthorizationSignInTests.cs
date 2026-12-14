@@ -1,7 +1,16 @@
 using System.Net;
+using System.Security.Claims;
+using System.Text.Json;
+using MicroKit.Persistence.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
+using OpenIddict.Abstractions;
+using SaasBtp.Identity.Adapters.SignIn;
+using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
 using SaasBtp.Identity.Features.SignIn.WithCode;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.SignIn.SignInRows;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.SignIn;
@@ -222,8 +231,68 @@ public sealed class AuthorizationSignInTests(IdentityDatabase database)
         Assert.Equal(HttpStatusCode.Redirect, (await first).Status);
         Assert.Equal(nameof(SignInWithCodeOutcome.Expired), (await second).Body);
         Assert.Single(await AccountsAsync(database, contact));
-        Assert.Single(await SessionsAsync(database, contact));
+
+        // One session; beside it, the creation authorization its end revoked (ADR-ARCH-073 decision 4).
+        Assert.Equal(["revoked", "valid"], (await SessionsAsync(database, contact)).Select(row => row.Split('|')[2]).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>
+    /// The end of a creation flow (#319, ADR-ARCH-073 decision 4): only the account's creation authorization,
+    /// valid and less than 30 minutes old, is ended, revoked, and replaced by the session's, a new row with the
+    /// same contact; another account's, an older one, or one already ended gives nothing and changes nothing.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_073_TheEndOfACreationRevokesOnlyAnOpenCreationAuthorizationOfItsAccountAndCreatesTheSession()
+    {
+        await using var server = await SignInServer.StartAsync(database);
+        var (contact, other) = (NewEmail(), NewEmail());
+        var (account, stranger) = (await SeedAsync(database, contact), await SeedAsync(database, other));
+        var request = new OpenIddictRequest { ClientId = SignInServer.ClientId, Scope = "offline_access api" };
+        var creation = await CreationAuthorizationAsync(server, account, contact);
+        var late = await CreationAuthorizationAsync(server, account, contact);
+        server.Clock.Advance(TimeSpan.FromMinutes(20));
+        var fresh = await CreationAuthorizationAsync(server, account, contact);
+
+        Assert.Null(await CompleteAsync(new SignedInPerson(new AccountId(stranger), creation)));
+        server.Clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Null(await CompleteAsync(new SignedInPerson(new AccountId(account), late)));
+        var principal = await CompleteAsync(new SignedInPerson(new AccountId(account), fresh));
+        Assert.Null(await CompleteAsync(new SignedInPerson(new AccountId(account), fresh)));
+
+        var session = Assert.IsType<ClaimsPrincipal>(principal).GetClaim("sid");
+        Assert.NotEqual(fresh.ToString(), session);
+        Assert.Equal(
+            new[] { $"{creation}|{account}|valid|ad-hoc", $"{fresh}|{account}|revoked|ad-hoc", $"{late}|{account}|valid|ad-hoc", $"{session}|{account}|valid|ad-hoc" }.Order(StringComparer.Ordinal),
+            (await SessionsAsync(database, contact)).Order(StringComparer.Ordinal));
+        Assert.Equal(account.ToString(), principal!.GetClaim(Claims.Subject));
+
+        Task<ClaimsPrincipal?> CompleteAsync(SignedInPerson person) => server.InUnitOfWorkAsync(async services =>
+        {
+            var completed = await services.GetRequiredService<AuthorizationSignIn>().CompleteCreationAsync(request, person, TestContext.Current.CancellationToken);
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(TestContext.Current.CancellationToken);
+            return completed;
+        });
+    }
+
+    /// <summary>A creation authorization of <paramref name="account"/>, as a confirmed creation leaves it, created at the server's clock.</summary>
+    private static Task<Guid> CreationAuthorizationAsync(SignInServer server, Guid account, string contact) => server.InUnitOfWorkAsync(async services =>
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var applications = services.GetRequiredService<IOpenIddictApplicationManager>();
+        var descriptor = new OpenIddictAuthorizationDescriptor
+        {
+            ApplicationId = await applications.GetIdAsync((await applications.FindByClientIdAsync(SignInServer.ClientId, cancellationToken))!, cancellationToken),
+            CreationDate = server.Clock.GetUtcNow(),
+            Status = Statuses.Valid,
+            Subject = account.ToString(),
+            Type = AuthorizationTypes.AdHoc,
+        };
+        descriptor.Properties["contact"] = JsonSerializer.SerializeToElement(contact.ToUpperInvariant());
+        var authorizations = services.GetRequiredService<IOpenIddictAuthorizationManager>();
+        var id = await authorizations.GetIdAsync(await authorizations.CreateAsync(descriptor, cancellationToken), cancellationToken);
+        await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(cancellationToken);
+        return Guid.Parse(id!);
+    });
 
     /// <summary>Enters wrong codes until the contact is locked; the right one is then refused.</summary>
     private static async Task LockAsync(SignInServer server, string contact, string code)

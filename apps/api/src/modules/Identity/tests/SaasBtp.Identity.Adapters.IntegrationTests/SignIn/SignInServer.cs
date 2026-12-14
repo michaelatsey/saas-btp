@@ -277,11 +277,22 @@ internal sealed class SignInServer : IAsyncDisposable
             Enum.Parse<CreationAnswer>(context.Request.Headers[AnswerHeader]!),
             null,
             context.RequestAborted);
-        if (result is AuthorizationSignInResult.Completed completed)
+
+        // A creation ends its flow at once, in the same request, as « Plus tard » on the sign-in pages ends it
+        // in a later one (#319, ADR-ARCH-073): the creation authorization revoked, the session's created.
+        var principal = result switch
+        {
+            AuthorizationSignInResult.Completed completed => completed.Principal,
+            AuthorizationSignInResult.Created created => await context.RequestServices.GetRequiredService<AuthorizationSignIn>()
+                .CompleteCreationAsync(request, created.Person, context.RequestAborted)
+                ?? throw new InvalidOperationException("A creation authorization created in this request is not open."),
+            _ => null,
+        };
+        if (principal is not null)
         {
             if (Completed is { } hook)
                 await hook();
-            await context.SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, completed.Principal);
+            await context.SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, principal);
             return;
         }
 

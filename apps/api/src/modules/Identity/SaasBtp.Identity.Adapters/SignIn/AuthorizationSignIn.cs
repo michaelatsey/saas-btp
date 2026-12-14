@@ -3,6 +3,12 @@ using System.Security.Claims;
 using System.Text.Json;
 using MicroKit.Persistence.EntityFrameworkCore;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
+using SaasBtp.Identity.Adapters.Persistence;
+using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Features.Ports;
+using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.WithCode;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -29,12 +35,20 @@ namespace SaasBtp.Identity.Adapters.SignIn;
 /// The session's identifier, <c>sid</c>, is the authorization's. OpenIddict creates an authorization of its
 /// own for a principal that names none, so the principal names this one.
 /// </para>
+/// <para>
+/// A sign-in that creates the account (#319, ADR-ARCH-073) creates the same authorization, its creation
+/// authorization, and returns it with the account instead of a principal: nothing is signed in to OpenIddict
+/// and that authorization never holds a token. <see cref="CompleteCreationAsync"/> ends the creation flow.
+/// </para>
 /// </remarks>
 internal sealed class AuthorizationSignIn(
     SignInWithCodeHandler handler,
     ITransactionalUnitOfWork unitOfWork,
+    IUnitOfWorkSqlQuery<IdentityStoreDbContext> sql,
+    IAccountRepository accounts,
     IOpenIddictApplicationManager applications,
     IOpenIddictAuthorizationManager authorizations,
+    IOpenIddictAuthorizationStore<OpenIddictEntityFrameworkCoreAuthorization<Guid>> authorizationStore,
     TimeProvider clock)
 {
     /// <summary>
@@ -68,19 +82,91 @@ internal sealed class AuthorizationSignIn(
         var outcome = await handler.HandleAsync(contact, code, answer, issuedAt, cancellationToken).ConfigureAwait(false);
         await unitOfWork.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        return outcome is SignInWithCodeOutcome.SignedIn signedIn
-            ? new AuthorizationSignInResult.Completed(await CreateSessionAsync(request, signedIn, cancellationToken).ConfigureAwait(false))
-            : new AuthorizationSignInResult.Answered(outcome);
+        if (outcome is not SignInWithCodeOutcome.SignedIn signedIn)
+            return new AuthorizationSignInResult.Answered(outcome);
+
+        var account = signedIn.Account.Value.ToString("D", CultureInfo.InvariantCulture);
+        var session = await CreateAuthorizationAsync(request, account, signedIn.Contact.NormalizedValue, cancellationToken).ConfigureAwait(false);
+        return signedIn.Created
+            ? new AuthorizationSignInResult.Created(new SignedInPerson(signedIn.Account, Guid.Parse(session)))
+            : new AuthorizationSignInResult.Completed(Principal(request, account, session));
     }
 
-    private async Task<ClaimsPrincipal> CreateSessionAsync(
-        OpenIddictRequest request, SignInWithCodeOutcome.SignedIn signedIn, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether <paramref name="person"/>'s creation authorization is open: valid and the account's, read without a
+    /// lock (#319, ADR-ARCH-073). The finish decides again under its lock.
+    /// </summary>
+    public async Task<bool> IsCreationOpenAsync(SignedInPerson person, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        var open = await sql.SqlQueryAsync<Guid>(
+            $"""
+            -- saasbtp: read whether a creation authorization is open
+            select a.id as "Value" from identity.authorizations a
+            where a.id = {person.Session} and a.subject = {Subject(person)} and a.status = {Statuses.Valid}
+            """,
+            cancellationToken).ConfigureAwait(false);
+        return open.Count == 1;
+    }
+
+    /// <summary>
+    /// Ends the creation flow of <paramref name="person"/> for the client's authorization request (#319,
+    /// ADR-ARCH-073): the account's row (e) <c>for share</c>, as a sign-in holds it, then the creation authorization
+    /// (g) <c>for update</c>; when it is valid, the account's, the request's client's and less than
+    /// <see cref="SignInFlow.Lifetime"/> old, it is revoked and the session's authorization created as a sign-in
+    /// creates it, with the contact the account was created with (contract.md §2). Both are new rows or rows held:
+    /// the exception ADR-ARCH-059 decision 4 makes for a sign-in. A replayed or concurrent finish waits for the
+    /// lock, then finds the creation authorization revoked.
+    /// </summary>
+    /// <returns>The session's principal to sign in, or null when the creation authorization is no longer open.</returns>
+    public async Task<ClaimsPrincipal?> CompleteCreationAsync(
+        OpenIddictRequest request, SignedInPerson person, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(person);
+
+        if (!await accounts.HoldAsync(person.Account, cancellationToken).ConfigureAwait(false))
+            return null;
+
+        var held = await sql.SqlQueryAsync<Guid>(
+            $"""
+            -- saasbtp: hold a creation authorization
+            select a.id as "Value" from identity.authorizations a where a.id = {person.Session} for update of a
+            """,
+            cancellationToken).ConfigureAwait(false);
+        if (held.Count != 1)
+            return null;
+
+        var authorization = await authorizations.FindByIdAsync(person.Session.ToString("D"), cancellationToken).ConfigureAwait(false);
+        var application = await applications.FindByClientIdAsync(request.ClientId!, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The client of a validated authorization request is not registered.");
+        var applicationId = await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false);
+        var account = Subject(person);
+        if (authorization is null
+            || await authorizations.GetStatusAsync(authorization, cancellationToken).ConfigureAwait(false) != Statuses.Valid
+            || await authorizations.GetSubjectAsync(authorization, cancellationToken).ConfigureAwait(false) != account
+            || await authorizations.GetApplicationIdAsync(authorization, cancellationToken).ConfigureAwait(false) != applicationId
+            || await authorizations.GetCreationDateAsync(authorization, cancellationToken).ConfigureAwait(false) is not { } created
+            || clock.GetUtcNow() - created >= SignInFlow.Lifetime
+            || (await authorizations.GetPropertiesAsync(authorization, cancellationToken).ConfigureAwait(false))
+                .GetValueOrDefault(ContactProperty) is not { ValueKind: JsonValueKind.String } contact)
+            return null;
+
+        // The store IdentityModule registers in place of OpenIddict's: its one statement, on the row held.
+        if (await ((IdentityAuthorizationStore)authorizationStore).RevokeByIdsAsync([person.Session.ToString("D")], cancellationToken).ConfigureAwait(false) != 1)
+            throw new InvalidOperationException("A creation authorization held for update could not be revoked.");
+
+        var session = await CreateAuthorizationAsync(request, account, contact.GetString()!, cancellationToken).ConfigureAwait(false);
+        return Principal(request, account, session);
+    }
+
+    /// <summary>The session's authorization, a new row: its identifier.</summary>
+    private async Task<string> CreateAuthorizationAsync(
+        OpenIddictRequest request, string account, string normalizedContact, CancellationToken cancellationToken)
     {
         var application = await applications.FindByClientIdAsync(request.ClientId!, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The client of a validated authorization request is not registered.");
 
-        var account = signedIn.Account.Value.ToString("D", CultureInfo.InvariantCulture);
-        var scopes = request.GetScopes();
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
             ApplicationId = await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false),
@@ -89,11 +175,17 @@ internal sealed class AuthorizationSignIn(
             Subject = account,
             Type = AuthorizationTypes.AdHoc,
         };
-        descriptor.Scopes.UnionWith(scopes);
-        descriptor.Properties[ContactProperty] = JsonSerializer.SerializeToElement(signedIn.Contact.NormalizedValue);
+        descriptor.Scopes.UnionWith(request.GetScopes());
+        descriptor.Properties[ContactProperty] = JsonSerializer.SerializeToElement(normalizedContact);
 
         var authorization = await authorizations.CreateAsync(descriptor, cancellationToken).ConfigureAwait(false);
-        var session = await authorizations.GetIdAsync(authorization, cancellationToken).ConfigureAwait(false);
+        return (await authorizations.GetIdAsync(authorization, cancellationToken).ConfigureAwait(false))!;
+    }
+
+    /// <summary>The principal of a session, the same for a sign-in and for the end of a creation: no claim tells them apart.</summary>
+    private static ClaimsPrincipal Principal(OpenIddictRequest request, string account, string session)
+    {
+        var scopes = request.GetScopes();
 
         // Signing in with a contact's code confirms that contact, so the claim is true for every session.
         // A claim without the access token's destination is left out of that token.
@@ -107,6 +199,8 @@ internal sealed class AuthorizationSignIn(
             .SetScopes(scopes)
             .SetAuthorizationId(session);
     }
+
+    private static string Subject(SignedInPerson person) => person.Account.Value.ToString("D", CultureInfo.InvariantCulture);
 }
 
 /// <summary>What a code entered during an authorization request comes to.</summary>
@@ -119,6 +213,10 @@ internal abstract record AuthorizationSignInResult
     /// <summary>Nobody is signed in: the answer the sign-in pages give the person.</summary>
     /// <param name="Outcome">The sign-in's outcome, never <see cref="SignInWithCodeOutcome.SignedIn"/>.</param>
     internal sealed record Answered(SignInWithCodeOutcome Outcome) : AuthorizationSignInResult;
+
+    /// <summary>The account was created: its creation authorization, nothing signed in to OpenIddict (#319).</summary>
+    /// <param name="Person">The account and its creation authorization.</param>
+    internal sealed record Created(SignedInPerson Person) : AuthorizationSignInResult;
 
     /// <summary>The person is signed in: the principal to sign in with OpenIddict's server scheme.</summary>
     /// <param name="Principal">The session's principal.</param>

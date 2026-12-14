@@ -113,6 +113,30 @@ public sealed class SignedInCodeStoreTests(IdentityDatabase database)
         Assert.Equal(row, await ChallengesAsync(existing));
     }
 
+    /// <summary>
+    /// A new contact only (#319, ADR-ARCH-073): a contact the account holds when the recording reads it, as one
+    /// acquired after the check, is refused as a failed check, rolled back before the permit: no permit, no
+    /// challenge row written, the token not accepted. The same option records a contact the account does not hold.
+    /// </summary>
+    [Fact]
+    public async Task ANewContactOnlyRecordingRefusesAContactTheAccountHoldsBeforeAnyPermit()
+    {
+        var limit = new CountingLimit();
+        await using var module = Start(limit);
+        var (person, phone) = await SignedInAsync();
+        var token = $"token-{Guid.NewGuid():N}";
+        var challenges = await ChallengesAsync(phone);
+
+        Assert.Same(SignedInRecording.CheckFailed.Instance, await RecordAsync(module, person, phone, token, newContactOnly: true));
+
+        Assert.Equal(0, limit.Asked);
+        Assert.Equal(challenges, await ChallengesAsync(phone));
+        Assert.Empty(await TokenRowsAsync(token));
+
+        Assert.IsType<SignedInRecording.Recorded>(await RecordAsync(module, person, SignInRows.NewEmail(), token, newContactOnly: true));
+        Assert.Equal(1, limit.Asked);
+    }
+
     /// <summary>An ended session answers null, the recording's 401: no permit, no row, the token not accepted.</summary>
     [Fact]
     public async Task AnEndedSessionRecordsNothing()
@@ -154,8 +178,9 @@ public sealed class SignedInCodeStoreTests(IdentityDatabase database)
             "update identity.authorizations set status = 'revoked' where id = @id",
             ("id", person.Session));
 
-    private static Task<SignedInRecording?> RecordAsync(ModuleServices module, SignedInPerson person, string writing, string? token) =>
-        InScopeAsync(module, (store, read) => store.RecordAsync(person, read(writing), token, Client, Token));
+    private static Task<SignedInRecording?> RecordAsync(
+        ModuleServices module, SignedInPerson person, string writing, string? token, bool newContactOnly = false) =>
+        InScopeAsync(module, (store, read) => store.RecordAsync(person, read(writing), token, Client, newContactOnly, Token));
 
     /// <summary>Calls the store from a request's scope, as the handler does; the store opens its own units of work.</summary>
     private static async Task<T> InScopeAsync<T>(ModuleServices module, Func<ISignedInCodeStore, Func<string, Contact>, Task<T>> call)

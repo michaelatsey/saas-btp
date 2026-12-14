@@ -54,7 +54,8 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
 
     /// <inheritdoc />
     public async Task<SignedInRecording?> RecordAsync(
-        SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, CancellationToken cancellationToken = default)
+        SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, bool newContactOnly,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(contact);
@@ -62,8 +63,9 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
         try
         {
             return await InUnitOfWorkAsync(
-                static (services, state, cancellationToken) => RecordInAsync(services, state.person, state.contact, state.passedToken, state.client, cancellationToken),
-                (person, contact, passedToken, client),
+                static (services, state, cancellationToken) => RecordInAsync(
+                    services, state.person, state.contact, state.passedToken, state.client, state.newContactOnly, cancellationToken),
+                (person, contact, passedToken, client, newContactOnly),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Answered answered)
@@ -73,7 +75,8 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
     }
 
     private static async Task<SignedInRecording> RecordInAsync(
-        IServiceProvider services, SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, CancellationToken cancellationToken)
+        IServiceProvider services, SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, bool newContactOnly,
+        CancellationToken cancellationToken)
     {
         // (b): the token's row first, then the contact's challenge.
         var tokens = services.GetRequiredService<ITurnstileTokenStore>();
@@ -84,6 +87,11 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
         // (e), then (g): an ended session outranks every other answer, rolled back.
         var held = await HeldAsync(services, person, contact, cancellationToken).ConfigureAwait(false)
             ?? throw new Answered(null);
+
+        // A creation flow's request proves a new contact only: one the account came to hold since its check is
+        // refused as that check would have refused it, before the permit (#319, ADR-ARCH-073).
+        if (held && newContactOnly)
+            throw new Answered(SignedInRecording.CheckFailed.Instance);
 
         if (!held)
         {

@@ -319,6 +319,9 @@ public static class IdentityModule
         // rendering (ADR-ARCH-071); and the handler that keeps the pages' fields out of the server's log.
         // Nothing else registers any of them.
         services.AddScoped<IAuthorizationPass, AuthorizationPass>();
+        // #276's handlers for the account a creation just made (#319, ADR-ARCH-073), each in a scope of its own
+        // with that account as its caller: not a second ICaller, which stays TokenCaller alone.
+        services.AddSingleton<ICreationContacts, CreationContacts>();
         services.AddSingleton<ISignInPageRenderer, RazorSignInPageRenderer>();
         services.AddSingleton<ISignInFlowProtection, SignInFlowProtection>();
         services.AddSingleton<ITurnstileWidget>(new TurnstileWidget(configuration));
