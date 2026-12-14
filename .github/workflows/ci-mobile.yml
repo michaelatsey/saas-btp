@@ -28,6 +28,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/ci-mobile.yml'
+      - '.github/workflows/deliver-mobile-staging.yml'
   push:
     branches:
       - main
@@ -42,6 +43,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/ci-mobile.yml'
+      - '.github/workflows/deliver-mobile-staging.yml'
 
 permissions:
   contents: read
