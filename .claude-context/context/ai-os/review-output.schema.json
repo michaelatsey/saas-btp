@@ -66,7 +66,7 @@
     "blocking_finding": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "detail", "location", "basis", "priority", "trigger", "consequence", "regression", "recommendation"],
+      "required": ["title", "detail", "location", "basis", "priority", "trigger", "consequence", "regression", "recommendation", "escalation"],
       "properties": {
         "title": {
           "description": "One-line statement of the defect.",
@@ -96,9 +96,9 @@
           "type": "string"
         },
         "escalation": {
-          "description": "Only when no revision by the author can resolve the finding and it needs the maintainer (ADR-ORG-012): requirement_meaning, the meaning of a requirement is open; decision_conflict, two decisions of the repository contradict each other; product_choice, a product or business choice is needed. Absent otherwise.",
-          "type": "string",
-          "enum": ["requirement_meaning", "decision_conflict", "product_choice"]
+          "description": "null unless no revision by the author can resolve the finding and it needs the maintainer (ADR-ORG-012): requirement_meaning, the meaning of a requirement is open; decision_conflict, two decisions of the repository contradict each other; product_choice, a product or business choice is needed. Required, as every property, by the second reviewer's strict mode (issue #436).",
+          "type": ["string", "null"],
+          "enum": ["requirement_meaning", "decision_conflict", "product_choice", null]
         }
       }
     },

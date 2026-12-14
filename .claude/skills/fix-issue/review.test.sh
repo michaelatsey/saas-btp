@@ -39,7 +39,8 @@ cat > "$F/convention-blocking.json" <<'EOF'
       "trigger": "The service is wired.",
       "consequence": "A configuration from memory.",
       "regression": false,
-      "recommendation": "Cite the documentation read."
+      "recommendation": "Cite the documentation read.",
+      "escalation": null
     }
   ],
   "verification_obligations": [],
@@ -61,7 +62,8 @@ cat > "$F/verdict-disagrees.json" <<'EOF'
       "trigger": "Any run of the change.",
       "consequence": "Done when item 2 is not met.",
       "regression": false,
-      "recommendation": "Add a step."
+      "recommendation": "Add a step.",
+      "escalation": null
     }
   ],
   "verification_obligations": [],
@@ -399,7 +401,7 @@ rv() {
     verdict: $v, summary: "Fixture.",
     blocking_findings: [$b[] | {title: .[2], detail: "d", location: "Plan, step 1",
       basis: {kind: "requirement", reference: "Issue Done when, item 1"}, priority: .[0],
-      trigger: "t", consequence: "c", regression: .[1], recommendation: "x"}],
+      trigger: "t", consequence: "c", regression: .[1], recommendation: "x", escalation: null}],
     verification_obligations: [$o[] | {title: .[1], detail: "d", location: "Plan, step 2",
       basis: {kind: "decision", reference: "ADR-ARCH-055, decision 5"}, priority: .[0],
       criterion: "A test shows it."}],
@@ -664,6 +666,15 @@ dec diff-c2-earlier-resolved continue diff 2 "$F/c1-resolved.json" "$F/approve.j
 # 87. diff review, second cycle: the obligation one reviewer left in the first cycle, resolved
 # now; the other resolved it then and is not asked again (ADR-ORG-011)
 dec diff-c2-obligation-resolved continue diff 2 "$F/o1-resolved.json" "$F/approve.json" "$W/ids-o-p" "$W/ids-none"
+
+# 88-90. issue #436: escalation is required on a blocking finding, as every property, by the
+# second reviewer's strict mode; null unless escalated
+jq '.blocking_findings[0] |= del(.escalation)' "$F/h318-a1.json" > "$F/no-escalation-key.json"
+bash "$R" check "$F/no-escalation-key.json" >"$W/88.log" 2>&1; expect "check: blocking finding without escalation" 5 $?
+bash "$R" check "$F/h318-a1.json" >"$W/89.log" 2>&1; expect "check: blocking finding with escalation null" 0 $?
+# 90. obligations --carry still carries a P1 whose escalation is null, and not an escalated one
+bash "$R" obligations --carry "$F/h318-a1.json" "$F/esc-meaning.json" >"$W/90.json" 2>&1; expect "obligations --carry with escalation null" 0 $?
+ok "the P1 with escalation null is carried, the escalated one is not" '[ "$(jq -r "[.[] | .title] | join(\";\")" "$W/90.json")" = "A completed flow can still verify another contact" ]'
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
