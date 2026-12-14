@@ -278,10 +278,14 @@ dotnet run --project apps/api/database/SaasBtp.Migrations -- --exclude 0004__acc
 ## Container images
 
 ```bash
-docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Api/Dockerfile -t saas-btp-api:local .
-docker build --platform linux/amd64 -f apps/api/database/SaasBtp.Migrations/Dockerfile -t saas-btp-migrator:local .
-docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Identity/Dockerfile -t saas-btp-identity:local .
+scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Api/Dockerfile -t saas-btp-api:local .
+scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/database/SaasBtp.Migrations/Dockerfile -t saas-btp-migrator:local .
+scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Identity/Dockerfile -t saas-btp-identity:local .
 ```
+
+- A local build runs behind `scripts/ci/docker-lock.sh`, as `scripts/ci/test-api.sh` does: one
+  Docker workload at a time on the machine, since concurrent ones lost test containers (issue
+  #442). The lock is waited for, not skipped.
 
 - How the images are built is ADR-ARCH-022; where they are published, tagged, promoted,
   verified and delivered to staging, ADR-ARCH-030; how the runner is sequenced before the
