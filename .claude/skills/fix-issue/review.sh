@@ -13,7 +13,12 @@
 #       (identifier, then optionally a tab and a title); without it, none.
 #   review.sh ids     <prefix> <output.json|invalid>
 #       the identifiers of a first cycle's blocking findings: <prefix>1, <prefix>2 ...,
-#       each followed by a tab and the finding's title; nothing for an invalid output.
+#       each followed by a tab, the finding's priority, a tab and its title; nothing for an
+#       invalid output.
+#   review.sh pending <obligations.json> <output.json|invalid>
+#       the obligations of step 2 that this first-cycle diff-review output did not resolve,
+#       in the format of ids, for that reviewer's second cycle (ADR-ORG-011, issue #423);
+#       every obligation after an invalid output. 0, or 2 on usage.
 #   review.sh obligations <output.json>...
 #       the verification obligations of step 2's outputs, as one JSON array, numbered
 #       O1, O2 ... in the order of the files given.
@@ -21,8 +26,12 @@
 #       a plan (or breakdown file) given to the reviewers names no finding identifier, C<n>,
 #       X<n> or O<n> as a whole word (issue #422); each one found is named with its lines.
 #   review.sh decide  <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>
+#                     [<claude.ids> <codex.ids>]
 #       the decision of a cycle on two outputs that passed check: one line
-#       "decide: continue|revise|draft|stop", then its reasons. 0, or 2 on usage.
+#       "decide: continue|revise|draft|stop", then its reasons. 0, or 2 on usage. The
+#       identifiers files the second cycle gave each reviewer give the priority of an
+#       earlier identifier it left unresolved: at the diff review's second cycle, an open P1
+#       opens a draft, and one whose priority they do not give as P1 stops (ADR-ORG-011).
 #   review.sh codex   <input> <output.json> <prefix> [<ids>]
 #       scan, copy of the working tree, auth record, guard, codex exec on the copy under a
 #       permission profile that denies the repository, guard, check (with <ids>).
@@ -199,7 +208,7 @@ cmd_ids() {
   case "$prefix" in ""|*[!A-Z]*) die 2 "prefix must be capital letters: $prefix" ;; esac
   [ "$out" = invalid ] && return 0
   [ -f "$out" ] || die 2 "no such output: $out"
-  jq -r --arg p "$prefix" '.blocking_findings | to_entries[] | "\($p)\(.key + 1)\t\(.value.title)"' "$out"
+  jq -r --arg p "$prefix" '.blocking_findings | to_entries[] | "\($p)\(.key + 1)\t\(.value.priority)\t\(.value.title)"' "$out"
 }
 
 # The obligations step 2 hands to step 7, from every step-2 output that passed check.
@@ -207,6 +216,20 @@ cmd_obligations() {
   local f
   for f in "$@"; do [ -f "$f" ] || die 2 "no such output: $f"; done
   jq -s '[.[].verification_obligations[]] | to_entries | map({id: "O\(.key + 1)"} + .value)' "$@"
+}
+
+# The obligations a reviewer did not resolve at the diff review's first cycle, which its
+# second cycle is asked again; one it resolved then is not asked again, and a revision that
+# breaks it is a regression (ADR-ORG-011). An invalid output resolved nothing.
+cmd_pending() {
+  local obl="$1" out="$2" resolved='[]'
+  [ -f "$obl" ] || die 2 "no such obligations file: $obl"
+  if [ "$out" != invalid ]; then
+    [ -f "$out" ] || die 2 "no such output: $out"
+    resolved="$(jq -c '[.resolutions[] | select(.status == "resolved") | .finding_id]' "$out")"
+  fi
+  jq -r --argjson done "$resolved" '.[] | select(.id as $i | $done | index($i) | not)
+    | "\(.id)\t\(.priority)\t\(.title)"' "$obl"
 }
 
 # A finding identifier in the plan leads a reviewer to answer it in its resolutions, although
@@ -235,12 +258,25 @@ cmd_noids() {
 # output that did not is given as "invalid" and counts as one blocking finding. An
 # obligation outside step 2 counts as a blocking P1 that is not a regression.
 cmd_decide() {
-  local step="$1" cycle="$2" f all n stop="" draft="" revise="" obl=0
-  case "$step" in plan|diff|breakdown) ;; *) die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>" ;; esac
+  local step="$1" cycle="$2" f all n stop="" draft="" revise="" obl=0 ids pri
+  local usage="usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid> [<claude.ids> <codex.ids>]"
+  case "$step" in plan|diff|breakdown) ;; *) die 2 "$usage" ;; esac
   case "$cycle" in 1|2) ;; *) die 2 "a step has two cycles at most (ADR-ORG-010): $cycle" ;; esac
+  case $# in 4|6) ;; *) die 2 "$usage" ;; esac
+  local -a idsf=("" "")
+  if [ $# -eq 6 ]; then
+    for f in "$5" "$6"; do [ -f "$f" ] || die 2 "no such identifiers file: $f"; done
+    idsf=("$5" "$6")
+  fi
   all='[]'
   for n in claude codex; do
     f="$3"; shift
+    if [ "$n" = claude ]; then ids="${idsf[0]}"; else ids="${idsf[1]}"; fi
+    # each identifier the cycle listed, with its priority when the file gives one
+    pri='{}'
+    [ -z "$ids" ] || pri="$(jq -Rn '[inputs | split("\t") | select(length >= 2)
+        | if (.[1] | test("^P[01]$")) then {(.[0]): {priority: .[1], title: (.[2:] | join("\t"))}}
+          else {(.[0]): {priority: null, title: (.[1:] | join("\t"))}} end] | add // {}' < "$ids")"
     if [ "$f" = invalid ]; then
       all="$(jq -c --arg n "$n" '. + [{who: $n, kind: "invalid", title: "(check exit 5)"}]' <<< "$all")"
       continue
@@ -251,18 +287,24 @@ cmd_decide() {
       [$o[0].verification_obligations[] | if $step == "plan"
          then {who: $n, kind: "obligation", priority, title}
          else {who: $n, kind: "blocking", priority, regression: false, title} end] +
-      [$o[0].resolutions[] | select(.status == "unresolved") | {who: $n, kind: "unresolved", title: .finding_id}]' <<< "$all")"
+      [$o[0].resolutions[] | select(.status == "unresolved") | .finding_id as $id
+         | {who: $n, kind: "unresolved", priority: ($pri[$id].priority // null),
+            title: ([$id, ($pri[$id].title // empty)] | join(" "))}]' --argjson pri "$pri" <<< "$all")"
   done
   obl="$(jq '[.[] | select(.kind == "obligation")] | length' <<< "$all")"
   if [ "$cycle" = 1 ]; then
     revise="$(jq -r '.[] | select(.kind != "obligation") | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
   else
-    stop="$(jq -r --arg step "$step" '.[] | select(.kind == "invalid" or .kind == "unresolved"
+    # ADR-ORG-011: at the diff review, a P1 left open (new, earlier or an obligation) goes
+    # to a draft; a P0, a regression, an invalid output, or an unresolved identifier whose
+    # priority is not given as P1 stops. The plan and the breakdown keep ADR-ORG-010.
+    stop="$(jq -r --arg step "$step" '.[] | select(.kind == "invalid"
+        or (.kind == "unresolved" and ($step != "diff" or .priority != "P1"))
         or (.kind == "blocking" and (.priority == "P0" or .regression or $step != "diff")))
       | "\(.who): \(.kind) \(.priority // "") \(.title)"' <<< "$all")"
-    draft="$(jq -r --arg step "$step" '.[] | select(.kind == "blocking" and $step == "diff"
-        and .priority == "P1" and (.regression | not))
-      | "\(.who): open P1 \(.title)"' <<< "$all")"
+    draft="$(jq -r --arg step "$step" '.[] | select($step == "diff" and .priority == "P1"
+        and ((.kind == "blocking" and (.regression | not)) or .kind == "unresolved"))
+      | "\(.who): \(if .kind == "unresolved" then "unresolved P1" else "open P1" end) \(.title)"' <<< "$all")"
   fi
   if [ -n "$stop" ]; then echo "decide: stop"; printf '%s\n' "$stop" | sed 's/  */ /g; s/^/reason: /'
   elif [ -n "$revise" ]; then echo "decide: revise"; printf '%s\n' "$revise" | sed 's/  */ /g; s/^/reason: /'
@@ -462,11 +504,13 @@ case "${1:-}" in
   ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
            if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
   obligations) [ $# -ge 2 ] || die 2 "usage: obligations <output.json>..."; shift; cmd_obligations "$@" ;;
+  pending)     [ $# -eq 3 ] || die 2 "usage: pending <obligations.json> <output.json|invalid>"
+               if [ "$3" = invalid ]; then cmd_pending "$(abs "$2")" invalid; else cmd_pending "$(abs "$2")" "$(abs "$3")"; fi ;;
   noids)   [ $# -ge 2 ] || die 2 "usage: noids <file>..."; shift
            files=(); for f in "$@"; do files+=("$(abs "$f")"); done; cmd_noids "${files[@]}" ;;
-  decide)  [ $# -eq 5 ] || die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid>"
+  decide)  [ $# -eq 5 ] || [ $# -eq 7 ] || die 2 "usage: decide <plan|diff|breakdown> <1|2> <claude.json|invalid> <codex.json|invalid> [<claude.ids> <codex.ids>]"
            shift; cmd_decide "$@" ;;
   codex)   [ $# -eq 4 ] || [ $# -eq 5 ] || die 2 "usage: codex <input> <output.json> <prefix> [<ids>]"
            cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" "${5:+$(abs "$5")}" ;;
-  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|noids|decide|codex ..." ;;
+  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|pending|noids|decide|codex ..." ;;
 esac

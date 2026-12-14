@@ -69,7 +69,9 @@ its step, not to find as many points as possible.
 - When the input lists identifiers (your own earlier blocking findings, and at the diff
   review the plan review's obligations), answer each of them exactly once in
   `resolutions`, resolved or unresolved, with the evidence; answer no other.
-- Second cycle: verify. Resolve each listed identifier, then look for what the revision
+- Second cycle: verify. At the diff review, the obligations listed are those you did not
+  resolve in the first cycle: one you resolved then is not asked again, and a revision that
+  breaks it is a regression. Resolve each listed identifier, then look for what the revision
   broke; mark a defect the revision introduced as a regression. Do not review the whole
   artifact again. A material defect you find now on an unchanged part is still reported,
   with its priority, and is not a regression.
