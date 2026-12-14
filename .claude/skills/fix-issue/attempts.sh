@@ -4,7 +4,9 @@
 #
 #   - a pull request of this repository, closed without merge, whose body closes the issue
 #     (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved #<issue>);
-#   - a declared stop on the issue (declare-stop.sh), whatever its reason except "attempts".
+#   - a declared stop on the issue (declare-stop.sh), whatever its reason except "attempts"
+#     and "reviewer-unavailable": a reviewer that could not run is a fault of the tooling,
+#     not of the run (issue #445).
 #
 # The limit is attempts_per_issue plus the attempts the maintainer granted on the issue
 # (issue #388): a comment whose first line is exactly "Run attempts granted: <n>", n a

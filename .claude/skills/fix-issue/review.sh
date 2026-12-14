@@ -19,6 +19,13 @@
 #       the obligations of step 2 that this first-cycle diff-review output did not resolve,
 #       in the format of ids, for that reviewer's second cycle (ADR-ORG-011, issue #423);
 #       every obligation after an invalid output. 0, or 2 on usage.
+#   review.sh idsfile <ids> <prefix> [--obligations <obligations.json>]
+#                     [--previous <output.json|invalid>]
+#       writes one reviewer's identifiers file for one cycle (issue #445): the obligations
+#       not resolved in its previous output (every one without --previous), as pending
+#       prints them, then its previous output's blocking findings under <prefix>, as ids
+#       prints them; an empty file when there is none. 0, or 2 on usage, a missing file or
+#       an existing <ids>, which is never overwritten.
 #   review.sh obligations <output.json>...
 #       the verification obligations of step 2's outputs, as one JSON array, numbered
 #       O1, O2 ... in the order of the files given.
@@ -49,10 +56,10 @@
 #       9 the input holds a path of the repository (issue #381).
 #
 # Paths are resolved once, from the caller's directory. Every path this script writes or
-# validates (guard records, outputs, codex prefixes and inputs) must be outside the
-# repository (exit 2 otherwise). One exception: after the guard comparison, `codex` appends
-# one line per call to .claude/logs/runs/codex-calls.jsonl, ignored by git, for the run
-# record of issue #371 (RUN_LOG_DIR overrides the directory, for tests).
+# validates (guard records, outputs, codex prefixes and inputs, identifiers files) must be
+# outside the repository (exit 2 otherwise). One exception: after the guard comparison,
+# `codex` appends one line per call to .claude/logs/runs/codex-calls.jsonl, ignored by git,
+# for the run record of issue #371 (RUN_LOG_DIR overrides the directory, for tests).
 
 set -euo pipefail
 
@@ -248,6 +255,35 @@ cmd_pending() {
   fi
   jq -r --argjson done "$resolved" '.[] | select(.id as $i | $done | index($i) | not)
     | "\(.id)\t\(.priority)\t\(.title)"' "$obl"
+}
+
+# The identifiers file of one reviewer for one cycle, written by the tooling rather than by
+# the agent, which left it empty at the diff review's first cycle (issue #445): the
+# obligations it has not resolved, then its own earlier blocking findings.
+cmd_idsfile() {
+  local ids="$1" prefix="$2" obl="" prev="" tmp
+  shift 2
+  case "$prefix" in ""|*[!A-Z]*) die 2 "prefix must be capital letters: $prefix" ;; esac
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --obligations) [ $# -ge 2 ] || die 2 "--obligations needs a file"; obl="$2"; shift 2 ;;
+      --previous)    [ $# -ge 2 ] || die 2 "--previous needs a file or invalid"; prev="$2"; shift 2 ;;
+      *) die 2 "unknown option: $1" ;;
+    esac
+  done
+  outside_repo "$ids"
+  [ -e "$ids" ] && die 2 "$ids exists, not overwritten"
+  [ -z "$obl" ] || [ -f "$obl" ] || die 2 "no such obligations file: $obl"
+  [ -z "$prev" ] || [ "$prev" = invalid ] || [ -f "$prev" ] || die 2 "no such output: $prev"
+  tmp="$(mktemp)"
+  if [ -n "$obl" ] && ! cmd_pending "$obl" "${prev:-invalid}" >> "$tmp"; then
+    rm -f "$tmp"; die 2 "cannot read the obligations in $obl"
+  fi
+  if [ -n "$prev" ] && ! cmd_ids "$prefix" "$prev" >> "$tmp"; then
+    rm -f "$tmp"; die 2 "cannot read the blocking findings in $prev"
+  fi
+  mv "$tmp" "$ids"
+  echo "idsfile: $(grep -c . "$ids") identifier(s) in $ids"
 }
 
 # A finding identifier in the plan leads a reviewer to answer it in its resolutions, although
@@ -537,6 +573,18 @@ case "${1:-}" in
            cmd_check "$(abs "$2")" "${3:+$(abs "$3")}" ;;
   ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
            if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
+  idsfile) [ $# -ge 3 ] || die 2 "usage: idsfile <ids> <prefix> [--obligations <obligations.json>] [--previous <output.json|invalid>]"
+           idsfile_args=("$(abs "$2")" "$3"); shift 3
+           while [ $# -gt 0 ]; do
+             case "$1" in
+               --obligations|--previous)
+                 [ $# -ge 2 ] || die 2 "$1 needs a value"
+                 if [ "$2" = invalid ]; then idsfile_args+=("$1" invalid); else idsfile_args+=("$1" "$(abs "$2")"); fi
+                 shift 2 ;;
+               *) idsfile_args+=("$1"); shift ;;
+             esac
+           done
+           cmd_idsfile "${idsfile_args[@]}" ;;
   obligations) [ $# -ge 2 ] || die 2 "usage: obligations [<output.json>...] [--carry <output.json>...]"; shift; cmd_obligations "$@" ;;
   pending)     [ $# -eq 3 ] || die 2 "usage: pending <obligations.json> <output.json|invalid>"
                if [ "$3" = invalid ]; then cmd_pending "$(abs "$2")" invalid; else cmd_pending "$(abs "$2")" "$(abs "$3")"; fi ;;
@@ -546,5 +594,5 @@ case "${1:-}" in
            shift; cmd_decide "$@" ;;
   codex)   [ $# -eq 4 ] || [ $# -eq 5 ] || die 2 "usage: codex <input> <output.json> <prefix> [<ids>]"
            cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" "${5:+$(abs "$5")}" ;;
-  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|pending|noids|decide|codex ..." ;;
+  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|pending|idsfile|noids|decide|codex ..." ;;
 esac

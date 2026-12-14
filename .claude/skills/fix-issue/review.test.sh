@@ -13,7 +13,7 @@ W="$(mktemp -d)"; F="$W/fixtures"; mkdir -p "$F"
 export RUN_LOG_DIR="$W/runlog"   # keep the run record log of the tests out of the repository (#371)
 made_codex_dir=0; made_fixtures=0; made_worktree=0
 cleanup() {
-  rm -f "$REPO/review-guard-fixture.tmp" "$REPO/rel-out.json" "$REPO/guard-record"
+  rm -f "$REPO/review-guard-fixture.tmp" "$REPO/rel-out.json" "$REPO/guard-record" "$REPO/review-ids-fixture.ids"
   [ "$made_fixtures" -eq 1 ] && rm -f "$REPO/.env.review-fixture" "$REPO/review-copy-fixture.tmp" "$REPO/review-link-fixture.tmp"
   [ "$made_codex_dir" -eq 1 ] && rm -rf "$REPO/.codex"
   [ "$made_worktree" -eq 1 ] && { git -C "$REPO" worktree remove --force "$W/wt" 2>/dev/null; git -C "$REPO" worktree prune; }
@@ -705,7 +705,9 @@ bash "$R" idsfile "$W/97a.ids" c >"$W/97a.log" 2>&1; expect "idsfile: bad prefix
 bash "$R" idsfile "$W/97b.ids" C --obligations "$W/no-such.json" >"$W/97b.log" 2>&1; expect "idsfile: missing obligations file" 2 $?
 bash "$R" idsfile "$W/97c.ids" C --previous "$W/no-such.json" >"$W/97c.log" 2>&1; expect "idsfile: missing previous output" 2 $?
 bash "$R" idsfile "$W/97d.ids" C --other x >"$W/97d.log" 2>&1; expect "idsfile: unknown option" 2 $?
-ok "idsfile: no file left by a refused call" '[ ! -e "$W/97a.ids" ] && [ ! -e "$W/97b.ids" ] && [ ! -e "$W/97c.ids" ] && [ ! -e "$W/97d.ids" ]'
+bash "$R" idsfile "$REPO/review-ids-fixture.ids" C >"$W/97e.log" 2>&1; expect "idsfile: inside the repository" 2 $?
+ok "idsfile: no file left by a refused call" '[ ! -e "$REPO/review-ids-fixture.ids" ]'
+ok "idsfile: no file left by a refused call, outside" '[ ! -e "$W/97a.ids" ] && [ ! -e "$W/97b.ids" ] && [ ! -e "$W/97c.ids" ] && [ ! -e "$W/97d.ids" ]'
 # 98. the friction itself: a first-cycle output that answers every obligation fails check
 # against an empty file, and passes against the file idsfile wrote
 rv o-all.json approve '[]' '[]' '[["O1","resolved"],["O2","resolved"],["O3","resolved"]]'
