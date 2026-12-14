@@ -120,5 +120,29 @@ bash "$D" 270 slow "1" "2" "x" 2>/dev/null; expect "declare-stop: unknown reason
 bash "$D" abc duration "1" "2" "x" 2>/dev/null; expect "declare-stop: issue not a number" 2 $?
 bash "$D" 270 duration "" "2" "x" 2>/dev/null; expect "declare-stop: empty value" 2 $?
 
+# 20-23. issue #445: a stop because a reviewer could not run (review.sh exit 6 or 7) is
+# declared with reason reviewer-unavailable and is not counted as an attempt; every other
+# reason still is
+jq -s . <(cm "Run stopped: reviewer-unavailable" COLLABORATOR) <(cm $'Run stopped: reviewer-unavailable\r\n\n- Value: -' COLLABORATOR) > "$W/c.json"
+attempts >"$W/20.out"; expect "reviewer unavailable: not an attempt" 0 $?
+ok "reviewer unavailable: no declared stop counted" 'grep -qF "declared stops: 0" "$W/20.out"'
+jq -s . <(stop2) <(cm "Run stopped: reviewer-unavailable" COLLABORATOR) > "$W/c.json"
+attempts >"$W/21.out"; expect "reviewer unavailable beside two counted stops" 9 $?
+ok "reviewer unavailable beside two counted stops: two counted" 'grep -qF "declared stops: 2" "$W/21.out"'
+# 22. declare-stop.sh accepts the reason and posts it on the first line (stub gh, nothing
+# reaches GitHub)
+mkdir -p "$W/bin"
+cat > "$W/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in body=@*) cp "${a#body=@}" "$GH_BODY_COPY" ;; esac; done
+echo "https://github.com/o/r/issues/270#issuecomment-1"
+STUB
+chmod +x "$W/bin/gh"
+PATH="$W/bin:$PATH" GH_BODY_COPY="$W/22.body" bash "$D" 270 reviewer-unavailable - - "step 2, review.sh codex exit 6" >"$W/22.out" 2>&1
+expect "declare-stop: reviewer-unavailable accepted" 0 $?
+ok "declare-stop: reviewer-unavailable on the first line" '[ "$(head -1 "$W/22.body" 2>/dev/null)" = "Run stopped: reviewer-unavailable" ]'
+# 23. a reason that only starts with it is still refused
+bash "$D" 270 reviewer-unavailable-x - - "x" 2>/dev/null; expect "declare-stop: reviewer-unavailable-x refused" 2 $?
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

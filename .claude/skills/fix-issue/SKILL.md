@@ -167,6 +167,16 @@ report of step 10, so that the maintainer reviews without re-running anything; "
 keeps its box unticked, since it is the maintainer's to tick once they have read the full
 diff; "Closing" ends with `Closes #$ARGUMENTS`.
 
+To change a pull request's title or body afterwards, the draft's arbitration included,
+use the REST API, never `gh pr edit`, which is refused under the developer agent's token
+(https://github.com/michaelatsey/saas-btp/issues/371#issuecomment-7714699899):
+
+```bash
+gh api -X PATCH "repos/{owner}/{repo}/pulls/<number>" -F body=@<file>
+```
+
+with `-f title=<title>` for the title; nothing else of the pull request changes.
+
 In auto mode, commit, push and pull request creation run without a permission prompt;
 in manual mode they still prompt (ADR-ORG-004, section 3). A prompt is answered, never
 routed around: wait for the answer, never look for another way to run the command.
@@ -217,18 +227,20 @@ status line.
   (One cycle, step 4).
 
 Every stop before the pull request is opened, whatever its cause, is declared on the
-issue, so that it counts as an attempt:
+issue, so that it counts as an attempt, unless its reason is `reviewer-unavailable`:
 
 ```bash
 .claude/skills/fix-issue/declare-stop.sh <issue> <reason> <value> <limit> "<what was done>"
 ```
 
-`<reason>` is `attempts`, `duration` or `codex-review` for a bound; `review` for the review
-cap, a disagreement or a reviewer that did not run or come back; `decision` for an open
-decision or a question only the maintainer or the client can answer; `failure` for
-anything else. `<value>` and `<limit>` are the bound's, or `-` when no bound is involved.
-`<what was done>` names the branch, the commits, the pull request if any, the last step
-reached, and the `Run plan:` comment step 2 posted, if any. The format of the comment is
+`<reason>` is `attempts`, `duration` or `codex-review` for a bound; `reviewer-unavailable`
+for `review.sh` exit `6` or `7` (One cycle, item 4), the only stop that is not counted as
+an attempt besides `attempts` itself; `review` for the review cap, a disagreement or a
+reviewer that did not come back; `decision` for an open decision or a question only the
+maintainer or the client can answer; `failure` for anything else. `<value>` and `<limit>`
+are the bound's, or `-` when no bound is involved. `<what was done>` names the branch, the
+commits, the pull request if any, the last step reached, and the `Run plan:` comment step 2
+posted, if any. The format of the comment is
 fixed in `declare-stop.sh`.
 `.claude/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
 
@@ -285,11 +297,21 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    revision that breaks it is a regression (ADR-ORG-011). Then, from the second cycle on,
    that reviewer's own earlier blocking findings, each under the identifier `$R ids` gives
    it (`C` for the `reviewer` subagent, `X` for the second reviewer), with what the author
-   changed for it. The identifiers listed for a reviewer, one per line as `$R ids` and
-   `$R pending` print them (identifier, priority, title), go to
-   `<dir>/<step>-c<n>-<reviewer>.ids`: that reviewer must answer each of them, and no
-   other, in its `resolutions`. Within a cycle, neither input holds the other reviewer's
-   output.
+   changed for it. Before either reviewer runs, write each reviewer's identifiers file
+   with `$R idsfile`, never by hand (issue #445), `C` for the `reviewer` subagent and `X`
+   for the second reviewer:
+
+   ```bash
+   $R idsfile <dir>/<step>-c<n>-<reviewer>.ids <C|X> \
+     [--obligations <dir>/obligations.json] [--previous <dir>/<step>-c1-<reviewer>.json]
+   ```
+
+   with `--obligations` in step 7 only, `--previous` in the second cycle only (`invalid` in
+   place of an output that `check` refused). It writes the obligations that reviewer has
+   not resolved, then its earlier blocking findings, one per line (identifier, priority,
+   title), and an empty file when there is none. The input lists exactly the identifiers
+   that file holds: that reviewer must answer each of them, and no other, in its
+   `resolutions`. Within a cycle, neither input holds the other reviewer's output.
 
    The plan or the diff given to the reviewers names no finding identifier (`C<n>`, `X<n>`,
    `O<n>`): what the author changed for each finding goes only in that reviewer's own
@@ -329,10 +351,11 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
      changed during a review), `6` (the second reviewer is unavailable: non-zero exit
      or no output, an exhausted usage limit or a default model the account rejects
      included), `7` (the validator itself could not run: `pnpm` or `ajv-cli` failed,
-     which is not the reviewer's output), `8` (the call exceeded its minutes; declare the
-     stop with reason `codex-review`): stop for the maintainer. Never retry with
-     another tool or model, never pass `-m`, and never edit the input to get past the
-     secret scan.
+     which is not the reviewer's output), `8` (the call exceeded its minutes): stop for
+     the maintainer. Declare a stop on `6` or `7` with reason `reviewer-unavailable`,
+     which is not counted as an attempt (issue #445), and a stop on `8` with reason
+     `codex-review`. Never retry with another tool or model, never pass `-m`, and never
+     edit the input to get past the secret scan.
    - `9` (the input holds a path of the repository, at the lines `review.sh` names; it
      was not sent): not a stop. Rebuild that input with the repository root replaced by
      `.` (item 1), then run the call again; the cycle is the same cycle. A rebuilt input
