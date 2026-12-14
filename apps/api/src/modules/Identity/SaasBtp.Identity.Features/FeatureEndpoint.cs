@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Routing;
 using SaasBtp.Identity.Features.Contacts.AddContact;
+using SaasBtp.Identity.Features.Contacts.ChangeContact;
+using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
@@ -25,7 +27,9 @@ internal static class FeatureEndpoint
             .MapEndCurrentSession()
             .MapEndOtherSessions()
             .MapRequestContactCode()
-            .MapAddContact();
+            .MapAddContact()
+            .MapRemoveContact()
+            .MapChangeContact();
 
     /// <summary>
     /// Maps the sign-in pages in the pass-through of OpenIddict's authorization endpoint, unversioned, on

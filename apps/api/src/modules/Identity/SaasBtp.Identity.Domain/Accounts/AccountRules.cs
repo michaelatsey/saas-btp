@@ -2,12 +2,15 @@ using MicroKit.Domain.Rules;
 
 namespace SaasBtp.Identity.Domain.Accounts;
 
-/// <summary>An account holds at least one confirmed contact from its creation (BP002-R4, INV-ACCESS-11).</summary>
+/// <summary>
+/// An account holds at least one confirmed contact, from its creation and after every change: its last contact is
+/// never removed, only changed (BP002-R4, INV-ACCESS-11).
+/// </summary>
 internal sealed class AccountHoldsAConfirmedContactRule(IReadOnlyCollection<AccountContact> contacts) : BusinessRule
 {
     public override string Code => "IDENTITY.ACCOUNT.NO_CONTACT";
 
-    public override string Message => "An account holds at least one confirmed contact from its creation.";
+    public override string Message => "An account always holds at least one confirmed contact: the last one cannot be removed.";
 
     public override bool IsBroken() => contacts.Count == 0;
 }

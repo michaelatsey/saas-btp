@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using SaasBtp.Identity.Domain.Codes;
@@ -79,7 +78,7 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
             return _held[i].Challenge;
         }
 
-        if (_held.Count > 0 && CompareBytes(value, _held[^1].Record.NormalizedValue) < 0)
+        if (_held.Count > 0 && ChallengeOrder.Compare(value, _held[^1].Record.NormalizedValue) < 0)
         {
             throw new InvalidOperationException(
                 "Code challenges are held in ascending byte-wise order of the normalized value (ADR-ARCH-057 decision 5 (b)).");
@@ -159,10 +158,6 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
         _created.Remove(record.NormalizedValue);
         return true;
     }
-
-    /// <summary>Compares <paramref name="x"/> and <paramref name="y"/> as <c>collate "C"</c> does: by their UTF-8 bytes.</summary>
-    private static int CompareBytes(string x, string y) =>
-        Encoding.UTF8.GetBytes(x).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(y));
 
     /// <summary>Copies each challenge held in the current transaction into its tracked record.</summary>
     private void WriteBack(object? sender, SavingChangesEventArgs e)

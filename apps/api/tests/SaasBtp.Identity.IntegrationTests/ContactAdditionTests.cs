@@ -743,17 +743,17 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         }
     }
 
-    private static string Email() => $"awa.{Guid.NewGuid():N}@example.ci";
+    internal static string Email() => $"awa.{Guid.NewGuid():N}@example.ci";
 
-    private static string Phone() => "+22507" + RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    internal static string Phone() => "+22507" + RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A token the stand-in Siteverify passes for the new contact's action.</summary>
-    private static string Pass() => $"pass-{Guid.NewGuid():N}";
+    internal static string Pass() => $"pass-{Guid.NewGuid():N}";
 
     /// <summary>Another 8-digit code than <paramref name="code"/>.</summary>
-    private static string Other(string code) => code == "12345678" ? "87654321" : "12345678";
+    internal static string Other(string code) => code == "12345678" ? "87654321" : "12345678";
 
-    private static string Normalized(string contact) =>
+    internal static string Normalized(string contact) =>
         contact.Contains('@', StringComparison.Ordinal) ? contact.ToUpperInvariant() : contact;
 
     [GeneratedRegex(@"\b(?<code>\d{8})\b", RegexOptions.CultureInvariant)]
@@ -773,8 +773,8 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         }
     }
 
-    /// <summary>The host, its stubs and what PostgreSQL holds, for one test.</summary>
-    private sealed class Bench : IAsyncDisposable
+    /// <summary>The host, its stubs and what PostgreSQL holds, for one test; the removal and the change's tests use it too.</summary>
+    internal sealed class Bench : IAsyncDisposable
     {
         private readonly ReadinessDatabase _database;
 
@@ -995,7 +995,7 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
             await Stub.DisposeAsync();
         }
 
-        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+        public async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
         {
             await using var connection = new NpgsqlConnection(_database.Migrated.Database.SuperuserConnectionString);
             await connection.OpenAsync(Token);
@@ -1026,7 +1026,7 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
     }
 
     /// <summary>A superuser's transaction that revoked a session, committed by the test.</summary>
-    private sealed class Revoking(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
+    internal sealed class Revoking(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
     {
         private bool _done;
 
@@ -1049,7 +1049,7 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
     /// begins <c>signin</c> as passed for the sign-in's, one that begins <c>down</c> with 503, any other as
     /// refused; <see cref="Calling"/> runs before it answers.
     /// </summary>
-    private sealed class FakeSiteverify : HttpMessageHandler
+    internal sealed class FakeSiteverify : HttpMessageHandler
     {
         private int _calls;
 

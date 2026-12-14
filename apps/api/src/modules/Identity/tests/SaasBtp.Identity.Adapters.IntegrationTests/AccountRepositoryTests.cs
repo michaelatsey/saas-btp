@@ -569,6 +569,86 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
             "select u::text from identity.accounts u where id = @a or id = @b order by id", ("a", holder.Id.Value), ("b", other.Id.Value)));
     }
 
+    /// <summary>
+    /// A removed contact's row is deleted at the commit and the account's row stamped with the removal; a lookup
+    /// by the removed contact finds no account, and one by the contact kept still finds it (#277).
+    /// </summary>
+    [Fact]
+    public async Task UpdateDeletesARemovedContactAndStampsTheAccount()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var (kept, removed) = (NewMobile(), NewEmail());
+        var created = await module.InUnitOfWorkAsync(services => CreateAsync(services, kept));
+        await UpdateAsync(module, created.Id, account => account.AddContact(Read(module, removed), Creator, new FakeTimeProvider(At.AddMinutes(1))));
+        var at = At.AddMinutes(5);
+
+        await UpdateAsync(module, created.Id, account => account.RemoveContact(Read(module, removed), new Actor("account-remover"), new FakeTimeProvider(at)));
+
+        Assert.Null(await FindAsync(module, removed));
+        Assert.Equal(created.Id, (await FindAsync(module, kept))?.Id);
+        Assert.Equal(
+            [Read(module, kept).NormalizedValue],
+            await database.ReadAsSuperuserAsync("select normalized_value from identity.contacts where account_id = @id", ("id", created.Id.Value)));
+        Assert.Equal(
+            ["true|account-remover"],
+            await database.ReadAsSuperuserAsync(
+                "select (updated_at = @at)::text || '|' || updated_by from identity.accounts where id = @id",
+                ("at", at.ToUniversalTime()),
+                ("id", created.Id.Value)));
+    }
+
+    /// <summary>
+    /// A change writes the former contact's deletion and the new contact's insertion in one commit: the former's
+    /// row is gone, the new one is held confirmed at the change, and the account is stamped with it (#277).
+    /// </summary>
+    [Fact]
+    public async Task UpdateWritesAChangeInOneCommit()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var (former, replacement) = (NewMobile(), NewMobile());
+        var created = await module.InUnitOfWorkAsync(services => CreateAsync(services, former));
+        var at = At.AddMinutes(5);
+
+        await UpdateAsync(module, created.Id, account => account.ChangeContact(Read(module, former), Read(module, replacement), Creator, new FakeTimeProvider(at)));
+
+        Assert.Null(await FindAsync(module, former));
+        Assert.Equal(created.Id, (await FindAsync(module, replacement))?.Id);
+        Assert.Equal(
+            ["true"],
+            await database.ReadAsSuperuserAsync(
+                """
+                select (c.confirmed_at = @at and u.updated_at = @at)::text
+                from identity.contacts c join identity.accounts u on u.id = c.account_id
+                where c.account_id = @id
+                """,
+                ("at", at.ToUniversalTime()),
+                ("id", created.Id.Value)));
+    }
+
+    /// <summary>
+    /// A change whose commit fails, here on the contacts' unique key because another account took the new contact
+    /// meanwhile, writes neither half: the former contact is still held, the new one is not the account's, and the
+    /// account's stamp is unchanged (INV-ACCESS-11, TSK-4 "one operation").
+    /// </summary>
+    [Fact]
+    public async Task AChangeWhoseCommitFailsWritesNeitherHalf()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var (former, replacement) = (NewMobile(), NewEmail());
+        var created = await module.InUnitOfWorkAsync(services => CreateAsync(services, former));
+        var other = await module.InUnitOfWorkAsync(services => CreateAsync(services, replacement));
+        var before = await database.ReadAsSuperuserAsync("select u::text from identity.accounts u where id = @id", ("id", created.Id.Value));
+
+        // The domain does not read other accounts: the change is staged whole, and the commit refuses it.
+        var exception = await Assert.ThrowsAsync<PersistenceException>(() => UpdateAsync(
+            module, created.Id, account => account.ChangeContact(Read(module, former), Read(module, replacement), Creator, new FakeTimeProvider(At.AddMinutes(1)))));
+
+        AssertUniqueViolation(exception);
+        Assert.Equal(created.Id, (await FindAsync(module, former))?.Id);
+        Assert.Equal(other.Id, (await FindAsync(module, replacement))?.Id);
+        Assert.Equal(before, await database.ReadAsSuperuserAsync("select u::text from identity.accounts u where id = @id", ("id", created.Id.Value)));
+    }
+
     /// <summary>An account created in this unit of work is added, not updated.</summary>
     [Fact]
     public async Task UpdateRefusesANewAccount()
@@ -642,6 +722,17 @@ public sealed class AccountRepositoryTests(IdentityDatabase database)
         await AddAndFlushAsync(services, account);
         return account;
     }
+
+    /// <summary>Reads <paramref name="id"/>, changes it with <paramref name="change"/>, writes it back and commits, in one unit of work.</summary>
+    private static Task UpdateAsync(ModuleServices module, AccountId id, Action<Account> change) =>
+        module.InUnitOfWorkAsync(async services =>
+        {
+            var repository = services.GetRequiredService<IAccountRepository>();
+            var account = (await repository.FindAsync(id, TestContext.Current.CancellationToken))!;
+            change(account);
+            await repository.UpdateAsync(account, TestContext.Current.CancellationToken);
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(TestContext.Current.CancellationToken);
+        });
 
     private static Task<Account?> FindAsync(ModuleServices module, string writing) =>
         module.InUnitOfWorkAsync(services => services.GetRequiredService<IAccountRepository>()

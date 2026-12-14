@@ -93,22 +93,8 @@ internal sealed partial class AddContactHandler(
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken)
-    {
-        if (_holder is not { } holder || holder == account)
-            return await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
-
-        // Ascending order of identifier, as PostgreSQL orders uuid: byte-wise, in RFC 9562's order.
-        if (Compare(holder, account) < 0)
-        {
-            await Accounts.HoldAsync(holder, cancellationToken).ConfigureAwait(false);
-            return await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
-        }
-
-        var exists = await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
-        await Accounts.HoldAsync(holder, cancellationToken).ConfigureAwait(false);
-        return exists;
-    }
+    protected override Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken) =>
+        AccountLocks.HoldAsync(Accounts, account, _holder, cancellationToken);
 
     /// <inheritdoc />
     protected override async Task<AddContactOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
@@ -164,9 +150,6 @@ internal sealed partial class AddContactHandler(
             account.Id, heldBefore, Message.ContactAdded(contact, added.ConfirmedAt), added.ConfirmedAt, null, cancellationToken).ConfigureAwait(false);
         return new AddContactOutcome.Added(added);
     }
-
-    private static int Compare(AccountId x, AccountId y) =>
-        x.Value.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(y.Value.ToByteArray(bigEndian: true));
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Adding a contact came to {Class}")]
     private static partial void Came(ILogger logger, string @class);

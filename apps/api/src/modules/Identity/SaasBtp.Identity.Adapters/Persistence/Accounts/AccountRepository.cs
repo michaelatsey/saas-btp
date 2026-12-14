@@ -176,16 +176,17 @@ internal sealed class AccountRepository(
 
         var user = await context.Users.SingleOrDefaultAsync(row => row.Id == account.Id.Value, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"The account {account.Id.Value} to update is not stored.");
-        var stored = await context.Set<ContactRecord>().AsNoTracking()
+        var stored = await context.Set<ContactRecord>()
             .Where(record => record.AccountId == account.Id.Value)
-            .Select(record => record.NormalizedValue)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var storedValues = stored.Select(record => record.NormalizedValue).ToHashSet(StringComparer.Ordinal);
 
+        // A contact the account no longer holds is deleted (#277): a removal, or the former contact of a change,
+        // written with the change's other rows by the unit of work's one commit.
         var held = account.Contacts.Select(contact => contact.Contact.NormalizedValue).ToHashSet(StringComparer.Ordinal);
-        if (stored.Any(value => !held.Contains(value)))
-            throw new InvalidOperationException($"The account {account.Id.Value} no longer holds a stored contact: a removal is not written here.");
+        context.Set<ContactRecord>().RemoveRange(stored.Where(record => !held.Contains(record.NormalizedValue)));
 
-        foreach (var added in account.Contacts.Where(contact => !stored.Contains(contact.Contact.NormalizedValue, StringComparer.Ordinal)))
+        foreach (var added in account.Contacts.Where(contact => !storedValues.Contains(contact.Contact.NormalizedValue)))
         {
             context.Set<ContactRecord>().Add(new ContactRecord
             {

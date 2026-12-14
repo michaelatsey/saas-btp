@@ -32,6 +32,12 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// fails, answered 500; whether that race answers 409 is the recovery sub-issue's.
 /// </para>
 /// <para>
+/// The removal of a contact (#277) takes the removed contact's challenge (b) and verifies its code, then (e)
+/// on the caller's row <c>for update</c>, and reads the account again under it. The change of a contact takes
+/// the challenges of both contacts (b), in <see cref="Codes.ChallengeOrder"/>, verifies both codes, then
+/// places its new contact as the addition does.
+/// </para>
+/// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;Account, AccountId&gt;</c>: of that port's five
 /// members, only <c>AddAsync</c> holds for this account. <c>GetVersion</c> and the
 /// <c>FindAsync</c> that takes an expected version need an aggregate version, which the account
@@ -104,22 +110,23 @@ public interface IAccountRepository
 
     /// <summary>
     /// Writes <paramref name="account"/>, read with <see cref="FindAsync"/> and changed since, to the unit
-    /// of work: each contact it holds that is not stored is added, and its modification stamp written. The
-    /// unit of work's commit writes both; it fails on the contacts' unique key when another account holds
-    /// an added contact (INV-ACCESS-10).
+    /// of work: each contact it holds that is not stored is added, each stored contact it no longer holds is
+    /// deleted, and its modification stamp written. The unit of work's commit writes all of it at once, so a
+    /// change of a contact is never written half; it fails on the contacts' unique key when another account
+    /// holds an added contact (INV-ACCESS-10), and then writes nothing.
     /// </summary>
     /// <remarks>
     /// The caller holds the account's row <c>for update</c> (<see cref="HoldForChangeAsync"/>), in the unit
-    /// of work's transaction. The removal of a contact comes with its own operation (#277): a stored contact
-    /// the account no longer holds is refused.
+    /// of work's transaction, and the account it writes holds at least one contact (<see cref="Account"/>'s
+    /// rules, INV-ACCESS-11): the removal and the change of a contact (#277) read the account again under that
+    /// lock, so two removals at once of an account's two contacts serialize, and the second sees one contact.
     /// </remarks>
     /// <param name="account">The account, not <see cref="Account.IsNew"/>.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task completed once the changes are in the unit of work.</returns>
     /// <exception cref="ArgumentException">The account is <see cref="Account.IsNew"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// No unit of work's transaction is open; the account is not stored; or a stored contact is no longer
-    /// held. Nothing is written.
+    /// No unit of work's transaction is open, or the account is not stored. Nothing is written.
     /// </exception>
     ValueTask UpdateAsync(Account account, CancellationToken cancellationToken = default);
 }
