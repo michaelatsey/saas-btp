@@ -465,9 +465,11 @@ dec all-resolved continue plan 2 "$F/resolved.json" "$F/approve.json"
 rv p0-late.json block '[["P0",false,"A tenant reads another tenant'"'"'s counters"]]' '[]' '[]'
 dec p0-late-plan stop plan 2 "$F/approve.json" "$F/p0-late.json"
 dec p0-late-diff stop diff 2 "$F/approve.json" "$F/p0-late.json"
-# 48. a new P1 in step 2 cycle 2 that needs another approach (blocking at step 2) -> stop
+# 48. a new P1 in step 2 cycle 2, not a regression, even one given as blocking: since
+# ADR-ORG-012 (issue #432) it is carried to step 7 as an obligation, and the plan continues
 rv p1-design.json block '[["P1",false,"In-memory counters cannot hold a global ceiling across instances"]]' '[]' '[]'
-dec p1-design-late stop plan 2 "$F/approve.json" "$F/p1-design.json"
+dec p1-design-late continue plan 2 "$F/approve.json" "$F/p1-design.json"
+ok "decide names the P1 it carries" 'grep -qF "carried: codex: P1 In-memory counters" "$W/dec-p1-design-late.log"'
 # 49. step 7 with an obligation of step 2 left without evidence: never continue
 printf 'O1\tDay boundary at midnight UTC\n' > "$W/ids-o"
 rv o1-open.json block '[]' '[]' '[["O1","unresolved"]]'
@@ -586,6 +588,65 @@ ok "pending keeps every obligation" '[ "$(cut -f1 "$W/72.log" | paste -sd, -)" =
 rv o-second.json approve '[]' '[]' '[["O2","resolved"],["O3","resolved"]]'
 bash "$R" check "$F/o-second.json" "$W/71.log" >"$W/73.log" 2>&1; expect "check against pending identifiers" 0 $?
 bash "$R" pending "$W/no-such.json" "$F/o-first.json" >"$W/73b.log" 2>&1; expect "pending without obligations file" 2 $?
+
+# 74-82. ADR-ORG-012 (issue #432): at the plan review's second cycle, a new P1 that is not a
+# regression and not escalated is carried to step 7 as an obligation; a P0, a regression, an
+# earlier finding left unresolved, an invalid output or an escalated finding stops; an
+# escalated finding stops the plan and the diff at either cycle; the breakdown is unchanged.
+withbasis() { jq --arg r "$3" '.blocking_findings[0].basis = {kind: "decision", reference: $r}
+  | .blocking_findings[0].recommendation = $ARGS.named.c' --arg c "$4" "$F/$1" > "$F/$2"; }
+escalate() { jq --arg e "$3" '.blocking_findings[0].escalation = $e' "$F/$1" > "$F/$2"; }
+# 74. #318 attempt 1: a new P1 of the second reviewer, cycle 2 of the plan review -> continue
+rv h318-a1.json block '[["P1",false,"A completed flow can still verify another contact"]]' '[]' '[]'
+dec h318-a1 continue plan 2 "$F/approve.json" "$F/h318-a1.json"
+ok "decide carries the P1 of #318 attempt 1" 'grep -qF "carried: codex: P1 A completed flow" "$W/dec-h318-a1.log"'
+# 75. #318 attempt 2: an earlier finding left unresolved and a regression -> stop
+rv h318-a2.json block '[["P1",true,"The revision drops the contact check"]]' '[]' '[["X1","unresolved"]]'
+printf 'X1\tP1\tThe meaning of Done when item 3\n' > "$W/ids-x1-p1"
+dec h318-a2 stop plan 2 "$F/approve.json" "$F/h318-a2.json" "$W/ids-none" "$W/ids-x1-p1"
+# 76. #318 attempt 3: a new P1 whose basis is a decision (ADR-ARCH-034) -> continue
+rv h318-a3-base.json block '[["P1",false,"The pages endpoint is planned in SaasBtp.Identity.Adapters"]]' '[]' '[]'
+withbasis h318-a3-base.json h318-a3.json "ADR-ARCH-034, decision 1" "The endpoint lives in the sign-in Features slice, behind a Features port implemented in Adapters."
+dec h318-a3 continue plan 2 "$F/approve.json" "$F/h318-a3.json"
+# 77. #276: a new P1 whose basis is a decision (ADR-ARCH-057) -> continue
+rv h276-base.json block '[["P1",false,"The recording transaction can return 403 before re-reading the session"]]' '[]' '[]'
+withbasis h276-base.json h276.json "ADR-ARCH-057, decisions 4 and 5" "The session is re-read before any 403 is returned."
+dec h276 continue plan 2 "$F/approve.json" "$F/h276.json"
+# 78. a new P0 at the plan review's second cycle still stops (case 47); with a P1 beside it too
+rv p0-and-p1.json block '[["P0","false","x"]]' '[]' '[]'
+jq '.blocking_findings = [.blocking_findings[0] | .priority = "P0" | .regression = false | .title = "A tenant reads another tenant'"'"'s counters"] + [(.blocking_findings[0] | .priority = "P1" | .regression = false | .title = "A minor P1")]' "$F/p0-and-p1.json" > "$F/p0-and-p1b.json"
+dec p0-with-p1-plan stop plan 2 "$F/approve.json" "$F/p0-and-p1b.json"
+# 79. an escalated finding stops the plan and the diff at either cycle
+escalate h318-a1.json esc-meaning.json requirement_meaning
+dec esc-plan-c1 stop plan 1 "$F/esc-meaning.json" "$F/approve.json"
+dec esc-plan-c2 stop plan 2 "$F/approve.json" "$F/esc-meaning.json"
+dec esc-diff-c1 stop diff 1 "$F/esc-meaning.json" "$F/approve.json"
+dec esc-diff-c2 stop diff 2 "$F/approve.json" "$F/esc-meaning.json"
+ok "decide names the escalation" 'grep -qF "requirement_meaning" "$W/dec-esc-plan-c1.log"'
+escalate h318-a1.json esc-conflict.json decision_conflict
+escalate h318-a1.json esc-product.json product_choice
+dec esc-conflict stop plan 2 "$F/approve.json" "$F/esc-conflict.json"
+dec esc-product stop plan 1 "$F/esc-product.json" "$F/approve.json"
+# 80. check accepts the three reasons and refuses any other, or one on an obligation -> 5
+bash "$R" check "$F/esc-meaning.json" >"$W/80a.log" 2>&1; expect "check: escalation requirement_meaning" 0 $?
+bash "$R" check "$F/esc-product.json" >"$W/80b.log" 2>&1; expect "check: escalation product_choice" 0 $?
+escalate h318-a1.json esc-other.json other
+bash "$R" check "$F/esc-other.json" >"$W/80c.log" 2>&1; expect "check: escalation outside the list" 5 $?
+jq '.verification_obligations[0].escalation = "product_choice"' "$F/p1-obligation.json" > "$F/esc-on-obligation.json"
+bash "$R" check "$F/esc-on-obligation.json" >"$W/80d.log" 2>&1; expect "check: escalation on an obligation" 5 $?
+# 81. obligations --carry collects the carried P1s, origin plan-c2, criterion from the
+# finding's recommendation, numbered after the obligations; left open at step 7 -> draft
+bash "$R" obligations "$F/h363-codex.json" --carry "$F/approve.json" "$F/h318-a3.json" >"$W/81.json" 2>"$W/81.err"; expect "obligations with carried P1s" 0 $?
+ok "carried P1 numbered after the obligations, with its origin" '[ "$(jq -r "[.[] | .id + \"=\" + (.origin // \"plan\")] | join(\",\")" "$W/81.json")" = "O1=plan,O2=plan-c2" ]'
+ok "carried P1 keeps its criterion and basis" '[ "$(jq -r ".[1].criterion" "$W/81.json")" = "The endpoint lives in the sign-in Features slice, behind a Features port implemented in Adapters." ] && [ "$(jq -r ".[1].basis.reference" "$W/81.json")" = "ADR-ARCH-034, decision 1" ]'
+bash "$R" pending "$W/81.json" invalid > "$W/ids-carried"
+rv carried-open.json block '[]' '[]' '[["O1","resolved"],["O2","unresolved"]]'
+dec carried-open-c2 draft diff 2 "$F/carried-open.json" "$F/approve.json" "$W/ids-carried" "$W/ids-none"
+# a carried obligation never comes from a P0, a regression or an escalated finding
+bash "$R" obligations --carry "$F/p0-late.json" "$F/h318-a2.json" "$F/esc-meaning.json" >"$W/81b.json" 2>&1; expect "obligations: nothing to carry" 0 $?
+ok "nothing carried from a P0, a regression or an escalation" '[ "$(jq length "$W/81b.json")" = 0 ]'
+# 82. the issue breakdown review is unchanged: a new P1 at its second cycle stops
+dec breakdown-c2-new-p1 stop breakdown 2 "$F/approve.json" "$F/h318-a1.json"
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
