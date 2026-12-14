@@ -93,8 +93,11 @@ pnpm --filter @saas-btp/web run dev
 ## Container image
 
 ```bash
-docker build --platform linux/amd64 -f apps/web/Dockerfile -t saas-btp-web:local .
+scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/web/Dockerfile -t saas-btp-web:local .
 ```
+
+- A local build runs behind `scripts/ci/docker-lock.sh`: one Docker workload at a time on the
+  machine (issue #442).
 
 - The image, its health check and its publication are ADR-ARCH-068's. `ci-api-images.yml` builds,
   checks and starts it on every pull request; `publish-api-images.yml` publishes it. It is not

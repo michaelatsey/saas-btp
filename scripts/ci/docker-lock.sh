@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# Runs a command behind a lock common to every workspace of the machine, so that the developer
+# agents' Docker work (the API test runs and the local image builds) runs one at a time while
+# their sessions plan and code in parallel (issue #442).
+#
+#   scripts/ci/docker-lock.sh <command> [<args>...]
+#
+# The lock is an exclusive flock(1) on SAAS_BTP_DOCKER_LOCK (/tmp/saas-btp-docker.lock by
+# default), waited for up to SAAS_BTP_DOCKER_LOCK_WAIT seconds (3600 by default). The kernel
+# releases it when this script exits, killed or not. The command runs without the lock's file
+# descriptor, so that a process it leaves in the background does not keep the lock.
+#
+# Exit: the command's code; 75 when the wait bound is reached, the command not run; 2 on usage,
+# or when flock is missing.
+
+set -euo pipefail
+
+[ $# -ge 1 ] || { echo "usage: docker-lock.sh <command> [<args>...]" >&2; exit 2; }
+command -v flock > /dev/null || { echo "docker-lock: flock (util-linux) is required" >&2; exit 2; }
+
+lock="${SAAS_BTP_DOCKER_LOCK:-/tmp/saas-btp-docker.lock}"
+wait_s="${SAAS_BTP_DOCKER_LOCK_WAIT:-3600}"
+case "$wait_s" in ''|*[!0-9]*) echo "docker-lock: SAAS_BTP_DOCKER_LOCK_WAIT must be a number of seconds: $wait_s" >&2; exit 2 ;; esac
+holder() { cat "$lock.holder" 2> /dev/null || echo "holder not recorded"; }
+
+exec 9>> "$lock"
+if ! flock -n 9; then
+  echo "docker-lock: waiting for the Docker lock ($lock), held by: $(holder)" >&2
+  started=$(date +%s)
+  if ! flock -w "$wait_s" 9; then
+    echo "docker-lock: the Docker lock is still held after ${wait_s} s, by: $(holder); the command was not run" >&2
+    exit 75
+  fi
+  echo "docker-lock: lock taken after $(( $(date +%s) - started )) s" >&2
+fi
+printf 'pid %s, %s, since %s\n' "$$" "$PWD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock.holder"
+
+rc=0
+"$@" 9>&- || rc=$?
+exit "$rc"

@@ -7,7 +7,8 @@
 #
 # The integration tests start PostgreSQL through Testcontainers. Without Docker each of them
 # fails on its own, deep in a stack trace; this script reports the cause once instead, before
-# any test runs.
+# any test runs. The tests then run behind scripts/ci/docker-lock.sh, one run at a time on the
+# machine, since concurrent Docker workloads lost test containers (issue #442).
 
 set -euo pipefail
 
@@ -16,4 +17,4 @@ if ! docker info > /dev/null 2>&1; then
   exit 1
 fi
 
-exec dotnet test "$@"
+exec bash "$(dirname "$(realpath "$0")")/docker-lock.sh" dotnet test "$@"

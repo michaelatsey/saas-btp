@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#
+# Tests scripts/ci/docker-lock.sh (issue #442): the machine-wide lock the developer agents' Docker
+# work runs behind. Every lock file and stub lives under mktemp -d; nothing reaches Docker.
+#
+#   bash scripts/ci/docker-lock.test.sh   # from the repository root
+
+set -euo pipefail
+
+LOCK_SH="$PWD/scripts/ci/docker-lock.sh"
+TEST_API="$PWD/scripts/ci/test-api.sh"
+command -v flock > /dev/null || { echo "flock is required to run these tests" >&2; exit 2; }
+
+work=$(mktemp -d)
+trap 'kill $(jobs -p) 2> /dev/null || true; rm -rf "$work"' EXIT
+export SAAS_BTP_DOCKER_LOCK="$work/docker.lock"
+pass=0; fail=0
+
+expect() { # name expected-exit actual-exit
+  if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass + 1))
+  else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail + 1)); fi
+}
+ok() { # name condition
+  if eval "$2"; then echo "PASS $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi
+}
+run() { local rc=0; bash "$LOCK_SH" "$@" > "$work/out" 2>&1 || rc=$?; echo "$rc"; }
+
+# 1. the command runs, and its exit code is the script's
+expect "command succeeds" 0 "$(run true)"
+expect "command fails with 3" 3 "$(run bash -c 'exit 3')"
+
+# 2. the command runs while the lock is held
+expect "lock held during the command" 0 "$(run bash -c '! flock -n "$SAAS_BTP_DOCKER_LOCK" true')"
+
+# 3. two runs started at once never overlap
+log="$work/order.log"; : > "$log"
+step='echo "start $0" >> "$1"; sleep 1; echo "end $0" >> "$1"'
+bash "$LOCK_SH" bash -c "$step" A "$log" > "$work/a.out" 2>&1 &
+pa=$!
+sleep 0.2
+bash "$LOCK_SH" bash -c "$step" B "$log" > "$work/b.out" 2>&1 &
+pb=$!
+wait "$pa" "$pb" || true
+ok "the two runs are serialized" '[ "$(cut -c1-3 "$log" | paste -sd, -)" = "sta,end,sta,end" ] && [ "$(sed -n 1p "$log" | cut -d" " -f2)" = "$(sed -n 2p "$log" | cut -d" " -f2)" ]'
+ok "the second run named the first as holder" 'grep -qF "docker-lock: waiting for the Docker lock" "$work/b.out" && grep -qF "pid" "$work/b.out"'
+
+# 4. past the wait bound: 75, the command not run, the holder named (a lock file of its own)
+export SAAS_BTP_DOCKER_LOCK="$work/bound.lock"
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 5 &
+holder=$!
+printf 'pid %s, %s, since %s\n' "$holder" "$work/other-workspace" "2026-12-14T21:00:00Z" > "$SAAS_BTP_DOCKER_LOCK.holder"
+sleep 0.3
+rm -f "$work/ran"
+rc=0; SAAS_BTP_DOCKER_LOCK_WAIT=1 bash "$LOCK_SH" touch "$work/ran" > "$work/out" 2>&1 || rc=$?
+expect "wait bound reached" 75 "$rc"
+ok "the command did not run" '[ ! -e "$work/ran" ]'
+ok "the holder is named" 'grep -qF "$work/other-workspace" "$work/out"'
+pkill -P "$holder" 2> /dev/null || true; kill "$holder" 2> /dev/null || true; wait "$holder" 2> /dev/null || true
+
+# 5 and 6 each take a lock file of their own
+export SAAS_BTP_DOCKER_LOCK="$work/background.lock"
+
+# 5. a background process the command leaves does not keep the lock
+expect "command leaving a background process" 0 "$(run bash -c 'sleep 5 > /dev/null 2>&1 &')"
+start=$(date +%s)
+expect "next run takes the lock at once" 0 "$(SAAS_BTP_DOCKER_LOCK_WAIT=2 run true)"
+ok "it did not wait for the background process" '[ $(( $(date +%s) - start )) -lt 2 ]'
+
+# 6. test-api.sh runs dotnet test under the lock, after its docker check
+export SAAS_BTP_DOCKER_LOCK="$work/api.lock"
+mkdir "$work/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/docker"
+printf '#!/usr/bin/env bash\nif flock -n "$SAAS_BTP_DOCKER_LOCK" true; then echo "dotnet: lock free"; exit 9; fi\necho "dotnet: under the lock: $*"\n' > "$work/bin/dotnet"
+chmod +x "$work/bin/docker" "$work/bin/dotnet"
+rc=0; PATH="$work/bin:$PATH" bash "$TEST_API" --solution SaasBtp.slnx > "$work/api.out" 2>&1 || rc=$?
+expect "test-api.sh under the lock" 0 "$rc"
+ok "dotnet test got its arguments under the lock" 'grep -qF "dotnet: under the lock: test --solution SaasBtp.slnx" "$work/api.out"'
+
+# 7. usage: no command -> 2
+expect "no command" 2 "$(run)"
+
+echo "== $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
