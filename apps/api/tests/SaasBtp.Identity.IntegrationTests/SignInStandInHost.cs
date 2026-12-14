@@ -16,9 +16,10 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
-/// The identity host's real pipeline in process, with a stand-in for the sign-in pages, which do not exist
-/// yet: an authorization request the host validated and left unanswered is completed for the account named
-/// in a test header (#272).
+/// The identity host's real pipeline in process, with a stand-in for the sign-in pages (#318), which a code
+/// would have to reach through a provider: an authorization request the host validated, carrying a test
+/// header, is completed for the account the header names (#272). A request without that header reaches the
+/// pages themselves.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -121,6 +122,10 @@ internal sealed class SignInStandInHost(
             builder.UseSetting(name.Replace("__", ":", StringComparison.Ordinal), value);
         builder.UseSetting("ConnectionStrings:SaasBtp", connectionString);
         builder.UseSetting("Identity:FieldClient:RedirectUri", HostSettings.FieldRedirectUri);
+        // The pages' settings (#318): the widget's site key, and the verifier the code request uses.
+        builder.UseSetting("Turnstile:SiteKey", "0x4AAAAAAAstandinsitekey");
+        builder.UseSetting("Turnstile:SecretKey", "fake-turnstile-secret");
+        builder.UseSetting("Turnstile:Hostname", "id.example.test");
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {

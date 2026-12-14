@@ -1,0 +1,28 @@
+@* A form of the sign-in pages (#318): its hidden fields, then its own field, the widget and its button. *@
+<form method="post" action="@Form.Action">
+    @foreach (var field in Form.Hidden)
+    {
+        <input type="hidden" name="@field.Key" value="@field.Value">
+    }
+    @if (Form.Contact is { } contact)
+    {
+        <label for="contact">@contact.Label</label>
+        <input id="contact" name="contact" type="text" autocomplete="username" required value="@(contact.Value ?? string.Empty)">
+    }
+    @if (Form.Code is { } entry)
+    {
+        <label for="code">@entry.Label</label>
+        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
+    }
+    @if (Form.Widget is { } widget)
+    {
+        <div class="cf-turnstile" data-sitekey="@widget.SiteKey" data-action="@widget.Action"></div>
+    }
+    <button type="submit">@Form.Button</button>
+</form>
+
+@code {
+    /// <summary>The form.</summary>
+    [Parameter, EditorRequired]
+    public SignInForm Form { get; set; } = default!;
+}

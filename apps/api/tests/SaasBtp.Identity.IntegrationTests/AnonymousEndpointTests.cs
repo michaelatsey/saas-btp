@@ -101,7 +101,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             (HttpMethod.Get, "/.well-known/openid-configuration", HttpStatusCode.OK),
             (HttpMethod.Get, "/api/v1/operator", HttpStatusCode.OK),
             (HttpMethod.Post, "/api/v1/sign-in/codes", HttpStatusCode.BadRequest),
-            (HttpMethod.Get, Authorization(), HttpStatusCode.NotFound),
+            (HttpMethod.Get, Authorization(), HttpStatusCode.OK),
             (HttpMethod.Post, "/connect/token", HttpStatusCode.BadRequest),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
@@ -128,8 +128,8 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
     }
 
     /// <summary>
-    /// The pass-through is reached, with or without the console's cookie, and completes the same way: one code
-    /// for each request.
+    /// The pass-through, the sign-in pages, is reached, with or without the console's cookie, and answers the
+    /// same page; the stand-in completes the same way: one code for each request.
     /// </summary>
     [Fact]
     public async Task ADR_ARCH_059_Decision4_TheAuthorizationEndpointIgnoresTheConsolesCookie()
@@ -139,7 +139,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         var without = await person.SendAsync(HttpMethod.Get, Authorization());
         var with = await person.SendAsync(HttpMethod.Get, Authorization(), cookie: ConsoleCookie);
         Assert.Equal((without.Status, without.Body), (with.Status, with.Body));
-        Assert.Equal(HttpStatusCode.NotFound, with.Status);
+        Assert.Equal(HttpStatusCode.OK, with.Status);
 
         var (account, contact) = await person.SeedAsync();
         person.Client.DefaultRequestHeaders.Add("Cookie", ConsoleCookie);

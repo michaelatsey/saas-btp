@@ -161,6 +161,16 @@ project in a deployment:
   environment and puts its secret in the `saas-btp-identity` Doppler project and in Bitwarden
   (ADR-ARCH-055, Consequences). With a blank secret, or a hostname that is not a DNS host name,
   resolving the verifier fails and names both settings.
+- The sign-in pages (#318) answer `GET` and `POST /connect/authorize` once OpenIddict has validated the
+  authorization request, in its unit of work. They read `Turnstile__SiteKey`, not a secret, the public key
+  of the same widget, at each request, and the `Messages` group: with either unset, every page answers 500
+  with no body and logs a Warning naming the setting. They also resolve the verifier's two settings above
+  at each request: with those invalid, every page answers 500 with no body, logged at Error. The pages keep no state: each step is bound to the
+  request by a value under a key the host makes at start and keeps in memory, so a restart refuses the
+  sign-ins in progress, which start again from the application. Their own fields are removed from the
+  request before OpenIddict logs it. The pages are Razor components rendered as static HTML, in the
+  module's `SaasBtp.Identity.Pages`, which only `SaasBtp.Identity.Adapters` references (ADR-ARCH-071);
+  their texts are `SignInPageTexts`', in Features.
 - The delivery port (ADR-ARCH-045) reads three groups, from the `saas-btp-identity` Doppler project
   in a deployment, and checks them when the host starts, naming the setting and never its value:
   - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and
@@ -270,7 +280,8 @@ docker build --platform linux/amd64 -f apps/api/src/hosts/SaasBtp.Identity/Docke
   ADR-ARCH-030 and ADR-ARCH-039 to the identity host image, which is built, checked, attested
   and published with them, and not deployed yet (#292).
 - The build context is the repository root. The root `.dockerignore` is an allow-list: a file
-  or a project a Dockerfile needs must be let back in there, or the build does not see it.
+  or a project a Dockerfile needs must be let back in there, or the build does not see it. A module's
+  Pages project is such a project (ADR-ARCH-071).
 - Base images are pinned by digest. The SDK image digest is written in the three Dockerfiles,
   the aspnet image digest in the API's and the identity host's: bump each in all of them at
   once. A digest bump that moves `sdk:10.0-noble` to another feature band moves the

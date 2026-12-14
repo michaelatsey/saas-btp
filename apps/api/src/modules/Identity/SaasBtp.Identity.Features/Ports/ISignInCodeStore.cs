@@ -74,7 +74,11 @@ internal abstract record CodeRecording
     /// <summary>The code is recorded and counted, to be sent.</summary>
     /// <param name="Code">The code; it prints as a placeholder.</param>
     /// <param name="Hash">Its stored hash, which a withdrawal names.</param>
-    internal sealed record Recorded(SignInCode Code, string Hash) : CodeRecording;
+    /// <param name="SentAt">
+    /// Its sending instant, the live code's as the challenge records it (whole microseconds): the sign-in
+    /// pages bind their flow to this one issuance (#318).
+    /// </param>
+    internal sealed record Recorded(SignInCode Code, string Hash, DateTimeOffset SentAt) : CodeRecording;
 
     /// <summary>The contact's limits refuse it: nothing recorded or counted.</summary>
     /// <param name="RetryAt">The latest end of the contact's limits and, when reached, the ceiling.</param>

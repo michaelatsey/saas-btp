@@ -209,6 +209,11 @@ public sealed class ModuleBoundaryTests
                 [module.Features] = [module.Adapters.Name, Test("Domain.Tests"), Test("Features.Tests"), Test("Adapters.IntegrationTests")],
                 [module.Adapters] = [Test("Adapters.IntegrationTests")],
             };
+            if (module.Pages is { } pages)
+            {
+                // ADR-ARCH-071: the Pages project's types are public; it grants nothing.
+                allowed[pages] = [];
+            }
 
             foreach (var (layer, friends) in allowed)
             {

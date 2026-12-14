@@ -31,7 +31,7 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
     {
         var unitOfWork = new RecordingUnitOfWork();
         var client = new ClientStream(unitOfWork);
-        var context = Context(OpenIddictServer.AuthorizationPath, unitOfWork, client);
+        var context = Context(OpenIddictServer.TokenPath, unitOfWork, client);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenIddictUnitOfWorkMiddleware(async request =>
         {
@@ -41,6 +41,53 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
 
         Assert.False(unitOfWork.Committed);
         Assert.Empty(client.ToArray());
+    }
+
+    /// <summary>
+    /// #318: on the authorization endpoint, the sign-in pages, an exception after a redirect was prepared, or
+    /// the commit's own, is answered here: nothing committed, the redirect cleared, 500 with no body.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnTheAuthorizationEndpointAFailureIsAnsweredFiveHundredWithNothingOfTheAnswer(bool commitFails)
+    {
+        var unitOfWork = new RecordingUnitOfWork { FailCommit = commitFails };
+        var client = new ClientStream(unitOfWork);
+        var context = Context(OpenIddictServer.AuthorizationPath, unitOfWork, client);
+
+        await new OpenIddictUnitOfWorkMiddleware(async request =>
+        {
+            request.Response.StatusCode = StatusCodes.Status302Found;
+            request.Response.Headers.Location = "https://field.example.test/sign-in/callback?code=x";
+            await request.Response.Body.WriteAsync(Answer, TestContext.Current.CancellationToken);
+            if (!commitFails)
+                throw new InvalidOperationException("Downstream failure.");
+        }).InvokeAsync(context);
+
+        Assert.False(unitOfWork.Committed);
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.Empty(context.Response.Headers.Location.ToString());
+        Assert.Empty(client.ToArray());
+    }
+
+    /// <summary>#318: on the authorization endpoint, an answer of 500 rolls the unit of work back; on the token endpoint it commits.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnTheAuthorizationEndpointAnAnswerOfFiveHundredCommitsNothing(bool authorization)
+    {
+        var unitOfWork = new RecordingUnitOfWork();
+        var context = Context(authorization ? OpenIddictServer.AuthorizationPath : OpenIddictServer.TokenPath, unitOfWork, new MemoryStream());
+
+        await new OpenIddictUnitOfWorkMiddleware(request =>
+        {
+            request.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.Equal(!authorization, unitOfWork.Committed);
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
     }
 
     [Fact]
@@ -136,7 +183,7 @@ public sealed class UnitOfWorkMiddlewareTests(ReadinessDatabase database) : ICla
 
     private static DefaultHttpContext Context(string path, ITransactionalUnitOfWork unitOfWork, Stream client, IExceptionHandler? handler = null)
     {
-        var services = new ServiceCollection().AddSingleton(unitOfWork);
+        var services = new ServiceCollection().AddSingleton(unitOfWork).AddLogging();
         if (handler is not null)
             services.AddSingleton(handler);
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };

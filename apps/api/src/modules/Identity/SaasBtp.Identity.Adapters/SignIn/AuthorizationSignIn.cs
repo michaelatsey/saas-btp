@@ -54,14 +54,18 @@ internal sealed class AuthorizationSignIn(
     /// <param name="contact">The contact as entered.</param>
     /// <param name="code">The code as entered.</param>
     /// <param name="answer">The person's answer to the creation question, when it was asked.</param>
+    /// <param name="issuedAt">
+    /// The sending instant of the code the sign-in pages' flow was issued for, or null to skip that check
+    /// (<see cref="SignInWithCodeHandler"/>).
+    /// </param>
     /// <param name="cancellationToken">Cancels the sign-in.</param>
     /// <returns>The answer to give the person, or the principal to sign in.</returns>
     public async Task<AuthorizationSignInResult> SignInAsync(
-        OpenIddictRequest request, string? contact, string? code, CreationAnswer answer, CancellationToken cancellationToken = default)
+        OpenIddictRequest request, string? contact, string? code, CreationAnswer answer, DateTimeOffset? issuedAt, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var outcome = await handler.HandleAsync(contact, code, answer, cancellationToken).ConfigureAwait(false);
+        var outcome = await handler.HandleAsync(contact, code, answer, issuedAt, cancellationToken).ConfigureAwait(false);
         await unitOfWork.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return outcome is SignInWithCodeOutcome.SignedIn signedIn

@@ -3,6 +3,7 @@ using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
+using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 
 namespace SaasBtp.Identity.Features;
@@ -21,4 +22,10 @@ internal static class FeatureEndpoint
             .MapReadMeans()
             .MapEndCurrentSession()
             .MapEndOtherSessions();
+
+    /// <summary>
+    /// Maps the sign-in pages in the pass-through of OpenIddict's authorization endpoint, unversioned, on
+    /// the host's root route builder (#318).
+    /// </summary>
+    public static IEndpointRouteBuilder MapPassThrough(this IEndpointRouteBuilder endpoints) => endpoints.MapSignInPages();
 }

@@ -38,10 +38,26 @@ internal sealed partial class SignInWithCodeHandler(
     TimeProvider clock,
     ILogger<SignInWithCodeHandler> logger)
 {
+    /// <summary>Signs in with <paramref name="contact"/> and <paramref name="code"/>, whichever code was sent last.</summary>
+    /// <param name="contact">The contact as entered.</param>
+    /// <param name="code">The code as entered.</param>
+    /// <param name="answer">The person's answer to the creation question, when it was asked.</param>
+    /// <param name="cancellationToken">Cancels the sign-in.</param>
+    /// <returns>What the code comes to.</returns>
+    public Task<SignInWithCodeOutcome> HandleAsync(
+        string? contact, string? code, CreationAnswer answer, CancellationToken cancellationToken = default) =>
+        HandleAsync(contact, code, answer, null, cancellationToken);
+
     /// <summary>Signs in with <paramref name="contact"/> and <paramref name="code"/>.</summary>
     /// <param name="contact">The contact as entered.</param>
     /// <param name="code">The code as entered.</param>
     /// <param name="answer">The person's answer to the creation question, when it was asked.</param>
+    /// <param name="issuedAt">
+    /// The sending instant of the code the caller's flow was issued for (the sign-in pages always give
+    /// it, #318): when the challenge's live code was sent at another instant (a later code, or the code
+    /// withdrawn), the code is neither verified nor counted, and the answer is the lock's when the contact
+    /// is locked, an expired or replaced code otherwise. Null skips the check.
+    /// </param>
     /// <param name="cancellationToken">Cancels the sign-in.</param>
     /// <returns>What the code comes to.</returns>
     /// <exception cref="InvalidOperationException">
@@ -49,15 +65,15 @@ internal sealed partial class SignInWithCodeHandler(
     /// rolls back, the code stays unused and the person enters it again (contract.md §5, "A lost answer").
     /// </exception>
     public async Task<SignInWithCodeOutcome> HandleAsync(
-        string? contact, string? code, CreationAnswer answer, CancellationToken cancellationToken = default)
+        string? contact, string? code, CreationAnswer answer, DateTimeOffset? issuedAt, CancellationToken cancellationToken = default)
     {
-        var outcome = await SignInAsync(contact, code, answer, cancellationToken).ConfigureAwait(false);
+        var outcome = await SignInAsync(contact, code, answer, issuedAt, cancellationToken).ConfigureAwait(false);
         Came(logger, outcome.GetType().Name);
         return outcome;
     }
 
     private async Task<SignInWithCodeOutcome> SignInAsync(
-        string? text, string? code, CreationAnswer answer, CancellationToken cancellationToken)
+        string? text, string? code, CreationAnswer answer, DateTimeOffset? issuedAt, CancellationToken cancellationToken)
     {
         // An unreadable contact received no code, so no code entered for it is right.
         var reading = contacts.Read(text);
@@ -71,6 +87,14 @@ internal sealed partial class SignInWithCodeHandler(
 
         var contact = reading.Value;
         var challenge = await challenges.HoldAsync(contact, cancellationToken).ConfigureAwait(false);
+        if (issuedAt is { } issued && !IsIssuance(challenge.Live, issued))
+        {
+            var now = clock.GetUtcNow();
+            return challenge.LockedUntil is { } until && now < until
+                ? new SignInWithCodeOutcome.Locked(until)
+                : new SignInWithCodeOutcome.Expired();
+        }
+
         switch (verifier.Handle(challenge, code))
         {
             case VerifyCodeOutcome.Wrong:
@@ -106,6 +130,12 @@ internal sealed partial class SignInWithCodeHandler(
                 throw new InvalidOperationException("A code came to an outcome the sign-in does not answer.");
         }
     }
+
+    /// <summary>Whether <paramref name="live"/> was sent at <paramref name="issuedAt"/>, compared in whole microseconds, the database's precision.</summary>
+    private static bool IsIssuance(LiveCode? live, DateTimeOffset issuedAt) =>
+        live is not null && Microseconds(live.SentAt) == Microseconds(issuedAt);
+
+    private static long Microseconds(DateTimeOffset instant) => instant.UtcTicks / TimeSpan.TicksPerMicrosecond;
 
     /// <summary>The account that holds the contact, its row held, or null when none does.</summary>
     private async Task<Account?> HolderAsync(Contact contact, CancellationToken cancellationToken)

@@ -3,6 +3,7 @@ using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
+using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 using SaasBtp.Identity.Features.SignIn.WithCode;
 
@@ -35,6 +36,7 @@ internal static class FeatureRegistration
     {
         services.AddScoped<RequestSignInCodeHandler>();
         services.AddScoped<SignInWithCodeHandler>();
+        services.AddScoped<SignInPagesHandler>();
         services.AddScoped<ReadMeansHandler>();
         services.AddScoped<EndCurrentSessionHandler>();
         services.AddScoped<EndOtherSessionsHandler>();

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!--
+    The Identity module's pages, Razor components rendered as static HTML, and their parameter types
+    (ADR-ARCH-071, amending ADR-ARCH-034 decisions 1 and 7). A project of its own, because Razor's
+    generated component classes are public and the module's Adapters expose only IdentityModule
+    (ModuleSurfaceIsItsEntryPoint). It references no project and no package, the ASP.NET Core shared
+    framework only, and only the module's Adapters references it: they map each page to its
+    parameters and render it.
+  -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

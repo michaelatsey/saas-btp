@@ -71,6 +71,10 @@ internal sealed class SignInWithCodeBench
     public Task<SignInWithCodeOutcome> EnterAsync(string? contact, string? code, CreationAnswer answer = CreationAnswer.None) =>
         Handler.HandleAsync(contact, code, answer, TestContext.Current.CancellationToken);
 
+    /// <summary>Enters <paramref name="code"/> under a flow issued for the code sent at <paramref name="issuedAt"/> (#318).</summary>
+    public Task<SignInWithCodeOutcome> EnterIssuedAsync(string contact, string code, DateTimeOffset issuedAt, CreationAnswer answer = CreationAnswer.None) =>
+        Handler.HandleAsync(contact, code, answer, issuedAt, TestContext.Current.CancellationToken);
+
     /// <summary>Enters wrong codes until the contact is locked, and returns the answers.</summary>
     public async Task<List<SignInWithCodeOutcome>> LockAsync(string contact, string code)
     {
