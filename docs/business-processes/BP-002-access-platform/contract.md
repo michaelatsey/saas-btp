@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -41,7 +41,10 @@ Parts of the applied ADRs that are history and not applied here:
 - ADR-ARCH-055 decision 1, the field client's bullet: the sign-in page "loaded in a WebView" (amended
   by ADR-ARCH-059 decision 7).
 - ADR-ARCH-053 decision 6 and ADR-ARCH-044 decision 7, OpenIddict's own pruning statement (partly
-  superseded by ADR-ARCH-061 decisions 3 and 4); ADR-ARCH-044 decision 3, the reuse alone ending a
+  superseded by ADR-ARCH-061 decisions 3 and 4); ADR-ARCH-053 decision 6's "redeemed", for a refresh token
+  with an expiration date, and ADR-ARCH-061 decision 3's "OpenIddict's selection is kept", for the token
+  prune (partly superseded by ADR-ARCH-072: such a token is kept until it expires; ADR-ARCH-044 decision
+  7's "Revoked and expired" completed by ADR-ARCH-053 decision 6); ADR-ARCH-044 decision 3, the reuse alone ending a
   session (extended to a replayed code, and narrowed, by ADR-ARCH-061 decisions 7 and 8), and decision
   5, "its authorization and its tokens are revoked" (a session ended by its authorization,
   ADR-ARCH-061 decision 9); ADR-ARCH-057 decision 5, no order within (f) and (g), the reuse's placement
@@ -385,7 +388,9 @@ reading it. The proof compares whole responses with and without an account (ADR-
   of it exists (ADR-ARCH-059 decision 4), prunes
   OpenIddict's entries (ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061 decision 4, whose
   waits it cannot skip are the one exception to ADR-ARCH-057 decision 5's "a deadlock ... is a
-  defect", ADR-ARCH-061 decision 6), resets the daily
+  defect", ADR-ARCH-061 decision 6), keeping a redeemed refresh token until it expires, its session's
+  deadline, so that its reuse ends the session, and one within the leeway is answered, for the session's
+  whole 30 days (ADR-ARCH-072), resets the daily
   counts at midnight UTC and raises the daily alerts (ADR-ARCH-055 decisions 5 and 6). A run that
   fails is logged and the next run takes the work again.
 
@@ -771,6 +776,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-059: `.claude-context/context/decisions/architecture/ADR-ARCH-059-client-platforms-and-application-surfaces.md`
 - ADR-ARCH-061: `.claude-context/context/decisions/architecture/ADR-ARCH-061-openiddict-bulk-statements-in-the-lock-order.md`
 - ADR-ARCH-064: `.claude-context/context/decisions/architecture/ADR-ARCH-064-bff-session-store-sqlite-on-the-web-hosts-volume.md`
+- ADR-ARCH-072: `.claude-context/context/decisions/architecture/ADR-ARCH-072-a-redeemed-refresh-token-kept-until-it-expires.md`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`

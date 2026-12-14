@@ -3,13 +3,16 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
+using SaasBtp.Identity.Adapters.IntegrationTests.SignIn;
 using SaasBtp.Identity.Adapters.Scheduling;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.Scheduling;
 
 /// <summary>
-/// The scheduler's OpenIddict pruning job (ADR-ARCH-053 decision 6, #266 Done when 3 and 4), run alone
+/// The scheduler's OpenIddict pruning job (ADR-ARCH-053 decision 6, #266 Done when 3 and 4; ADR-ARCH-072,
+/// #417, for the redeemed refresh tokens it keeps until they expire), run alone
 /// through the scheduler's per-job path: the host stores' <c>PruneAsync</c> (ADR-ARCH-061 decision 4), with
 /// OpenIddict's selection, tokens then authorizations, at the clock minus 14 days, measured on the entry's creation date; under a lock timeout of half the
 /// database's <c>deadlock_timeout</c>.
@@ -35,10 +38,11 @@ public sealed class OpenIddictPruningTests(IdentityDatabase database)
         var older = threshold - Microsecond;
         var expired = now - TimeSpan.FromDays(1);
         var oldRevoked = await InsertTokenAsync(database, subject, "revoked", older);
-        var oldRedeemed = await InsertTokenAsync(database, subject, "redeemed", older);
+        // A redeemed authorization code: ADR-ARCH-072 keeps a redeemed refresh token, never a code.
+        var oldRedeemed = await InsertTokenAsync(database, subject, "redeemed", older, type: SignInRows.CodeType);
         var oldExpired = await InsertTokenAsync(database, subject, "valid", older, expires: expired);
         var revokedAtThreshold = await InsertTokenAsync(database, subject, "revoked", threshold);
-        var redeemedAtThreshold = await InsertTokenAsync(database, subject, "redeemed", threshold);
+        var redeemedAtThreshold = await InsertTokenAsync(database, subject, "redeemed", threshold, type: SignInRows.CodeType);
         var expiredAtThreshold = await InsertTokenAsync(database, subject, "valid", threshold, expires: expired);
         var session = await InsertAuthorizationAsync(database, subject, "valid", now - TimeSpan.FromDays(20));
         var validOld = await InsertTokenAsync(database, subject, "valid", now - TimeSpan.FromDays(20), session, expires: now + TimeSpan.FromDays(10));
@@ -54,6 +58,83 @@ public sealed class OpenIddictPruningTests(IdentityDatabase database)
         Assert.True(await TokenExistsAsync(database, expiredAtThreshold));
         Assert.True(await TokenExistsAsync(database, validOld));
         Assert.True(await AuthorizationExistsAsync(database, session));
+    }
+
+    /// <summary>
+    /// ADR-ARCH-072 decisions 1 to 4: every row older than 14 days, of OpenIddict's stored types. A redeemed
+    /// refresh token of a valid session that has not expired is kept, and so is its authorization, so that
+    /// its reuse still reaches OpenIddict's <c>ValidateTokenEntry</c>; the same token expired, of an ended
+    /// session or with no expiration date is pruned, as are a revoked refresh token and a redeemed code.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_072_ARedeemedRefreshTokenIsKeptUntilItExpires()
+    {
+        var now = NowToTheMicrosecond();
+        var old = now - TimeSpan.FromDays(20);
+        var (future, past) = (now + TimeSpan.FromDays(10), now - TimeSpan.FromDays(1));
+        var subject = Guid.CreateVersion7();
+        var session = await InsertAuthorizationAsync(database, subject, "valid", old);
+        var ended = await InsertAuthorizationAsync(database, subject, "revoked", old);
+        var kept = await InsertTokenAsync(database, subject, "redeemed", old, session, future, TokenTypeIdentifiers.RefreshToken);
+        try
+        {
+            var expired = await InsertTokenAsync(database, subject, "redeemed", old, session, past, TokenTypeIdentifiers.RefreshToken);
+            var ofAnEndedSession = await InsertTokenAsync(database, subject, "redeemed", old, ended, future, TokenTypeIdentifiers.RefreshToken);
+            var withNoExpiry = await InsertTokenAsync(database, subject, "redeemed", old, session, type: TokenTypeIdentifiers.RefreshToken, noExpiry: true);
+            var revoked = await InsertTokenAsync(database, subject, "revoked", old, session, future, TokenTypeIdentifiers.RefreshToken);
+            var code = await InsertTokenAsync(database, subject, "redeemed", old, session, future, SignInRows.CodeType);
+            await using var module = Module(database.Identity, new FakeTimeProvider(now));
+
+            await RunJobAsync(module, Job);
+
+            Assert.True(await TokenExistsAsync(database, kept));
+            Assert.True(await AuthorizationExistsAsync(database, session));
+            Assert.False(await TokenExistsAsync(database, expired));
+            Assert.False(await TokenExistsAsync(database, ofAnEndedSession));
+            Assert.False(await TokenExistsAsync(database, withNoExpiry));
+            Assert.False(await TokenExistsAsync(database, revoked));
+            Assert.False(await TokenExistsAsync(database, code));
+            Assert.False(await AuthorizationExistsAsync(database, ended));
+        }
+        finally
+        {
+            // A kept row would be kept by every later prune of the collection too, unlike OpenIddict's.
+            await IdentityDatabase.ExecuteAsync(database.Identity, "delete from identity.tokens where id = @id", ("id", kept));
+        }
+    }
+
+    /// <summary>
+    /// ADR-ARCH-072 decision 5: an expired token goes once it is also older than 14 days, measured on its
+    /// creation. A session signed in 31 days ago whose last refresh was 2 days ago: its redeemed and its last
+    /// refresh token, both expired, are kept while younger than 14 days; 13 days later both are pruned, then
+    /// its authorization, which has no token left.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_072_AnExpiredRefreshTokenIsKeptUntilItIsOlderThan14Days()
+    {
+        var now = NowToTheMicrosecond();
+        var subject = Guid.CreateVersion7();
+        var signedIn = now - TimeSpan.FromDays(31);
+        var deadline = signedIn + TimeSpan.FromDays(30);
+        var refreshed = now - TimeSpan.FromDays(2);
+        var session = await InsertAuthorizationAsync(database, subject, "valid", signedIn);
+        var redeemed = await InsertTokenAsync(database, subject, "redeemed", refreshed, session, deadline, TokenTypeIdentifiers.RefreshToken);
+        var last = await InsertTokenAsync(database, subject, "valid", refreshed, session, deadline, TokenTypeIdentifiers.RefreshToken);
+        var clock = new FakeTimeProvider(now);
+        await using var module = Module(database.Identity, clock);
+
+        await RunJobAsync(module, Job);
+
+        Assert.True(await TokenExistsAsync(database, redeemed));
+        Assert.True(await TokenExistsAsync(database, last));
+        Assert.True(await AuthorizationExistsAsync(database, session));
+
+        clock.Advance(TimeSpan.FromDays(13));
+        await RunJobAsync(module, Job);
+
+        Assert.False(await TokenExistsAsync(database, redeemed));
+        Assert.False(await TokenExistsAsync(database, last));
+        Assert.False(await AuthorizationExistsAsync(database, session));
     }
 
     /// <summary>The age is the entry's, as OpenIddict measures it: an old token revoked now is pruned.</summary>

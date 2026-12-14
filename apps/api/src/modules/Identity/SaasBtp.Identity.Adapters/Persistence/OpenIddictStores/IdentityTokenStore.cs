@@ -27,7 +27,9 @@ namespace SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 /// PostgreSQL, and kept only if it still matches.
 /// </para>
 /// <para>
-/// <b>The prune</b> (ADR-ARCH-061 decision 4) keeps OpenIddict's selection, and runs batches of at most
+/// <b>The prune</b> (ADR-ARCH-061 decision 4) keeps OpenIddict's selection, less one deliberate exclusion
+/// (ADR-ARCH-072): a redeemed refresh token that has an expiration date is kept until it expires, so that
+/// its reuse still reaches OpenIddict's <c>ValidateTokenEntry</c> while its session can be refreshed. It runs batches of at most
 /// <see cref="OpenIddictPruneBatch.Rows"/> rows, each locked <c>order by t.id limit n for update of t skip
 /// locked</c>, then deleted; the phase ends at its first batch that locks no row, or after
 /// <see cref="OpenIddictPruneBatch.Batches"/> batches. It catches nothing: its first failed statement ends
@@ -189,10 +191,17 @@ internal sealed class IdentityTokenStore(
     }
 
     /// <summary>
-    /// Deletes the tokens OpenIddict 7.9.0's prune selects (lines 608 to 615), in batches locked
-    /// <c>skip locked</c>, until a batch locks no row or the phase has run its batches (ADR-ARCH-061
-    /// decision 4). It catches nothing.
+    /// Deletes the tokens OpenIddict 7.9.0's prune selects (lines 610 to 613), less the redeemed refresh
+    /// tokens that have an expiration date (ADR-ARCH-072), in batches locked <c>skip locked</c>, until a batch
+    /// locks no row or the phase has run its batches (ADR-ARCH-061 decision 4). It catches nothing.
     /// </summary>
+    /// <remarks>
+    /// A refresh token's expiry is its session's deadline (<c>SessionDeadline</c>, sliding expiration
+    /// disabled), so a redeemed one is kept while the session can be refreshed and goes, once older than the
+    /// threshold, when it has expired or its authorization is no longer valid. A redeemed code, and any token
+    /// of another status that is neither valid nor inactive, goes as OpenIddict selects it. An OpenIddict
+    /// upgrade compares this selection with the new version's, the exclusion being deliberate.
+    /// </remarks>
     public override async ValueTask<long> PruneAsync(DateTimeOffset threshold, CancellationToken cancellationToken)
     {
         var dbContext = await Context.GetDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -210,7 +219,9 @@ internal sealed class IdentityTokenStore(
                 select t.id as "Value" from identity.tokens t
                 left join identity.authorizations a on a.id = t.authorization_id
                 where t.creation_date < {date}
-                  and ((t.status is distinct from {Statuses.Inactive} and t.status is distinct from {Statuses.Valid})
+                  and ((t.status is distinct from {Statuses.Inactive} and t.status is distinct from {Statuses.Valid}
+                      and not (t.type is not distinct from {TokenTypeIdentifiers.RefreshToken}
+                        and t.status is not distinct from {Statuses.Redeemed} and t.expiration_date is not null))
                     or (a.id is not null and a.status is distinct from {Statuses.Valid})
                     or t.expiration_date < now())
                 order by t.id

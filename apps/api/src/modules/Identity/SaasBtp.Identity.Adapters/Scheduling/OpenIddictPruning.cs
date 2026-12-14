@@ -8,16 +8,19 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 
 /// <summary>
 /// Prunes OpenIddict's tokens, then its authorizations, that are revoked, redeemed or expired and older
-/// than 14 days (ADR-ARCH-053 decision 6): <c>PruneAsync</c> on the token manager, then on the
-/// authorization manager, in one unit of work, tokens (f) before authorizations (g) as ADR-ARCH-057
-/// decision 5 orders them. Both reach the identity host's stores, which keep OpenIddict 7.9.0's selection
+/// than 14 days (ADR-ARCH-053 decision 6), a redeemed refresh token excepted until it expires
+/// (ADR-ARCH-072): <c>PruneAsync</c> on the token manager, then on the authorization manager, in one unit
+/// of work, tokens (f) before authorizations (g) as ADR-ARCH-057 decision 5 orders them. Both reach the
+/// identity host's stores, which keep OpenIddict 7.9.0's selection, less that exception for the tokens,
 /// and replace its statements (ADR-ARCH-061 decision 4).
 /// </summary>
 /// <remarks>
 /// <para>
 /// The age is measured on the entry's creation date (threshold = the clock minus 14 days, strictly
 /// before), and its state read as it is now. A token goes when it is not valid or inactive, its
-/// authorization is not valid, or it has expired; an authorization goes when it is not valid, or ad-hoc,
+/// authorization is not valid, or it has expired; a redeemed refresh token that has an expiration date goes
+/// only in the last two cases, so that it is kept while its session can be refreshed, its expiry being the
+/// session's deadline, and its reuse still ends the session (ADR-ARCH-072). An authorization goes when it is not valid, or ad-hoc,
 /// and none of its tokens is left. A valid ad-hoc authorization older than 14 days with no token left
 /// therefore goes too: it has no refresh token to continue with, and <c>identity.session_is_active</c>
 /// answers false once it is gone. Each phase runs batches of at most 1,000 rows, each locked in ascending
@@ -55,7 +58,7 @@ internal sealed partial class OpenIddictPruning(
     TimeProvider clock,
     ILogger<OpenIddictPruning> logger) : IScheduledJob
 {
-    /// <summary>How old a revoked, redeemed or expired entry is before it is pruned.</summary>
+    /// <summary>How old an entry is, measured on its creation date, before the prune may select it; which entries it selects, the remarks state.</summary>
     public static readonly TimeSpan Age = TimeSpan.FromDays(14);
 
     public async Task<bool> RunAsync(CancellationToken cancellationToken)
