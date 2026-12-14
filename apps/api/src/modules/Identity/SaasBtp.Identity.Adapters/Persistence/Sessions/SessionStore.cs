@@ -44,10 +44,17 @@ internal sealed class SessionStore(
 
         try
         {
-            // An exception is what rolls the unit of work back.
+            // An exception is what rolls the unit of work back. An outcome flushes what the operation changed
+            // through the unit of work (a code challenge, an added contact, the account's stamp), after the
+            // session's re-read, the operation's last lock: ExecuteAsync commits without that flush.
             return await unitOfWork.ExecuteAsync(
-                static async (operation, token) => await operation(token).ConfigureAwait(false) ?? throw new SessionEndedException(),
-                operation,
+                static async (run, token) =>
+                {
+                    var outcome = await run.operation(token).ConfigureAwait(false) ?? throw new SessionEndedException();
+                    await run.unitOfWork.CommitAsync(token).ConfigureAwait(false);
+                    return outcome;
+                },
+                (operation, unitOfWork),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (SessionEndedException)

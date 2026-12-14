@@ -42,6 +42,42 @@ public sealed class TurnstileTokenStoreTests(IdentityDatabase database)
     }
 
     /// <summary>
+    /// A token held in one unit of work is neither accepted nor forgotten from a later one of the same scope,
+    /// which no longer holds its row (#276).
+    /// </summary>
+    [Fact]
+    public async Task AHoldEndsWithItsUnitOfWork()
+    {
+        var token = NewToken();
+        await using var module = Store(new FakeTimeProvider(At));
+        await using var scope = module.Scope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<ITransactionalUnitOfWork>();
+        var store = scope.ServiceProvider.GetRequiredService<ITurnstileTokenStore>();
+
+        await unitOfWork.ExecuteAsync(
+            async (state, cancellationToken) => await state.HoldAsync(token, cancellationToken),
+            store,
+            TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.ExecuteAsync(
+            async (state, cancellationToken) =>
+            {
+                await state.ForgetHeldAsync(token, cancellationToken);
+                return true;
+            },
+            store,
+            TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.ExecuteAsync(
+            async (state, cancellationToken) =>
+            {
+                await state.AcceptHeldAsync(token, cancellationToken);
+                return true;
+            },
+            store,
+            TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// A holds its transaction open after accepting a token; B, with the same token, waits on A's row,
     /// then is answered Repeated once A commits: exactly one acceptance.
     /// </summary>

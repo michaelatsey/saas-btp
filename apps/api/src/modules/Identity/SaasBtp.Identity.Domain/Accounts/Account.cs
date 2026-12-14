@@ -80,6 +80,44 @@ public sealed class Account : AuditableAggregateRoot<AccountId>
     }
 
     /// <summary>
+    /// Adds <paramref name="contact"/>, confirmed at the instant the clock gives, which is also the
+    /// account's modification stamp (TSK-3; contract.md §3.2, "Add a contact"; BP002-AC-03).
+    /// </summary>
+    /// <remarks>
+    /// The caller has proved the contact's code and checked that no other account holds it: across
+    /// accounts, the contacts' unique key refuses it at the commit (INV-ACCESS-10). The contact must be
+    /// one <see cref="ContactReader.Read"/> gave in the caller's unit of work, as for <see cref="Create"/>
+    /// (ADR-ARCH-052 decision 4). No limit on the number of contacts is set: process.md leaves it open.
+    /// </remarks>
+    /// <param name="contact">The contact, read by <see cref="ContactReader.Read"/>.</param>
+    /// <param name="by">The signed-in person.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="contact"/> was rebuilt from storage.</exception>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">
+    /// The account already holds the contact; nothing changed.
+    /// </exception>
+    public void AddContact(Contact contact, Actor by, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (contact.IsRestored)
+            throw new ArgumentException(
+                "An added contact is read by ContactReader.Read, never rebuilt from storage (ADR-ARCH-052 decisions 1 and 4).",
+                nameof(contact));
+
+        var at = clock.GetUtcNow();
+        var added = new AccountContact(contact, at);
+        Mutate(at, by, () =>
+        {
+            // Checked before the assignment, so that a broken rule leaves the account as it was.
+            CheckRule(new AccountHoldsEachContactOnceRule([.. _contacts, added]));
+            _contacts.Add(added);
+        });
+    }
+
+    /// <summary>
     /// Rebuilds a stored account, for the persistence adapter: its rules are checked again, so an
     /// account rebuilt from storage holds at least one contact, each once; a stored modification
     /// stamp is replayed, so the account carries the four audit values stored.

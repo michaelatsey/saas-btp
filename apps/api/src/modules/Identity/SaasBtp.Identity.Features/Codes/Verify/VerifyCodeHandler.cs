@@ -21,7 +21,21 @@ internal sealed class VerifyCodeHandler(TimeProvider clock, ICodeHasher hasher)
     /// <param name="challenge">The contact's challenge.</param>
     /// <param name="entered">The code as entered.</param>
     /// <returns>What the entry comes to.</returns>
-    public VerifyCodeOutcome Handle(CodeChallenge challenge, string? entered)
+    public VerifyCodeOutcome Handle(CodeChallenge challenge, string? entered) =>
+        Handle(challenge, entered, keepReplaced: false);
+
+    /// <summary>
+    /// Verifies <paramref name="entered"/> as <see cref="Handle(CodeChallenge, string?)"/> does, writing
+    /// nothing but the failure count and the lock (<see cref="CodeChallenge.VerifyKeepingReplaced"/>): the
+    /// addition of a contact verifies so (#276).
+    /// </summary>
+    /// <param name="challenge">The contact's challenge.</param>
+    /// <param name="entered">The code as entered.</param>
+    /// <returns>What the entry comes to.</returns>
+    public VerifyCodeOutcome HandleKeepingReplaced(CodeChallenge challenge, string? entered) =>
+        Handle(challenge, entered, keepReplaced: true);
+
+    private VerifyCodeOutcome Handle(CodeChallenge challenge, string? entered, bool keepReplaced)
     {
         ArgumentNullException.ThrowIfNull(challenge);
 
@@ -29,7 +43,8 @@ internal sealed class VerifyCodeHandler(TimeProvider clock, ICodeHasher hasher)
             return new VerifyCodeOutcome.Wrong();
 
         var now = clock.GetUtcNow();
-        var verification = challenge.Verify(hash => hasher.Matches(hash, code.Value), now);
+        bool Matches(string hash) => hasher.Matches(hash, code.Value);
+        var verification = keepReplaced ? challenge.VerifyKeepingReplaced(Matches, now) : challenge.Verify(Matches, now);
         return verification.Check switch
         {
             CodeCheck.Correct => new VerifyCodeOutcome.Correct(now),

@@ -166,6 +166,42 @@ internal sealed class AccountRepository(
         return ValueTask.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public async ValueTask UpdateAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        if (account.IsNew)
+            throw new ArgumentException("A new account is added with AddAsync, not updated.", nameof(account));
+        EnsureInUnitOfWork();
+
+        var user = await context.Users.SingleOrDefaultAsync(row => row.Id == account.Id.Value, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The account {account.Id.Value} to update is not stored.");
+        var stored = await context.Set<ContactRecord>().AsNoTracking()
+            .Where(record => record.AccountId == account.Id.Value)
+            .Select(record => record.NormalizedValue)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var held = account.Contacts.Select(contact => contact.Contact.NormalizedValue).ToHashSet(StringComparer.Ordinal);
+        if (stored.Any(value => !held.Contains(value)))
+            throw new InvalidOperationException($"The account {account.Id.Value} no longer holds a stored contact: a removal is not written here.");
+
+        foreach (var added in account.Contacts.Where(contact => !stored.Contains(contact.Contact.NormalizedValue, StringComparer.Ordinal)))
+        {
+            context.Set<ContactRecord>().Add(new ContactRecord
+            {
+                Id = Guid.CreateVersion7(added.ConfirmedAt),
+                AccountId = account.Id.Value,
+                Kind = added.Contact.Kind,
+                Value = added.Contact.Value,
+                NormalizedValue = added.Contact.NormalizedValue,
+                ConfirmedAt = added.ConfirmedAt.ToUniversalTime(),
+            });
+        }
+
+        user.UpdatedAt = account.UpdatedAt?.ToUniversalTime();
+        user.UpdatedBy = account.UpdatedBy?.Value;
+    }
+
     /// <summary>
     /// 20 bytes of .NET's <see cref="RandomNumberGenerator"/> (ADR-ARCH-042 decision 2, "Random
     /// secrets") in base 32 (RFC 4648, no padding: 160 bits are 32 characters), the length and

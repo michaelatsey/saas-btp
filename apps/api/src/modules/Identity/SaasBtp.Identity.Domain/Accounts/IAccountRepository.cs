@@ -18,16 +18,26 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4). A signed-in
 /// operation takes (e) first, <see cref="HoldAsync"/> to read and <see cref="HoldForChangeAsync"/> to
 /// change the account's means or end its sessions, then reads the account with <see cref="FindAsync"/>.
-/// The write-back of changed contacts comes with the first change of contacts; this port has none.
+/// It writes a changed account back with <see cref="UpdateAsync"/>.
+/// </para>
+/// <para>
+/// The addition of a contact (#276; ADR-ARCH-057 decision 5) takes the contact's code challenge (b) and
+/// verifies the code; only after a correct code does it look up, with <see cref="FindByContactAsync"/>,
+/// the account that holds the contact, for its identifier alone; then (e) on the caller's row
+/// <c>for update</c> and, when another account held the contact, that account's row <c>for share</c>,
+/// the two in ascending order of identifier; then it reads both again under those locks and decides on
+/// that second reading. Additions and creations of a contact all take its challenge first, so they do
+/// not race; a recovery's effect, once delivered (#281, #286), passes a contact without its challenge
+/// (ADR-ARCH-054 decision 3): the contacts' unique key closes that race, and the addition's commit
+/// fails, answered 500; whether that race answers 409 is the recovery sub-issue's.
 /// </para>
 /// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;Account, AccountId&gt;</c>: of that port's five
 /// members, only <c>AddAsync</c> holds for this account. <c>GetVersion</c> and the
 /// <c>FindAsync</c> that takes an expected version need an aggregate version, which the account
 /// does not carry (sql.md "Optimistic concurrency", its exception for this root). That port's
-/// <c>FindAsync</c> by identifier promises a tracked aggregate whose changes the next commit writes,
-/// which needs the write-back of contacts, left to the first change of contacts; this port's
-/// <see cref="FindAsync"/> returns a snapshot.
+/// <c>FindAsync</c> by identifier promises a tracked aggregate whose changes the next commit writes;
+/// this port's <see cref="FindAsync"/> returns a snapshot, written back by <see cref="UpdateAsync"/>.
 /// <c>DeleteAsync</c> deletes an account, which BP-002 never does. The domain then references no
 /// persistence abstraction, as the Access module's <c>IProfileRepository</c>.
 /// </para>
@@ -91,4 +101,25 @@ public interface IAccountRepository
     /// added.
     /// </exception>
     ValueTask AddAsync(Account account, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes <paramref name="account"/>, read with <see cref="FindAsync"/> and changed since, to the unit
+    /// of work: each contact it holds that is not stored is added, and its modification stamp written. The
+    /// unit of work's commit writes both; it fails on the contacts' unique key when another account holds
+    /// an added contact (INV-ACCESS-10).
+    /// </summary>
+    /// <remarks>
+    /// The caller holds the account's row <c>for update</c> (<see cref="HoldForChangeAsync"/>), in the unit
+    /// of work's transaction. The removal of a contact comes with its own operation (#277): a stored contact
+    /// the account no longer holds is refused.
+    /// </remarks>
+    /// <param name="account">The account, not <see cref="Account.IsNew"/>.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>A task completed once the changes are in the unit of work.</returns>
+    /// <exception cref="ArgumentException">The account is <see cref="Account.IsNew"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No unit of work's transaction is open; the account is not stored; or a stored contact is no longer
+    /// held. Nothing is written.
+    /// </exception>
+    ValueTask UpdateAsync(Account account, CancellationToken cancellationToken = default);
 }

@@ -44,7 +44,10 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
     public Task<CodeRecording> RecordAsync(Contact contact, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(contact);
-        return InUnitOfWorkAsync(RecordInAsync, contact, cancellationToken);
+        return InUnitOfWorkAsync(
+            static (services, contact, cancellationToken) => RecordInAsync(services, contact, null, cancellationToken),
+            contact,
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -80,7 +83,14 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
             cancellationToken);
     }
 
-    private static async Task<CodeRecording> RecordInAsync(IServiceProvider services, Contact contact, CancellationToken cancellationToken)
+    /// <summary>
+    /// The recording of a code on the caller's unit of work, the contact's challenge held (b) first. The
+    /// signed-in code request (#276) runs it in its own recording, after the account and the session:
+    /// <paramref name="onRefusal"/> runs on a refusal before the commit, before (h) for a contact refusal
+    /// and as the only statement after (h) for the ceiling's, on the challenge's row already held.
+    /// </summary>
+    internal static async Task<CodeRecording> RecordInAsync(
+        IServiceProvider services, Contact contact, Func<CodeChallenge, CancellationToken, Task>? onRefusal, CancellationToken cancellationToken)
     {
         var ceiling = services.GetRequiredService<IDailyCeilingStore>();
         var challenge = await services.GetRequiredService<ICodeChallengeRepository>().HoldAsync(contact, cancellationToken).ConfigureAwait(false);
@@ -89,6 +99,8 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
         switch (services.GetRequiredService<IssueCodeHandler>().Prepare(challenge, at))
         {
             case CodePreparation.Refused refused:
+                if (onRefusal is not null)
+                    await onRefusal(challenge, cancellationToken).ConfigureAwait(false);
                 var reached = await ceiling.ReachedUntilAsync(contact.Kind, cancellationToken).ConfigureAwait(false);
                 return new CodeRecording.ContactRefused(RetryAfter.Latest(RetryAtOf(refused.Outcome), reached));
 
@@ -97,6 +109,8 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
                 if (held.Reached)
                 {
                     await ceiling.MarkHeldAsync(held, cancellationToken).ConfigureAwait(false);
+                    if (onRefusal is not null)
+                        await onRefusal(challenge, cancellationToken).ConfigureAwait(false);
                     return new CodeRecording.CeilingReached(held.ResetsAt);
                 }
 
@@ -110,7 +124,7 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
         }
     }
 
-    private static DateTimeOffset RetryAtOf(IssueCodeOutcome outcome) => outcome switch
+    internal static DateTimeOffset RetryAtOf(IssueCodeOutcome outcome) => outcome switch
     {
         IssueCodeOutcome.Interval interval => interval.RetryAt,
         IssueCodeOutcome.HourlyLimit hourly => hourly.RetryAt,

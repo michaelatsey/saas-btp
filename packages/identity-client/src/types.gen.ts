@@ -4,6 +4,15 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AddContactRequest = {
+    code: ContactCode;
+};
+
+export type ContactCode = {
+    contact: string;
+    code: string;
+};
+
 export type ContactResponse = {
     kind: string;
     value: string;
@@ -36,6 +45,11 @@ export type ProblemDetails = {
     status?: null | number | string;
     detail?: null | string;
     instance?: null | string;
+};
+
+export type RequestContactCodeRequest = {
+    contact: string;
+    turnstileToken?: null | string;
 };
 
 export type RequestSignInCodeRequest = {
@@ -185,3 +199,95 @@ export type EndOtherSessionsResponses = {
 };
 
 export type EndOtherSessionsResponse = EndOtherSessionsResponses[keyof EndOtherSessionsResponses];
+
+export type RequestContactCodeData = {
+    body: RequestContactCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/codes';
+};
+
+export type RequestContactCodeErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RequestContactCodeError = RequestContactCodeErrors[keyof RequestContactCodeErrors];
+
+export type RequestContactCodeResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
+
+export type AddContactData = {
+    body: AddContactRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/contacts';
+};
+
+export type AddContactErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type AddContactError = AddContactErrors[keyof AddContactErrors];
+
+export type AddContactResponses = {
+    /**
+     * Created
+     */
+    201: ContactResponse;
+};
+
+export type AddContactResponse = AddContactResponses[keyof AddContactResponses];

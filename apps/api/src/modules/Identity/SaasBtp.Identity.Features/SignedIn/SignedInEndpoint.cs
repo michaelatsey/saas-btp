@@ -1,12 +1,15 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace SaasBtp.Identity.Features.SignedIn;
 
 /// <summary>
-/// The endpoint side of every signed-in operation without a body (contract.md §3.2; #274): it runs the
+/// The endpoint side of every signed-in operation (contract.md §3.2; #274, #276): it runs the
 /// operation's handler and answers a session ended meanwhile 401, as the host answers one ended before, and
 /// a failure 500, each with no body (ADR-ARCH-040).
 /// </summary>
@@ -30,17 +33,43 @@ internal static partial class SignedInEndpoint
     /// <param name="context">The request.</param>
     /// <param name="operation">The operation's name, for the log.</param>
     /// <param name="answer">The answer to the operation's outcome.</param>
-    public static async Task<IResult> AnswerAsync<THandler, TOutcome>(
+    public static Task<IResult> AnswerAsync<THandler, TOutcome>(
         HttpContext context, string operation, Func<TOutcome, IResult> answer)
         where THandler : SignedInHandler<TOutcome>
+        where TOutcome : class =>
+        AnswerAsync(
+            context,
+            operation,
+            static (services, requestAborted) => services.GetRequiredService<THandler>().HandleAsync(requestAborted),
+            answer);
+
+    /// <summary>
+    /// Runs <paramref name="run"/>, an operation with a body or a step after its commit, with the same answers:
+    /// its outcome answered with <paramref name="answer"/>, null as a session ended meanwhile, 401.
+    /// </summary>
+    /// <param name="context">The request.</param>
+    /// <param name="operation">The operation's name, for the log.</param>
+    /// <param name="run">
+    /// The operation, given the request's services and the request's cancellation; its handler, and the host's
+    /// stop for a step after the commit that a client who leaves must not cut short, are resolved inside, so
+    /// that a failure to resolve either is answered here.
+    /// </param>
+    /// <param name="answer">The answer to the operation's outcome.</param>
+    public static async Task<IResult> AnswerAsync<TOutcome>(
+        HttpContext context,
+        string operation,
+        Func<IServiceProvider, CancellationToken, Task<TOutcome?>> run,
+        Func<TOutcome, IResult> answer)
         where TOutcome : class
     {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(answer);
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(SignedInEndpoint).FullName!);
 
         try
         {
-            var handler = context.RequestServices.GetRequiredService<THandler>();
-            if (await handler.HandleAsync(context.RequestAborted).ConfigureAwait(false) is { } outcome)
+            if (await run(context.RequestServices, context.RequestAborted).ConfigureAwait(false) is { } outcome)
                 return answer(outcome);
 
             SessionEnded(logger, operation, StatusCodes.Status401Unauthorized);
@@ -71,4 +100,54 @@ internal static partial class SignedInEndpoint
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Signed-in operation {Operation} failed, answered {Status}: {Class}")]
     private static partial void Failed(ILogger logger, string operation, int status, string @class);
+
+    /// <remarks>Read as <c>POST /api/v1/sign-in/codes</c> reads its own body (#276): a body that is not JSON, not a JSON object, or with a property of the wrong type cannot be read, and is answered 400 with no body.</remarks>
+    /// <summary>The body, or why it cannot be read.</summary>
+    /// <typeparam name="TBody">The body as received, each property nullable.</typeparam>
+    /// <param name="context">The request.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>The body, or null with the class of the reason.</returns>
+    /// <exception cref="OperationCanceledException">The client went away while its body was read.</exception>
+    public static async Task<(TBody? Body, string Unreadable)> ReadBodyAsync<TBody>(HttpContext context, CancellationToken cancellationToken)
+        where TBody : class
+    {
+        if (!context.Request.HasJsonContentType())
+            return (null, "body not JSON");
+
+        JsonDocument document;
+        try
+        {
+            document = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return (null, "body unreadable");
+        }
+        catch (IOException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Kestrel's BadHttpRequestException (a body over the size limit, a malformed chunk) is an IOException.
+            return (null, "body unreadable");
+        }
+        catch (IOException failure)
+        {
+            throw new OperationCanceledException("The client went away while its body was read.", failure, cancellationToken);
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return (null, "body unreadable");
+
+            var options = context.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+            try
+            {
+                var body = document.RootElement.Deserialize<TBody>(options);
+                return body is null ? (null, "body unreadable") : (body, string.Empty);
+            }
+            catch (JsonException)
+            {
+                return (null, "body not bound");
+            }
+        }
+    }
 }
