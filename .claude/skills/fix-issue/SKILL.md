@@ -235,7 +235,8 @@ fixed in `declare-stop.sh`.
 ## Agreement review (steps 2 and 7)
 
 A step that needs approval advances without the maintainer on the decision of the
-agreement rule, within two cycles (ADR-ORG-010). What makes a finding blocking, its
+agreement rule, within two cycles (ADR-ORG-010, and ADR-ORG-011 for the diff review's second
+cycle). What makes a finding blocking, its
 priority and its disposition are defined there and in `AGENTS.md`; the output contract is
 `.claude-context/context/ai-os/review-output.schema.json`; `review.sh decide` gives the
 decision of each cycle.
@@ -277,11 +278,16 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    ```
 
    then, in step 7, the verification obligations of step 2, each under its identifier
-   (`O1`, `O2` ...: `$R obligations` output), with its criterion; then, from the second
-   cycle on, that reviewer's own earlier blocking findings, each under the identifier
-   `$R ids` gives it (`C` for the `reviewer` subagent, `X` for the second reviewer), with
-   what the author changed for it. The identifiers listed for a reviewer, one per line, go
-   to `<dir>/<step>-c<n>-<reviewer>.ids`: that reviewer must answer each of them, and no
+   (`O1`, `O2` ...: `$R obligations` output), with its criterion: all of them in the first
+   cycle; in the second, only those that reviewer did not resolve in the first, as
+   `$R pending <dir>/obligations.json <dir>/<step>-c1-<reviewer>.json` lists them (`invalid`
+   in place of an output that `check` refused). One it resolved is not asked again, and a
+   revision that breaks it is a regression (ADR-ORG-011). Then, from the second cycle on,
+   that reviewer's own earlier blocking findings, each under the identifier `$R ids` gives
+   it (`C` for the `reviewer` subagent, `X` for the second reviewer), with what the author
+   changed for it. The identifiers listed for a reviewer, one per line as `$R ids` and
+   `$R pending` print them (identifier, priority, title), go to
+   `<dir>/<step>-c<n>-<reviewer>.ids`: that reviewer must answer each of them, and no
    other, in its `resolutions`. Within a cycle, neither input holds the other reviewer's
    output.
 
@@ -355,11 +361,14 @@ was done with it, and each cycle's `decide` output.
 After each cycle, run, with `invalid` in place of an output that `check` refused:
 
 ```bash
-$R decide <plan|diff> <cycle> <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-codex.json
+$R decide <plan|diff> <cycle> <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-codex.json \
+  [<dir>/<step>-c<n>-claude.ids <dir>/<step>-c<n>-codex.ids]
 ```
 
 and apply its first line; the lines after it give the reasons, and `obligations: <n>`
-counts the plan's obligations.
+counts the plan's obligations. In the second cycle, give both identifiers files of that
+cycle: `decide` reads from them the priority of an identifier a reviewer left unresolved;
+without them, any unresolved identifier stops.
 
 - `continue`: the step goes on. In step 2, write the obligations of both cycles' outputs
   that passed `check` with `$R obligations <outputs...> > <dir>/obligations.json`: step 7's
@@ -371,8 +380,9 @@ counts the plan's obligations.
   (ADR-ORG-010 §4). An invalid output leaves nothing to revise: record the author's change
   as "none: invalid output", and give that reviewer the `check` error, without identifier,
   in the second cycle's input.
-- `draft` (step 7, second cycle only): go on to step 8, and open the pull request as a
-  draft listing the open findings (step 9).
+- `draft` (step 7, second cycle only): a P1 is left open, new, earlier or an obligation,
+  with no P0, regression or invalid output (ADR-ORG-011). Go on to step 8, and open the
+  pull request as a draft listing the open findings (step 9).
 - `stop`: stop for the maintainer.
 - A blocking finding the author disputes: a disagreement, stop for the maintainer,
   whatever the decision. The author never dismisses a blocking finding, never changes a
@@ -380,7 +390,7 @@ counts the plan's obligations.
 
 A blocking finding or an obligation is resolved only when a reviewer's `resolutions`
 says so with its evidence: the finding's own reviewer for a finding, both reviewers for
-an obligation.
+an obligation, each in the first cycle or, if not then, in the second.
 
 To stop for the maintainer: state the reason, the ledger and the scratch directory,
 declare the stop on the issue (Bounds of a run), and wait.

@@ -473,7 +473,11 @@ printf 'O1\tDay boundary at midnight UTC\n' > "$W/ids-o"
 rv o1-open.json block '[]' '[]' '[["O1","unresolved"]]'
 rv o1-done.json approve '[]' '[]' '[["O1","resolved"]]'
 dec obligation-open-c1 revise diff 1 "$F/o1-done.json" "$F/o1-open.json"
-dec obligation-open-c2 stop diff 2 "$F/o1-open.json" "$F/o1-done.json"
+# since ADR-ORG-011 (issue #423): left open in cycle 2, it goes to the maintainer's
+# arbitration in a draft; without the identifiers' priorities, decide cannot tell: stop
+printf 'O1\tP1\tDay boundary at midnight UTC\n' > "$W/ids-o-p"; : > "$W/ids-none"
+dec obligation-open-c2 draft diff 2 "$F/o1-open.json" "$F/o1-done.json" "$W/ids-o-p" "$W/ids-none"
+dec obligation-open-c2-no-ids stop diff 2 "$F/o1-open.json" "$F/o1-done.json"
 # 50. a new P1 in step 7 cycle 2, not a regression -> a draft pull request for arbitration
 rv p1-diff-late.json block '[["P1",false,"Port 65536 accepted by the URL pattern"]]' '[]' '[]'
 dec p1-diff-late draft diff 2 "$F/p1-diff-late.json" "$F/approve.json"
@@ -498,7 +502,7 @@ bash "$R" decide plan 3 "$F/approve.json" "$F/approve.json" >"$W/56b.log" 2>&1; 
 
 # 57. ids and obligations: the identifiers a cycle-2 input gives each reviewer
 bash "$R" ids C "$F/c-block-p1.json" >"$W/57.log" 2>&1; expect "ids of blocking findings" 0 $?
-ok "ids numbered from the prefix" '[ "$(cat "$W/57.log")" = "$(printf "C1\tDone when item 2 has no step")" ]'
+ok "ids numbered from the prefix, with each priority" '[ "$(cat "$W/57.log")" = "$(printf "C1\tP1\tDone when item 2 has no step")" ]'
 bash "$R" ids X invalid >"$W/57b.log" 2>&1; expect "ids of an invalid output" 0 $?
 ok "no identifier for an invalid output" '[ ! -s "$W/57b.log" ]'
 bash "$R" obligations "$F/h363-codex.json" "$F/h270-codex.json" >"$W/57c.json" 2>"$W/57c.err"; expect "obligations of step 2" 0 $?
@@ -540,6 +544,48 @@ ok "noids reports the clean file clean" 'grep -qF "noids: clean ($W/plan-clean.m
 # 64. a file that does not exist is a usage error (2), named
 bash "$R" noids "$W/no-such-plan.md" >"$W/64.log" 2>&1; expect "noids on a missing file" 2 $?
 ok "noids names the missing file" 'grep -qF "no such file: $W/no-such-plan.md" "$W/64.log"'
+
+# 65-70. ADR-ORG-011 (issue #423): at the diff review's second cycle, a P1 left open opens a
+# draft; a P0, a regression or an invalid output stops; the plan and the breakdown keep
+# ADR-ORG-010. decide reads each earlier identifier's priority from the identifiers files.
+printf 'C1\tP1\tDone when item 2 has no step\n' > "$W/ids-c1-p1"
+printf 'C1\tP0\tA tenant reads another tenant'"'"'s counters\n' > "$W/ids-c1-p0"
+printf 'C1\tP1\tDone when item 2 has no step\nO1\tP1\tDay boundary at midnight UTC\n' > "$W/ids-c1-o1"
+rv c1-open.json block '[]' '[]' '[["C1","unresolved"]]'
+rv c1-o1-open.json block '[]' '[]' '[["C1","resolved"],["O1","unresolved"]]'
+rv c1-open-regression.json block '[["P1",true,"The revision drops the retry header"]]' '[]' '[["C1","unresolved"]]'
+# 65. an earlier P1 left unresolved -> draft, naming it
+dec diff-c2-earlier-p1 draft diff 2 "$F/c1-open.json" "$F/approve.json" "$W/ids-c1-p1" "$W/ids-none"
+ok "decide names the earlier P1 for the draft" 'grep -qF "C1" "$W/dec-diff-c2-earlier-p1.log"'
+# 66. an earlier P0 left unresolved -> stop
+dec diff-c2-earlier-p0 stop diff 2 "$F/c1-open.json" "$F/approve.json" "$W/ids-c1-p0" "$W/ids-none"
+# 67. an unresolved identifier the identifiers file does not list -> stop
+dec diff-c2-unlisted stop diff 2 "$F/c1-open.json" "$F/approve.json" "$W/ids-none" "$W/ids-none"
+# 68. an obligation left open with an earlier P1 resolved -> draft; with a regression -> stop
+dec diff-c2-obligation draft diff 2 "$F/c1-o1-open.json" "$F/approve.json" "$W/ids-c1-o1" "$W/ids-none"
+dec diff-c2-open-and-regression stop diff 2 "$F/c1-open-regression.json" "$F/approve.json" "$W/ids-c1-p1" "$W/ids-none"
+# 69. the plan and the breakdown keep ADR-ORG-010: an earlier P1 left unresolved stops
+dec plan-c2-earlier-p1 stop plan 2 "$F/c1-open.json" "$F/approve.json" "$W/ids-c1-p1" "$W/ids-none"
+dec breakdown-c2-earlier-p1 stop breakdown 2 "$F/c1-open.json" "$F/approve.json" "$W/ids-c1-p1" "$W/ids-none"
+# 70. usage: one identifiers file without the other, or one that does not exist -> 2
+bash "$R" decide diff 2 "$F/approve.json" "$F/approve.json" "$W/ids-none" >"$W/70.log" 2>&1; expect "decide with one identifiers file" 2 $?
+bash "$R" decide diff 2 "$F/approve.json" "$F/approve.json" "$W/ids-none" "$W/no-such.ids" >"$W/70b.log" 2>&1; expect "decide with a missing identifiers file" 2 $?
+
+# 71-73. pending: the obligations a reviewer did not resolve at the diff review's first cycle,
+# which its second cycle is asked again (ADR-ORG-011); one resolved then is not asked again.
+bash "$R" obligations "$F/h363-codex.json" "$F/h270-codex.json" > "$W/obl3.json"
+rv o-first.json block '[]' '[]' '[["O1","resolved"],["O2","unresolved"],["O3","unresolved"]]'
+# 71. O1 resolved at the first cycle is left out; O2 and O3 stay, with priority and title
+bash "$R" pending "$W/obl3.json" "$F/o-first.json" >"$W/71.log" 2>&1; expect "pending after a first cycle" 0 $?
+ok "pending leaves out the resolved obligation" '[ "$(cut -f1 "$W/71.log" | paste -sd, -)" = "O2,O3" ]'
+ok "pending keeps priority and title" '[ "$(sed -n 1p "$W/71.log")" = "$(printf "O2\tP1\tThe unit of work marks the new day after a rolled-back refusal")" ]'
+# 72. an invalid first-cycle output resolved nothing: every obligation stays
+bash "$R" pending "$W/obl3.json" invalid >"$W/72.log" 2>&1; expect "pending after an invalid output" 0 $?
+ok "pending keeps every obligation" '[ "$(cut -f1 "$W/72.log" | paste -sd, -)" = "O1,O2,O3" ]'
+# 73. its output is an identifiers file that check accepts; a missing file is a usage error
+rv o-second.json approve '[]' '[]' '[["O2","resolved"],["O3","resolved"]]'
+bash "$R" check "$F/o-second.json" "$W/71.log" >"$W/73.log" 2>&1; expect "check against pending identifiers" 0 $?
+bash "$R" pending "$W/no-such.json" "$F/o-first.json" >"$W/73b.log" 2>&1; expect "pending without obligations file" 2 $?
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
