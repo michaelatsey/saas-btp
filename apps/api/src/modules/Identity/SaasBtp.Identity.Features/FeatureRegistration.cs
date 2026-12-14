@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using SaasBtp.Identity.Features.Contacts.AddContact;
+using SaasBtp.Identity.Features.Contacts.ChangeContact;
+using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
@@ -44,6 +46,8 @@ internal static class FeatureRegistration
         services.AddScoped<EndOtherSessionsHandler>();
         services.AddScoped<RequestContactCodeHandler>();
         services.AddScoped<AddContactHandler>();
+        services.AddScoped<RemoveContactHandler>();
+        services.AddScoped<ChangeContactHandler>();
         return services;
     }
 }

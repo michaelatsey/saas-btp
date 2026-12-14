@@ -8,6 +8,11 @@ export type AddContactRequest = {
     code: ContactCode;
 };
 
+export type ChangeContactRequest = {
+    former: FormerContact;
+    new: ContactCode;
+};
+
 export type ContactCode = {
     contact: string;
     code: string;
@@ -17,6 +22,15 @@ export type ContactResponse = {
     kind: string;
     value: string;
     confirmed: boolean;
+};
+
+export type ContactsResponse = {
+    contacts: Array<ContactResponse>;
+};
+
+export type FormerContact = {
+    contact: string;
+    code?: null | string;
 };
 
 export type HttpValidationProblemDetails = {
@@ -45,6 +59,11 @@ export type ProblemDetails = {
     status?: null | number | string;
     detail?: null | string;
     instance?: null | string;
+};
+
+export type RemoveContactRequest = {
+    contact: string;
+    code?: null | string;
 };
 
 export type RequestContactCodeRequest = {
@@ -291,3 +310,109 @@ export type AddContactResponses = {
 };
 
 export type AddContactResponse = AddContactResponses[keyof AddContactResponses];
+
+export type RemoveContactData = {
+    body: RemoveContactRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/contacts/removals';
+};
+
+export type RemoveContactErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RemoveContactError = RemoveContactErrors[keyof RemoveContactErrors];
+
+export type RemoveContactResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveContactResponse = RemoveContactResponses[keyof RemoveContactResponses];
+
+export type ChangeContactData = {
+    body: ChangeContactRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/contacts/changes';
+};
+
+export type ChangeContactErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type ChangeContactError = ChangeContactErrors[keyof ChangeContactErrors];
+
+export type ChangeContactResponses = {
+    /**
+     * OK
+     */
+    200: ContactsResponse;
+};
+
+export type ChangeContactResponse = ChangeContactResponses[keyof ChangeContactResponses];

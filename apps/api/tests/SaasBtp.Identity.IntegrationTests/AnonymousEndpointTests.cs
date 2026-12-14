@@ -26,7 +26,10 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
     ];
 
     private static readonly string[] Person =
-        [PersonRequests.Means, PersonRequests.CurrentSession, PersonRequests.OtherSessions, PersonRequests.ContactCodes, PersonRequests.Contacts];
+        [
+            PersonRequests.Means, PersonRequests.CurrentSession, PersonRequests.OtherSessions, PersonRequests.ContactCodes, PersonRequests.Contacts,
+            PersonRequests.ContactRemovals, PersonRequests.ContactChanges,
+        ];
 
     /// <summary>A new endpoint that declares itself anonymous, or a person's that does, fails here.</summary>
     [Fact]

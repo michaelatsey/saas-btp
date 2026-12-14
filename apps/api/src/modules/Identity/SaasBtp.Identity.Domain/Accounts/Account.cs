@@ -118,6 +118,102 @@ public sealed class Account : AuditableAggregateRoot<AccountId>
     }
 
     /// <summary>
+    /// Removes <paramref name="contact"/>, which the account holds, stamping the modification at the instant the
+    /// clock gives (TSK-4; contract.md §3.2, "Remove a contact"; BP002-AC-26).
+    /// </summary>
+    /// <remarks>
+    /// The caller has proved the contact now (BP002-R7). The last contact is never removed (BP002-R4,
+    /// INV-ACCESS-11): the rule is checked on the contacts that would remain, before any assignment, so a refusal
+    /// leaves the account as it was. The contact is compared on its normalized value, so any writing of it names
+    /// it.
+    /// </remarks>
+    /// <param name="contact">The contact to remove.</param>
+    /// <param name="by">The signed-in person.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <returns>The contact removed, as the account held it.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The account does not hold <paramref name="contact"/>; nothing changed.</exception>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">
+    /// It is the account's last contact; nothing changed.
+    /// </exception>
+    public AccountContact RemoveContact(Contact contact, Actor by, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        var removed = HeldAs(contact, nameof(contact));
+        var at = clock.GetUtcNow();
+        Mutate(at, by, () =>
+        {
+            // Checked before the assignment, so that a broken rule leaves the account as it was.
+            CheckRule(new AccountHoldsAConfirmedContactRule([.. _contacts.Where(held => !ReferenceEquals(held, removed))]));
+            _contacts.Remove(removed);
+        });
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Changes <paramref name="former"/>, which the account holds, for <paramref name="replacement"/>, in one
+    /// modification: the replacement held confirmed at the instant the clock gives, which is also the
+    /// modification stamp, and the former no longer held (TSK-4 with TSK-3; contract.md §3.2, "Change a contact";
+    /// BP002-AC-25).
+    /// </summary>
+    /// <remarks>
+    /// The caller has proved both contacts now and checked that no other account holds the replacement: across
+    /// accounts, the contacts' unique key refuses it at the commit (INV-ACCESS-10). The replacement must be one
+    /// <see cref="ContactReader.Read"/> gave in the caller's unit of work (ADR-ARCH-052 decision 4). A change
+    /// never lowers the number of contacts, so it never leaves the account without one (INV-ACCESS-11); both
+    /// rules are checked on the result before any assignment, so a refusal leaves the account as it was.
+    /// </remarks>
+    /// <param name="former">The contact removed.</param>
+    /// <param name="replacement">The contact added, read by <see cref="ContactReader.Read"/>.</param>
+    /// <param name="by">The signed-in person.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <returns>The contact added, as the account holds it.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The account does not hold <paramref name="former"/>, or <paramref name="replacement"/> was rebuilt from
+    /// storage; nothing changed.
+    /// </exception>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">
+    /// The account already holds the replacement; nothing changed.
+    /// </exception>
+    public AccountContact ChangeContact(Contact former, Contact replacement, Actor by, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(former);
+        ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (replacement.IsRestored)
+            throw new ArgumentException(
+                "A replacement contact is read by ContactReader.Read, never rebuilt from storage (ADR-ARCH-052 decisions 1 and 4).",
+                nameof(replacement));
+
+        var removed = HeldAs(former, nameof(former));
+        var at = clock.GetUtcNow();
+        var added = new AccountContact(replacement, at);
+        Mutate(at, by, () =>
+        {
+            // Checked on the result before any assignment, so that a broken rule leaves the account as it was. The
+            // replacement is checked against every contact held, the former included.
+            CheckRule(new AccountHoldsEachContactOnceRule([.. _contacts, added]));
+            List<AccountContact> result = [.. _contacts.Where(held => !ReferenceEquals(held, removed)), added];
+            CheckRule(new AccountHoldsAConfirmedContactRule(result));
+            _contacts.Remove(removed);
+            _contacts.Add(added);
+        });
+
+        return added;
+    }
+
+    /// <summary>The contact the account holds that is <paramref name="contact"/>, compared on its normalized value.</summary>
+    private AccountContact HeldAs(Contact contact, string parameter) =>
+        _contacts.FirstOrDefault(held => string.Equals(held.Contact.NormalizedValue, contact.NormalizedValue, StringComparison.Ordinal))
+        ?? throw new ArgumentException("The account does not hold this contact.", parameter);
+
+    /// <summary>
     /// Rebuilds a stored account, for the persistence adapter: its rules are checked again, so an
     /// account rebuilt from storage holds at least one contact, each once; a stored modification
     /// stamp is replayed, so the account carries the four audit values stored.
