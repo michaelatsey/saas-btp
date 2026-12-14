@@ -552,23 +552,31 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
     /// <summary>
     /// ADR-ARCH-059 decision 14, "no cookie set for a person; the console's cookie ignored; each new anonymous
-    /// endpoint answered without a token": the whole responses are equal with and without cookies and a person's
-    /// valid access token for this host, which a person endpoint accepts; and no answer of the pages sets a
-    /// cookie, the redirect included.
+    /// endpoint answered without a token": every outcome of the pages is walked twice from equivalent state,
+    /// anonymously, then with cookies like the console's and a person's valid access token for this host, which a
+    /// person endpoint accepts. Each walk runs on a host of its own, whose per-address limit starts empty, both
+    /// under the same flow keys, from the same peer and clock, the walk's contacts and the day's code counts set
+    /// back between them. The whole responses are equal step by step, but for the two values that are random by
+    /// design: the creation question's ticket and the authorization code in the redirect. No answer sets a cookie.
     /// </summary>
     [Fact]
-    public async Task ThePagesSetNoCookieAndAnswerTheSameWithCookiesAndAPersonsValidToken()
+    public async Task ThePagesSetNoCookieAndAnswerEveryOutcomeTheSameWithCookiesAndAPersonsValidToken()
     {
-        await using var run = await RunAsync(day: 23);
-        var token = await run.IdentityTokenAsync(await run.SeedPersonAsync());
-        using (var means = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/means"))
-        {
-            means.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-            using var accepted = await run.Client.SendAsync(means, Token);
-            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-        }
+        var (held, declined, created) = (Run.NewEmail(), Run.NewEmail(), Run.NewEmail());
+        await using var anonymousRun = await RunAsync(day: 23);
+        await anonymousRun.SeedAsync(held);
+        await anonymousRun.AssertPersonTokenAcceptedAsync(await anonymousRun.IdentityTokenAsync(await anonymousRun.SeedPersonAsync()));
+        var anonymous = await WalkEveryOutcomeAsync(anonymousRun, anonymousRun.Browser, held, declined, created);
 
-        var withCredentials = new PagesBrowser(run.Client)
+        foreach (var contact in new[] { held, declined, created })
+            await anonymousRun.ExecuteAsync($"delete from identity.code_challenges where normalized_value = '{contact.ToUpperInvariant()}'");
+        await anonymousRun.ExecuteAsync($"delete from identity.accounts where id = (select account_id from identity.contacts where normalized_value = '{created.ToUpperInvariant()}')");
+        await anonymousRun.ExecuteAsync("delete from identity.daily_code_counts where day = date '2027-01-23'");
+
+        await using var credentialedRun = await RunAsync(day: 23, flowKeysOf: anonymousRun);
+        var token = await credentialedRun.IdentityTokenAsync(await credentialedRun.SeedPersonAsync());
+        await credentialedRun.AssertPersonTokenAcceptedAsync(token);
+        var withCredentials = new PagesBrowser(credentialedRun.Client)
         {
             Extra = request =>
             {
@@ -576,51 +584,80 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             },
         };
+        var credentialed = await WalkEveryOutcomeAsync(credentialedRun, withCredentials, held, declined, created);
 
-        var plain = await run.Browser.OpenAsync();
-        var credentialed = await withCredentials.OpenAsync();
-        Assert.Equal(plain.Snapshot(), credentialed.Snapshot());
-        var refused = plain.Fields("request", ("contact", Run.NewEmail()), ("cf-turnstile-response", "fail-the-same"));
-        Assert.Equal((await run.Browser.PostAsync(refused)).Snapshot(), (await withCredentials.PostAsync(refused)).Snapshot());
-        var altered = plain.With("flow", Flip(plain.Hidden.Single(field => field.Key == "flow").Value))
-            .Fields("request", ("contact", Run.NewEmail()), ("cf-turnstile-response", PassingToken()));
-        var notValid = await run.Browser.PostAsync(altered);
-        Assert.Contains(NoLongerValid, notValid.Text, StringComparison.Ordinal);
-        Assert.Equal(notValid.Snapshot(), (await withCredentials.PostAsync(altered)).Snapshot());
-        foreach (var answer in new[] { plain, credentialed })
+        Assert.Equal(anonymous.Count, credentialed.Count);
+        for (var index = 0; index < anonymous.Count; index++)
+            Assert.Equal(RandomOutOf(anonymous[index]), RandomOutOf(credentialed[index]));
+        Assert.Equal(2, credentialed.Count(answer => answer.Status == HttpStatusCode.Found));
+        Assert.All(withCredentials.Seen.Concat(anonymousRun.Browser.Seen), answer => Assert.Null(answer.Header("Set-Cookie")));
+        Assert.All(credentialed.Where(answer => answer.Status == HttpStatusCode.OK), answer =>
         {
             Assert.Equal("no-store", answer.Header("Cache-Control"));
             Assert.Contains("frame-ancestors 'none'", answer.Header("Content-Security-Policy"), StringComparison.Ordinal);
-        }
+        });
+    }
 
-        // Every outcome with the credentials: the code step, a wrong code, the redirect, too many codes, the
-        // creation question, its refusal and its confirmation's redirect, an expired code and a lock.
-        var held = Run.NewEmail();
-        await run.SeedAsync(held);
-        var code = await run.RequestCodeAsync(held, withCredentials);
-        await withCredentials.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))));
-        Run.AssertRedirect(await withCredentials.PostAsync(code.Page.Fields("verify", ("code", code.Code))));
-        var tooMany = await withCredentials.PostAsync(credentialed.Fields("request", ("contact", held), ("cf-turnstile-response", PassingToken())));
+    /// <summary>
+    /// Every outcome of the pages, in one walk: the contact page, a refused check, the code step, too many codes, a
+    /// wrong code, the redirect, the creation question and its decline, the creation question and its confirmation's
+    /// redirect, a step no longer valid, an expired code and a lock.
+    /// </summary>
+    private static async Task<List<Page>> WalkEveryOutcomeAsync(Run run, PagesBrowser browser, string held, string declined, string created)
+    {
+        var answers = new List<Page>();
+        var page = await browser.OpenAsync();
+        answers.Add(page);
+        answers.Add(await browser.PostAsync(page.Fields("request", ("contact", held), ("cf-turnstile-response", "fail-the-same"))));
+        var code = await run.RequestCodeAsync(held, browser, page);
+        answers.Add(code.Page);
+        var tooMany = await browser.PostAsync(page.Fields("request", ("contact", held), ("cf-turnstile-response", PassingToken())));
         Assert.NotNull(tooMany.Header("Retry-After"));
-        foreach (var answer in new[] { "decline", "confirm" })
+        answers.Add(tooMany);
+        answers.Add(await browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code)))));
+        answers.Add(await browser.PostAsync(code.Page.Fields("verify", ("code", code.Code))));
+        foreach (var (contact, answer) in new[] { (declined, "decline"), (created, "confirm") })
         {
-            var free = await run.RequestCodeAsync(Run.NewEmail(), withCredentials);
-            var question = await withCredentials.PostAsync(free.Page.Fields("verify", ("code", free.Code)));
+            var free = await run.RequestCodeAsync(contact, browser, page);
+            answers.Add(free.Page);
+            var question = await browser.PostAsync(free.Page.Fields("verify", ("code", free.Code)));
             Assert.Contains(CreationQuestionStart, question.Text, StringComparison.Ordinal);
-            await withCredentials.PostAsync(question.Fields("create", ("creation", answer)));
+            answers.Add(question);
+            answers.Add(await browser.PostAsync(question.Fields("create", ("creation", answer))));
         }
 
+        var altered = await browser.PostAsync(page.With("flow", Flip(page.Hidden.Single(field => field.Key == "flow").Value))
+            .Fields("request", ("contact", held), ("cf-turnstile-response", PassingToken())));
+        Assert.Contains(NoLongerValid, altered.Text, StringComparison.Ordinal);
+        answers.Add(altered);
         run.Clock.Advance(TimeSpan.FromMinutes(2));
-        var late = await run.RequestCodeAsync(held, withCredentials, credentialed);
+        var late = await run.RequestCodeAsync(held, browser, page);
+        answers.Add(late.Page);
         run.Clock.Advance(TimeSpan.FromMinutes(11));
-        Assert.Contains(ExpiredCode, (await withCredentials.PostAsync(late.Page.Fields("verify", ("code", late.Code)))).Text, StringComparison.Ordinal);
+        var expired = await browser.PostAsync(late.Page.Fields("verify", ("code", late.Code)));
+        Assert.Contains(ExpiredCode, expired.Text, StringComparison.Ordinal);
+        answers.Add(expired);
         var locked = false;
         for (var attempt = 0; attempt < 10 && !locked; attempt++)
-            locked = (await withCredentials.PostAsync(late.Page.Fields("verify", ("code", Other(late.Code))))).Text.Contains("Trop de codes incorrects.", StringComparison.Ordinal);
-        Assert.True(locked, "The contact was never locked.");
+        {
+            var wrong = await browser.PostAsync(late.Page.Fields("verify", ("code", Other(late.Code))));
+            answers.Add(wrong);
+            locked = wrong.Text.Contains("Trop de codes incorrects.", StringComparison.Ordinal);
+        }
 
-        Assert.Equal(2, withCredentials.Seen.Count(answer => answer.Status == HttpStatusCode.Found));
-        Assert.All(withCredentials.Seen.Concat(run.Browser.Seen), answer => Assert.Null(answer.Header("Set-Cookie")));
+        Assert.True(locked, "The contact was never locked.");
+        return answers;
+    }
+
+    /// <summary>The page's snapshot, the creation question's ticket and the redirect's authorization code masked: both are random by design.</summary>
+    private static string RandomOutOf(Page page)
+    {
+        var snapshot = page.Snapshot();
+        foreach (var ticket in page.Forms.SelectMany(form => form).Where(field => field.Key == "ticket").Select(field => field.Value).Distinct())
+            snapshot = snapshot.Replace(ticket, "{ticket}", StringComparison.Ordinal);
+        if (page.Location is { } location && QueryHelpers.ParseQuery(location.Query).TryGetValue("code", out var code))
+            snapshot = snapshot.Replace(code.ToString(), "{code}", StringComparison.Ordinal);
+        return snapshot;
     }
 
     [Fact]
@@ -660,9 +697,12 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         secrets.Add(code.Token);
         secrets.Add(code.Page.Hidden.Single(field => field.Key == "flow").Value);
 
-        // A POST's own extraction is logged, its OAuth parameters in it and the pages' fields removed.
+        // A POST's own extraction is logged, its OAuth parameters in it and the pages' fields removed; the wrong
+        // code it posts is scanned for like the others.
         var extracted = run.Logs.Lines.Count(Extraction);
-        await run.Browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))));
+        var wrongCode = WrongCode8(code.Code);
+        secrets.Add(wrongCode);
+        await run.Browser.PostAsync(code.Page.Fields("verify", ("code", wrongCode)));
         var posted = Assert.Single(run.Logs.Lines.Where(Extraction).Skip(extracted));
         Assert.Contains(State, posted.Message, StringComparison.Ordinal);
         Assert.Contains("\"response_type\":", posted.Message, StringComparison.Ordinal);
@@ -697,6 +737,16 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
     private static string NewPhone() => "+22507" + RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Other(string code) => code == "00000000" ? "11111111" : "00000000";
+
+    /// <summary>A wrong code of eight random digits, other than <paramref name="code"/>, distinctive enough to be looked for in the logs.</summary>
+    private static string WrongCode8(string code)
+    {
+        string wrong;
+        do
+            wrong = RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        while (wrong == code);
+        return wrong;
+    }
 
     private static string Flip(string value) => (value[0] == 'A' ? 'B' : 'A') + value[1..];
 
@@ -786,6 +836,15 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
             });
             Assert.Equal(HttpStatusCode.OK, status);
             return new JsonWebToken(body!.Value.GetProperty("access_token").GetString()).Subject;
+        }
+
+        /// <summary>Asserts that a person endpoint of this host accepts <paramref name="token"/>.</summary>
+        public async Task AssertPersonTokenAcceptedAsync(string token)
+        {
+            using var means = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/means");
+            means.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var accepted = await client.SendAsync(means, Token);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         }
 
         /// <summary>Seeds an account holding a new e-mail address and returns the address.</summary>
