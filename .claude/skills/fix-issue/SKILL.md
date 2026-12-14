@@ -168,7 +168,7 @@ keeps its box unticked, since it is the maintainer's to tick once they have read
 diff; "Closing" ends with `Closes #$ARGUMENTS`.
 
 To change a pull request's title or body afterwards, the draft's arbitration included,
-use the REST API, never `gh pr edit`, which the developer agent's token is refused
+use the REST API, never `gh pr edit`, which is refused under the developer agent's token
 (https://github.com/michaelatsey/saas-btp/issues/371#issuecomment-7714699899):
 
 ```bash
@@ -237,9 +237,10 @@ issue, so that it counts as an attempt, unless its reason is `reviewer-unavailab
 for `review.sh` exit `6` or `7` (One cycle, item 4), the only stop that is not counted as
 an attempt besides `attempts` itself; `review` for the review cap, a disagreement or a
 reviewer that did not come back; `decision` for an open decision or a question only the
-maintainer or the client can answer; `failure` for anything else. `<value>` and `<limit>` are the bound's, or `-` when no bound is involved.
-`<what was done>` names the branch, the commits, the pull request if any, the last step
-reached, and the `Run plan:` comment step 2 posted, if any. The format of the comment is
+maintainer or the client can answer; `failure` for anything else. `<value>` and `<limit>`
+are the bound's, or `-` when no bound is involved. `<what was done>` names the branch, the
+commits, the pull request if any, the last step reached, and the `Run plan:` comment step 2
+posted, if any. The format of the comment is
 fixed in `declare-stop.sh`.
 `.claude/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
 
