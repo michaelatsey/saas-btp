@@ -126,8 +126,10 @@ project in a deployment:
   decisions 4 and 9). Every refresh token of a session expires 30 days after the sign-in. A refresh for
   a session that has ended or an account that no longer exists is refused `invalid_grant`. A refresh
   token is accepted again for 30 seconds after its first use; reused later, it ends its session
-  (ADR-ARCH-044 decisions 3 and 4). Both hold while its entry is in the store: the scheduler prunes a
-  used one created more than 14 days ago, and it is then refused and ends nothing (#417).
+  (ADR-ARCH-044 decisions 3 and 4). Both hold until the session's 30 days, whenever the scheduler ran: it
+  keeps a used refresh token until it expires (ADR-ARCH-072). An authorization code exchanged again within
+  its 5 minutes, a second exchange racing the first included, is refused and ends its session; presented
+  after them, it is refused as expired and ends nothing (ADR-ARCH-061 decision 7).
 - `Identity__SyncAudience`, not a secret: the audience the PowerSync service requires (ADR-ARCH-059
   decision 9). Unset or blank, a refresh with `scope=sync` is refused `invalid_scope` and every other
   one is answered. In every environment, an audience with white space in it, or equal to
@@ -207,7 +209,14 @@ project in a deployment:
   without a subject, a failing job logged and run again by the next run. Its jobs first revoke each
   authorization whose authorization code expired unredeemed (ADR-ARCH-059 decision 4), then, only in a
   run where that revocation did not fail, so that none is deleted unrevoked, prune OpenIddict's
-  entries older than 14 days (ADR-ARCH-053 decision 6), under a lock timeout of half the database's
+  entries created more than 14 days ago that are not valid or inactive, of an authorization no longer
+  valid, or expired (OpenIddict's selection, ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061
+  decision 4), except a redeemed refresh token that has an expiration date: it is kept until it expires,
+  30 days after its session's sign-in, or its authorization is no longer valid, and one with no
+  expiration date goes by its status (ADR-ARCH-072, which completes ADR-ARCH-044 decision 7's "revoked
+  and expired" by ADR-ARCH-053 decision 6, supersedes the latter's "redeemed" for those tokens, and
+  partly supersedes ADR-ARCH-061 decision 3's "OpenIddict's selection is kept" for the token prune);
+  under a lock timeout of half the database's
   `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens; then they send
   the daily ceiling's alerts; `NoticeRetries` sends the notices (#275) a change did not send or that
   failed, a recovery's until it ends and any other for 24 hours, after which it gives them up;

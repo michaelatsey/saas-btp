@@ -59,7 +59,8 @@ public sealed class AuthorizationCodes
 /// </para>
 /// <para>
 /// The scheduler's hosted service is removed: advancing the clock runs no job. The clock starts in 2050,
-/// so that no other test's job, on a clock near now, sees a code of these tests as expired.
+/// so that no other test's job, on a clock near now, sees a code of these tests as expired; a test on a
+/// database of its own may start it elsewhere (<see cref="PrunedReuseTests"/>).
 /// </para>
 /// </remarks>
 internal sealed class SignInServer : IAsyncDisposable
@@ -94,7 +95,7 @@ internal sealed class SignInServer : IAsyncDisposable
         ApplicationName = OpenIddictStores.Rows.ApplicationName(connectionString);
     }
 
-    /// <summary>The clock of OpenIddict's server and of the module: a day after the previous server's start.</summary>
+    /// <summary>The clock of OpenIddict's server and of the module: a day after the previous server's start, unless the test gave its start.</summary>
     public FakeTimeProvider Clock { get; }
 
     /// <summary>The name of this server's sessions in <c>pg_stat_activity</c>.</summary>
@@ -107,11 +108,11 @@ internal sealed class SignInServer : IAsyncDisposable
     public Func<Task>? Completed { get; set; }
 
     public static async Task<SignInServer> StartAsync(
-        IdentityDatabase database, Action<IServiceCollection>? configure = null, ILoggerProvider? logs = null)
+        IdentityDatabase database, Action<IServiceCollection>? configure = null, ILoggerProvider? logs = null, DateTimeOffset? start = null)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var connectionString = OpenIddictStores.Rows.Named(database, "sign-in-server");
-        var clock = new FakeTimeProvider(Epoch.AddDays(Interlocked.Increment(ref _started)));
+        var clock = new FakeTimeProvider(start ?? Epoch.AddDays(Interlocked.Increment(ref _started)));
 
         // Staging, as PruneDeadlockRequestTests: outside Production, whose delivery settings the module
         // requires, and outside Development, which adds an exception page the deployed host has not.

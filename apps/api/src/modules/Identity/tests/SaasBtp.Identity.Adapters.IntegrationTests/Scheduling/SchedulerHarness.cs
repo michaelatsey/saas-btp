@@ -100,26 +100,33 @@ internal static class SchedulerHarness
     }
 
     /// <summary>
-    /// Inserts a refresh token created at <paramref name="created"/>, of <paramref name="authorization"/>
-    /// when given, expiring at <paramref name="expires"/> (30 days after its creation by default), as
-    /// <c>saasbtp_identity</c>, and returns its identifier.
+    /// Inserts a token created at <paramref name="created"/>, of <paramref name="authorization"/> when
+    /// given, expiring at <paramref name="expires"/> (30 days after its creation by default), of
+    /// <paramref name="type"/>, as <c>saasbtp_identity</c>, and returns its identifier.
     /// </summary>
+    /// <remarks>
+    /// The default type, <c>refresh_token</c>, is one OpenIddict never stores: the prune selects such a row
+    /// by its status, expiry and authorization alone. A test of what ADR-ARCH-072 keeps passes OpenIddict's
+    /// own type, <see cref="OpenIddict.Abstractions.OpenIddictConstants.TokenTypeIdentifiers.RefreshToken"/>.
+    /// </remarks>
     public static async Task<Guid> InsertTokenAsync(
-        IdentityDatabase database, Guid subject, string status, DateTimeOffset created, Guid? authorization = null, DateTimeOffset? expires = null)
+        IdentityDatabase database, Guid subject, string status, DateTimeOffset created, Guid? authorization = null, DateTimeOffset? expires = null,
+        string type = "refresh_token", bool noExpiry = false)
     {
         var id = Guid.CreateVersion7();
         await IdentityDatabase.ExecuteAsync(
             database.Identity,
             """
             insert into identity.tokens (id, authorization_id, creation_date, expiration_date, status, subject, type)
-            values (@id, @authorization, @created, @expires, @status, @subject, 'refresh_token')
+            values (@id, @authorization, @created, @expires, @status, @subject, @type)
             """,
             ("id", id),
             ("authorization", authorization),
             ("created", created.ToUniversalTime()),
-            ("expires", (expires ?? created.AddDays(30)).ToUniversalTime()),
+            ("expires", noExpiry ? (object?)null : (expires ?? created.AddDays(30)).ToUniversalTime()),
             ("status", status),
-            ("subject", subject.ToString()));
+            ("subject", subject.ToString()),
+            ("type", type));
         return id;
     }
 

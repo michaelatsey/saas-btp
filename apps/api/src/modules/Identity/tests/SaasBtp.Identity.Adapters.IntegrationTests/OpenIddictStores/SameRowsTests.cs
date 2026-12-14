@@ -6,7 +6,9 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using OpenIddict.EntityFrameworkCore;
 using OpenIddict.EntityFrameworkCore.Models;
+using SaasBtp.Identity.Adapters.IntegrationTests.SignIn;
 using SaasBtp.Identity.Adapters.Persistence;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
@@ -21,8 +23,18 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
 /// that also rewrites an already revoked row, or one that skips it, shows.
 /// </summary>
 /// <remarks>
+/// <para>
 /// In the prune collection: the prunes also lock and delete, then roll back, the old rows of the whole
 /// database. The seeded rows are written in the unit of work's own transaction, so no other test sees them.
+/// </para>
+/// <para>
+/// One difference is deliberate (ADR-ARCH-072, which partly supersedes decision 3's "OpenIddict's selection
+/// is kept" for the token prune): the host's token prune keeps a redeemed refresh token that has an
+/// expiration date until it expires. The test computes those rows from the seed and expects exactly OpenIddict's
+/// rows less them. The tokens are seeded under both types OpenIddict stores and redeems, its refresh token
+/// type and its authorization code type, so that an exclusion keyed on another type, or wider, shows. An
+/// OpenIddict upgrade compares its selection with this one (ADR-ARCH-061, Consequences).
+/// </para>
 /// </remarks>
 [Collection(OldEntries.Name)]
 public sealed class SameRowsTests(IdentityDatabase database)
@@ -41,6 +53,7 @@ public sealed class SameRowsTests(IdentityDatabase database)
     private static readonly string?[] TokenStatuses = ["valid", "inactive", "redeemed", "revoked", "rejected", null];
     private static readonly string?[] AuthorizationStatuses = ["valid", "revoked", null];
     private static readonly string?[] AuthorizationTypes = ["ad-hoc", "permanent", null];
+    private static readonly string[] TokenTypes = [TokenTypeIdentifiers.RefreshToken, SignInRows.CodeType];
 
     [Theory]
     [InlineData(Method.TokensByAuthorization)]
@@ -60,8 +73,21 @@ public sealed class SameRowsTests(IdentityDatabase database)
         var host = await WrittenAsync(module, seed, services => RunHostAsync(services, method, seed, now));
 
         Assert.NotEmpty(host.Rows);
-        Assert.Equal(openIddict.Rows, host.Rows);
-        Assert.Equal(openIddict.Count, host.Count);
+        if (method is Method.PruneTokens)
+        {
+            // ADR-ARCH-072's exclusion: OpenIddict deletes these rows, the host keeps them.
+            var kept = seed.KeptByTheTokenPrune(now - TimeSpan.FromDays(14), now);
+            Assert.NotEmpty(kept);
+            Assert.All(kept, id => Assert.Contains(new Change(id, "(deleted)"), openIddict.Rows));
+            Assert.Equal(openIddict.Rows.Where(row => !kept.Contains(row.Id)), host.Rows);
+            Assert.Equal(openIddict.Count - kept.Count, host.Count);
+        }
+        else
+        {
+            Assert.Equal(openIddict.Rows, host.Rows);
+            Assert.Equal(openIddict.Count, host.Count);
+        }
+
         if (method is not (Method.PruneTokens or Method.PruneAuthorizations))
         {
             // A revocation writes only seeded rows; a prune also deletes the old rows of earlier tests of
@@ -216,7 +242,7 @@ public sealed class SameRowsTests(IdentityDatabase database)
 
     internal sealed record AuthorizationRow(Guid Id, string? Status, string? Type, DateTime? Created, string Subject);
 
-    internal sealed record TokenRow(Guid Id, string? Status, DateTime? Created, DateTime? Expires, string Subject, Guid? Authorization);
+    internal sealed record TokenRow(Guid Id, string Type, string? Status, DateTime? Created, DateTime? Expires, string Subject, Guid? Authorization);
 
     /// <summary>
     /// Rows in every state: token status (valid, inactive, redeemed, revoked, rejected, null), with no
@@ -261,17 +287,18 @@ public sealed class SameRowsTests(IdentityDatabase database)
 
             var tokens = new List<TokenRow>();
             var index = 0;
-            foreach (var status in TokenStatuses)
-                foreach (var authorizationStatus in new[] { "(none)", "valid", "revoked", "(null)" })
-                    foreach (var date in created)
-                        foreach (var expiry in expires)
-                            foreach (var who in subjects)
-                            {
-                                Guid? authorization = authorizationStatus == "(none)"
-                                    ? null
-                                    : sessionsByStatus[authorizationStatus][index++ % sessionsByStatus[authorizationStatus].Count].Id;
-                                tokens.Add(new TokenRow(Guid.CreateVersion7(), status, date, expiry, who, authorization));
-                            }
+            foreach (var type in TokenTypes)
+                foreach (var status in TokenStatuses)
+                    foreach (var authorizationStatus in new[] { "(none)", "valid", "revoked", "(null)" })
+                        foreach (var date in created)
+                            foreach (var expiry in expires)
+                                foreach (var who in subjects)
+                                {
+                                    Guid? authorization = authorizationStatus == "(none)"
+                                        ? null
+                                        : sessionsByStatus[authorizationStatus][index++ % sessionsByStatus[authorizationStatus].Count].Id;
+                                    tokens.Add(new TokenRow(Guid.CreateVersion7(), type, status, date, expiry, who, authorization));
+                                }
 
             var sessions = new List<Guid>
             {
@@ -311,13 +338,32 @@ public sealed class SameRowsTests(IdentityDatabase database)
             var tokenExpires = Tokens.Select(row => row.Expires).ToArray();
             var tokenSubjects = Tokens.Select(row => row.Subject).ToArray();
             var tokenAuthorizations = Tokens.Select(row => row.Authorization).ToArray();
+            var tokenTypes = Tokens.Select(row => row.Type).ToArray();
             await context.Database.ExecuteSqlAsync(
                 $"""
                 insert into identity.tokens (id, status, creation_date, expiration_date, subject, authorization_id, type)
-                select u.*, 'refresh_token' from unnest({tokenIds}, {tokenStatuses}::text[], {tokenCreated}::timestamptz[],
-                  {tokenExpires}::timestamptz[], {tokenSubjects}::text[], {tokenAuthorizations}::uuid[]) as u
+                select * from unnest({tokenIds}, {tokenStatuses}::text[], {tokenCreated}::timestamptz[],
+                  {tokenExpires}::timestamptz[], {tokenSubjects}::text[], {tokenAuthorizations}::uuid[], {tokenTypes}::text[])
                 """,
                 cancellationToken);
+        }
+
+        /// <summary>
+        /// The seeded tokens ADR-ARCH-072 keeps from the token prune that OpenIddict's selection would delete:
+        /// a redeemed refresh token created before <paramref name="threshold"/>, with an expiration date not
+        /// before <paramref name="now"/>, of no authorization or a valid one.
+        /// </summary>
+        public HashSet<Guid> KeptByTheTokenPrune(DateTimeOffset threshold, DateTimeOffset now)
+        {
+            var valid = Authorizations.Where(row => row.Status == "valid").Select(row => row.Id).ToHashSet();
+            return
+            [
+                .. Tokens
+                    .Where(row => row.Type == TokenTypeIdentifiers.RefreshToken && row.Status == "redeemed"
+                        && row.Created < threshold.UtcDateTime && row.Expires >= now.UtcDateTime
+                        && (row.Authorization is null || valid.Contains(row.Authorization.Value)))
+                    .Select(row => row.Id),
+            ];
         }
 
         /// <summary>Every seeded row as it stands in the unit of work.</summary>
