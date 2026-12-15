@@ -530,7 +530,8 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
     /// <summary>
     /// ADR-ARCH-059 decision 14, "no cookie set for a person; the console's cookie ignored; each new anonymous
     /// endpoint answered without a token": every outcome of the pages is walked twice from equivalent state,
-    /// anonymously, then with cookies like the console's and a person's valid access token for this host, which a
+    /// anonymously, then with the console's real cookies, the session's of an operator signed in on that host with
+    /// a passkey and the passkey ceremony's (#285), and a person's valid access token for this host, which a
     /// person endpoint accepts. Each walk runs on a host of its own, whose per-address limit starts empty, both
     /// under the same flow keys, from the same peer and clock, the walk's contacts and the day's code counts set
     /// back between them. The whole responses are equal step by step, but for the two values that are random by
@@ -553,11 +554,13 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         await using var credentialedRun = await RunAsync(day: 23, flowKeysOf: anonymousRun);
         var token = await credentialedRun.IdentityTokenAsync(await credentialedRun.SeedPersonAsync());
         await credentialedRun.AssertPersonTokenAcceptedAsync(token);
+        var console = await SignedInOperatorAsync(credentialedRun);
+        Assert.Equal([ConsoleBrowser.Session, ConsoleBrowser.Ceremony], console.Cookies.Keys.Order(StringComparer.Ordinal));
         var withCredentials = new PagesBrowser(credentialedRun.Client)
         {
             Extra = request =>
             {
-                request.Headers.Add("Cookie", ".AspNetCore.Identity.Application=forged; __Host-console=forged");
+                request.Headers.Add("Cookie", console.CookieHeader);
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             },
         };
@@ -573,6 +576,94 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
             Assert.Equal("no-store", answer.Header("Cache-Control"));
             Assert.Contains("frame-ancestors 'none'", answer.Header("Content-Security-Policy"), StringComparison.Ordinal);
         });
+    }
+
+    /// <summary>
+    /// An operator account cannot sign in as a person (#285): created by the maintainer's command and enrolled, it
+    /// holds no contact, so a sign-in on the pages with a contact an account holds, and a creation with a free one,
+    /// each through its code, reach another account, and no session is ever created for the operator's.
+    /// </summary>
+    [Fact]
+    public async Task AnOperatorAccountIsNeverReachedByAPersonsSignInOrCreation()
+    {
+        await using var run = await RunAsync(day: 28);
+        var (operatorAccount, secret, _) = await ConsoleBrowser.CreateOperatorAsync(run.Services, run.Superuser, $"Opératrice {Guid.NewGuid():N}");
+        using var authenticator = new TestAuthenticator();
+        Assert.Equal(HttpStatusCode.NoContent, (await new ConsoleBrowser(run.Client).EnrolAsync(authenticator, secret)).Status);
+
+        var held = Run.NewEmail();
+        var heldAccount = await run.SeedAsync(held);
+        var heldCode = await run.RequestCodeAsync(held);
+        var signedIn = Run.AssertRedirect(await run.Browser.PostAsync(heldCode.Page.Fields("verify", ("code", heldCode.Code))));
+        Assert.Equal(heldAccount.ToString("D"), await run.ExchangeAsync(signedIn));
+
+        var browser = new PagesBrowser(run.Client);
+        var free = await run.RequestCodeAsync(Run.NewEmail(), browser);
+        var question = await browser.PostAsync(free.Page.Fields("verify", ("code", free.Code)));
+        Assert.Contains(CreationQuestionStart, question.Text, StringComparison.Ordinal);
+        var offered = await browser.PostAsync(question.Fields("create", ("creation", "confirm")));
+        var created = await run.ExchangeAsync(Run.AssertRedirect(await browser.PostAsync(offered.Fields("later"))));
+        Assert.NotEqual(operatorAccount.ToString("D"), created);
+        Assert.NotEqual(heldAccount.ToString("D"), created);
+
+        Assert.Equal(0, await CountAsync(run, "select count(*) from identity.contacts where account_id = @id", operatorAccount));
+        Assert.Equal(0, await CountAsync(run, "select count(*) from identity.authorizations where subject = @id::text", operatorAccount));
+    }
+
+    /// <summary>The operator console answers 500 with no body and names the Messages settings when they are unset (#285).</summary>
+    [Fact]
+    public async Task WithoutTheMessagesSettingsTheConsoleAnswersAnEmptyFiveHundred()
+    {
+        await using var run = await RunAsync(day: 29, messages: false);
+
+        foreach (var path in new[] { "/console/sign-in", "/console/enrol" })
+        {
+            using var answer = await run.Client.GetAsync(new Uri(path, UriKind.Relative), Token);
+            Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
+            Assert.Empty(await answer.Content.ReadAsStringAsync(Token));
+        }
+
+        Assert.Contains(run.Logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("the Messages settings", StringComparison.Ordinal));
+
+        // No sign-in can start, so no console session exists: its policy refuses before the endpoint runs.
+        using (var shell = await run.Client.GetAsync(new Uri("/console", UriKind.Relative), Token))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, shell.StatusCode);
+            Assert.Empty(await shell.Content.ReadAsStringAsync(Token));
+        }
+
+        using (var signOut = await run.Client.PostAsync(
+                   new Uri("/console/sign-out", UriKind.Relative), new StringContent("{}", Encoding.UTF8, "application/json"), Token))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, signOut.StatusCode);
+            Assert.Empty(await signOut.Content.ReadAsStringAsync(Token));
+        }
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => IdentityModule.CreateOperatorAsync(run.Services, "Awa Koné", Token));
+        Assert.Contains("the whole Messages group", refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An operator created, enrolled and signed in to the console on the run's host, and a passkey ceremony begun.</summary>
+    private static async Task<ConsoleBrowser> SignedInOperatorAsync(Run run)
+    {
+        var console = new ConsoleBrowser(run.Client);
+        using var authenticator = new TestAuthenticator();
+        var (_, secret, _) = await ConsoleBrowser.CreateOperatorAsync(run.Services, run.Superuser, $"Opérateur {Guid.NewGuid():N}");
+        Assert.Equal(HttpStatusCode.NoContent, (await console.EnrolAsync(authenticator, secret)).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await console.SignInAsync(authenticator)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await console.GetAsync("/console")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await console.PostAsync("/console/sign-in/options", "{}")).Status);
+        return console;
+    }
+
+    private static async Task<long> CountAsync(Run run, string sql, Guid id)
+    {
+        await using var connection = new NpgsqlConnection(run.Superuser);
+        await connection.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        return (long)(await command.ExecuteScalarAsync(Token))!;
     }
 
     /// <summary>
@@ -768,6 +859,9 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         public PagesBrowser Browser { get; } = new(client);
 
         public HttpClient Client => client;
+
+        /// <summary>The database as its superuser, to read what the host wrote.</summary>
+        public string Superuser => database.Superuser;
 
         public ProviderStub Stub => stub;
 

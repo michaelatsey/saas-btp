@@ -18,6 +18,8 @@ using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
 using SaasBtp.Identity.Adapters.Notices;
+using SaasBtp.Identity.Adapters.OperatorConsole;
+using SaasBtp.Identity.Adapters.Persistence.Operators;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Limits;
 using SaasBtp.Identity.Adapters.Persistence;
@@ -239,8 +241,22 @@ public static class IdentityModule
 
         endpoints.MapGroup("/api/v1").WithGroupName("v1").MapFeatures();
         endpoints.MapCheckPage();
+        endpoints.MapOperatorConsole();
         return endpoints.MapPassThrough();
     }
+
+    /// <summary>
+    /// The maintainer's creation of an operator account, outside any person flow (ADR-ARCH-050 decision 2,
+    /// ADR-ARCH-074 decision 5): the account, its operator role and display name, and a single-use enrolment
+    /// secret valid one hour, in one unit of work. It returns the enrolment link, the secret in its fragment,
+    /// for the maintainer's eyes only: the host's <c>create-operator</c> command writes it to the terminal.
+    /// </summary>
+    /// <param name="services">The identity host's built services, with the module's persistence.</param>
+    /// <param name="displayName">The operator's display name, 1 to 100 characters.</param>
+    /// <param name="cancellationToken">Cancels the creation.</param>
+    /// <returns>The enrolment link.</returns>
+    public static Task<string> CreateOperatorAsync(IServiceProvider services, string displayName, CancellationToken cancellationToken = default) =>
+        OperatorAccounts.CreateAsync(services, displayName, cancellationToken);
 
     /// <summary>
     /// The Turnstile verifier (ADR-ARCH-055 decision 1): its settings, bound from <c>Turnstile</c> and
@@ -278,8 +294,12 @@ public static class IdentityModule
             .UsePostgreSQLWithoutSubject<IdentityStoreDbContext>(connectionString)
             .AddUnitOfWork<IdentityStoreDbContext>());
 
+        // The sign-in manager is the operator console's alone (ADR-ARCH-050 decision 2, ADR-ARCH-074): persons
+        // are signed in by OpenIddict. Nothing else registers it, its cookies or the console's policy.
         services.AddIdentityCore<AccountUser>(options => options.Stores.SchemaVersion = IdentitySchemaVersions.Version3)
-            .AddEntityFrameworkStores<IdentityStoreDbContext>();
+            .AddEntityFrameworkStores<IdentityStoreDbContext>()
+            .AddSignInManager<ConsoleSignInManager>();
+        services.AddOperatorConsole();
 
         // The one reading of a contact (ADR-ARCH-052 decision 4), on Identity's normalizer, which
         // AddIdentityCore registers scoped: so is the reader. Nothing else registers either.

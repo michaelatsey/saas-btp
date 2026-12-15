@@ -58,12 +58,15 @@ internal sealed class IsolatedHost : IDisposable
     /// <summary>
     /// Starts the host in <paramref name="environment"/> and waits for its process to end, sending it
     /// no request: what a host that refuses to start does. The host is stopped if it is still running
-    /// when <paramref name="cancellationToken"/> is cancelled.
+    /// when <paramref name="cancellationToken"/> is cancelled. <paramref name="command"/>, when given, is the
+    /// whole command line, as the maintainer types a command of the host's binary; the address is then set
+    /// through the environment.
     /// </summary>
     public static async Task<HostExit> RunToExitAsync(
-        string environment, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
+        string environment, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken,
+        IReadOnlyList<string>? command = null)
     {
-        using var host = Launch(environment, variables);
+        using var host = Launch(environment, variables, command);
         var lines = new List<string>();
         await foreach (var line in host.output.Reader.ReadAllAsync(cancellationToken))
         {
@@ -154,7 +157,8 @@ internal sealed class IsolatedHost : IDisposable
         Directory.Delete(workingDirectory, recursive: true);
     }
 
-    private static IsolatedHost Launch(string environment, IReadOnlyDictionary<string, string>? variables)
+    private static IsolatedHost Launch(
+        string environment, IReadOnlyDictionary<string, string>? variables, IReadOnlyList<string>? command = null)
     {
         var workingDirectory = Directory.CreateTempSubdirectory("saasbtp-identity-").FullName;
         var startInfo = new ProcessStartInfo(Dotnet())
@@ -164,11 +168,25 @@ internal sealed class IsolatedHost : IDisposable
             WorkingDirectory = workingDirectory,
         };
         startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SaasBtp.Identity.dll"));
-        startInfo.ArgumentList.Add("--urls");
-        startInfo.ArgumentList.Add("http://127.0.0.1:0");
+        foreach (var argument in command ?? [])
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // A command is passed alone, as the maintainer types it: the address then comes from the environment.
+        if (command is null)
+        {
+            startInfo.ArgumentList.Add("--urls");
+            startInfo.ArgumentList.Add("http://127.0.0.1:0");
+        }
 
         startInfo.Environment.Clear();
         startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = environment;
+        if (command is not null)
+        {
+            startInfo.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+        }
+
         foreach (var (name, value) in variables ?? new Dictionary<string, string>())
         {
             startInfo.Environment[name] = value;

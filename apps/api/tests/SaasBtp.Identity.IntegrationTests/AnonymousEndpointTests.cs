@@ -22,6 +22,11 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/check",
         "/connect/authorize",
         "/connect/token",
+        "/console/enrol",
+        "/console/enrol/options",
+        "/console/passkey.js",
+        "/console/sign-in",
+        "/console/sign-in/options",
         "/health/live",
         "/health/ready",
     ];
@@ -31,6 +36,9 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             PersonRequests.Means, PersonRequests.CurrentSession, PersonRequests.OtherSessions, PersonRequests.ContactCodes, PersonRequests.Contacts,
             PersonRequests.ContactRemovals, PersonRequests.ContactChanges, PersonRequests.Factor, PersonRequests.FactorProofs,
         ];
+
+    /// <summary>The operator console's signed-in endpoints, which name its policy (ADR-ARCH-074 decision 8).</summary>
+    private static readonly string[] Console = ["/console", "/console/sign-out"];
 
     /// <summary>A new endpoint that declares itself anonymous, or a person's that does, fails here.</summary>
     [Fact]
@@ -42,7 +50,11 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             .ToLookup(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null, endpoint => "/" + endpoint.RoutePattern.RawText!.Trim('/'));
 
         Assert.Equal(Anonymous, endpoints[true].Distinct().Order(StringComparer.Ordinal));
-        Assert.Equal(Person.Order(StringComparer.Ordinal), endpoints[false].Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(Person.Concat(Console).Order(StringComparer.Ordinal), endpoints[false].Distinct().Order(StringComparer.Ordinal));
+        var consolePolicy = person.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == "Console"))
+            .Select(endpoint => "/" + endpoint.RoutePattern.RawText!.Trim('/'));
+        Assert.Equal(Console, consolePolicy.Distinct().Order(StringComparer.Ordinal));
     }
 
     [Fact]

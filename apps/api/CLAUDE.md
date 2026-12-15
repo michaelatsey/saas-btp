@@ -214,6 +214,23 @@ project in a deployment:
   token is still returned, the site key being the page's alone. The staging values are set by the sub-issues that
   own each return URI. The widget's mode, Managed, is a setting of the environment's one widget in Cloudflare's
   dashboard, not of the page.
+- The operator console (ADR-ARCH-050 decision 2, ADR-ARCH-074, #285) is served under `/console`, absent from
+  the OpenAPI document: `GET /console/sign-in` and `GET /console/enrol`, their JSON posts, and the console's one
+  script `GET /console/passkey.js` are anonymous; `GET /console` and `POST /console/sign-out` need the console's
+  cookie `__Host-console` (with `__Host-console-passkey`, the passkey ceremony's), which no person endpoint
+  reads. The session's tickets and both cookies' Data Protection keys live in the host's memory: a restart signs
+  every operator out. A sign-in on a browser that holds a console session ends that session. The ceremony's
+  state stays in its own cookie, so the anonymous options requests store nothing on the host. The passkeys'
+  relying party is `Messages__IdentityOrigin`'s host; with the `Messages` group unset, every anonymous console
+  endpoint answers 500 with no body and logs a Warning naming it, and `GET /console` and `POST /console/sign-out`
+  answer 401, since no sign-in can start.
+- The maintainer creates an operator account with the host's own binary, which serves nothing then:
+  `dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- create-operator "<display name>"` locally, or
+  `docker exec <container> dotnet SaasBtp.Identity.dll create-operator "<display name>"` in a running
+  container, never as a container whose output a platform collects. It needs `ConnectionStrings__SaasBtp` and
+  the whole `Messages` group, set and valid (`Messages__IdentityOrigin` is the passkeys' origin); without either
+  it writes the reason to the standard error and exits 1, as it does without the display name. It writes to the terminal the enrolment link `<origin>/console/enrol#<secret>`,
+  single use, valid one hour, which the operator opens to create the passkey.
 - The delivery port (ADR-ARCH-045) reads three groups, from the `saas-btp-identity` Doppler project
   in a deployment, and checks them when the host starts, naming the setting and never its value:
   - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and
