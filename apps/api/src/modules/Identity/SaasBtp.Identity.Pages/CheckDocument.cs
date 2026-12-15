@@ -1,0 +1,12 @@
+namespace SaasBtp.Identity.Pages;
+
+/// <summary>
+/// The Turnstile check page (#317), as <see cref="CheckPageView"/> renders it: every text already chosen by the
+/// module, so that the components hold the markup only.
+/// </summary>
+/// <param name="Title">The document's title.</param>
+/// <param name="WidgetScript">The address of Cloudflare's widget script.</param>
+/// <param name="Alert">A notice, shown first as an alert.</param>
+/// <param name="Lead">The paragraph shown before the form.</param>
+/// <param name="Form">The page's one form, with the widget.</param>
+public sealed record CheckDocument(string Title, string WidgetScript, string? Alert, string Lead, SignInForm Form);

@@ -1,0 +1,28 @@
+@* The Turnstile check page (#317) as one static HTML document: no interactive render mode, no Blazor script, no
+   script of its own, only Cloudflare's widget. Every value is written as text or as an attribute, which Razor
+   encodes; none as raw markup. Its form is a sign-in form's markup. *@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Document.Title</title>
+    <script src="@Document.WidgetScript" async defer></script>
+</head>
+<body>
+<main>
+    @if (Document.Alert is { } alert)
+    {
+        <p role="alert">@alert</p>
+    }
+    <p>@Document.Lead</p>
+    <SignInFormView Form="@Document.Form" />
+</main>
+</body>
+</html>
+
+@code {
+    /// <summary>The page.</summary>
+    [Parameter, EditorRequired]
+    public CheckDocument Document { get; set; } = default!;
+}

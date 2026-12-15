@@ -192,6 +192,28 @@ project in a deployment:
   request before OpenIddict logs it. The pages are Razor components rendered as static HTML, in the
   module's `SaasBtp.Identity.Pages`, which only `SaasBtp.Identity.Adapters` references (ADR-ARCH-071);
   their texts are `SignInPageTexts`', in Features.
+- The Turnstile check page (#317) answers `GET` and `POST /check`, anonymous and absent from the OpenAPI
+  document (ADR-ARCH-059 decisions 4, 7 and 14). A client opens it with `client_id` and `return_uri` in the query
+  for a code proving a new contact while signed in; the page shows the widget with the action `new_contact_code`,
+  and its form posts the pair back with the token. The pair is accepted only when configured, compared exactly as
+  written: the page then answers 303 to the return URI with `#token=<token>` in its fragment, never in a path or a
+  query, and does not verify the token, which `POST /api/v1/me/codes` does. Any other pair is 400 with no body and
+  no `Location`. Every answer, a failure's included, is `no-store`, `no-referrer`, and sets no cookie; the page
+  reads no token and no cookie, and logs no field of the request. Its settings, not secrets, are read at each
+  request: `CheckPage__ReturnUris__<n>__ClientId` and `CheckPage__ReturnUris__<n>__Uri`, one entry per return URI,
+  each naming its client (`saasbtp-field`, `saasbtp-web`), each `Uri` an absolute `https` URI without a fragment,
+  in printable ASCII (punycode host, percent-encoded path), and never an OAuth redirect URI (ADR-ARCH-059 decision
+  7). A return URI on the origin and path of a redirect URI, compared parsed, whatever the case, a default port, a
+  query or a trailing slash, is never accepted, and each request on it logs a Warning naming
+  `CheckPage:ReturnUris`: the redirect URIs of `Identity__FieldClient__RedirectUri` and
+  `Identity__WebClient__RedirectUri`, and, with a database, every redirect URI the store holds, read at each
+  request in a unit of work of its own, so that a client an earlier start wrote, whose settings were since removed,
+  is still refused. A store that cannot be read answers 500 with no body. With no entry, every request is refused;
+  with an entry that breaks the rule, every request answers 500 with no body and a Warning naming the setting.
+  Without `Turnstile__SiteKey`, the page answers 500 with no body and a Warning naming the setting; a post with a
+  token is still returned, the site key being the page's alone. The staging values are set by the sub-issues that
+  own each return URI. The widget's mode, Managed, is a setting of the environment's one widget in Cloudflare's
+  dashboard, not of the page.
 - The delivery port (ADR-ARCH-045) reads three groups, from the `saas-btp-identity` Doppler project
   in a deployment, and checks them when the host starts, naming the setting and never its value:
   - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and

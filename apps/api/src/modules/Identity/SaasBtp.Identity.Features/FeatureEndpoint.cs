@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using SaasBtp.Identity.Features.CheckPage;
 using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
@@ -38,4 +39,7 @@ internal static class FeatureEndpoint
     /// the host's root route builder (#318).
     /// </summary>
     public static IEndpointRouteBuilder MapPassThrough(this IEndpointRouteBuilder endpoints) => endpoints.MapSignInPages();
+
+    /// <summary>Maps the Turnstile check page, unversioned, on the host's root route builder (#317).</summary>
+    public static IEndpointRouteBuilder MapCheckPage(this IEndpointRouteBuilder endpoints) => endpoints.MapCheck();
 }

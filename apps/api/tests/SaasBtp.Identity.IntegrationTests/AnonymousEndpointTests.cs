@@ -19,6 +19,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/.well-known/openid-configuration",
         "/api/v1/operator",
         "/api/v1/sign-in/codes",
+        "/check",
         "/connect/authorize",
         "/connect/token",
         "/health/live",
@@ -105,6 +106,9 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             (HttpMethod.Get, "/.well-known/openid-configuration", HttpStatusCode.OK),
             (HttpMethod.Get, "/api/v1/operator", HttpStatusCode.OK),
             (HttpMethod.Post, "/api/v1/sign-in/codes", HttpStatusCode.BadRequest),
+            // The check page, with no return URI configured on this host: refused, never challenged (#317).
+            (HttpMethod.Get, "/check?client_id=saasbtp-field&return_uri=https%3A%2F%2Ffield.example.test%2Fcontacts%2Fcheck", HttpStatusCode.BadRequest),
+            (HttpMethod.Post, "/check", HttpStatusCode.BadRequest),
             (HttpMethod.Get, Authorization(), HttpStatusCode.OK),
             (HttpMethod.Post, "/connect/token", HttpStatusCode.BadRequest),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),

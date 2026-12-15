@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
 using SaasBtp.Identity.Adapters.Caller;
+using SaasBtp.Identity.Adapters.CheckPage;
 using SaasBtp.Identity.Adapters.Codes;
 using SaasBtp.Identity.Adapters.Contacts;
 using SaasBtp.Identity.Adapters.Delivery;
@@ -125,8 +126,12 @@ public static class IdentityModule
     /// key; the host refuses to start when that key and its own environment differ (<c>Program.cs</c>).
     /// </para>
     /// <para>
-    /// In both cases it also registers the handler of the operator's contact information, the module's
-    /// one slice, which reads the <c>Messages</c> settings and needs no database (#393).
+    /// In both cases it also registers the handler of the operator's contact information, which reads the
+    /// <c>Messages</c> settings and needs no database (#393), and the Turnstile check page (#317): its handler, its
+    /// return URIs, read from <c>CheckPage:ReturnUris</c> at each request, the widget's site key,
+    /// <c>Turnstile:SiteKey</c>, read at each use, which the sign-in pages also read, and its rendering
+    /// (ADR-ARCH-071). The redirect URIs the store holds, which the page refuses too, are read from the store with a
+    /// database, and are none without.
     /// </para>
     /// </remarks>
     /// <param name="services">The identity host's service collection.</param>
@@ -182,12 +187,23 @@ public static class IdentityModule
         services.AddDelivery(configuration, environmentName);
 
         // The slices' handlers (ADR-ARCH-034 decision 2): the operator's contact information reads the
-        // delivery's settings above and needs no database.
+        // delivery's settings above and needs no database; the Turnstile check page (#317) reads the store's
+        // redirect URIs when there is one.
         services.AddFeatures();
+
+        // The check page's ports (#317): its return URIs and the widget's site key, each read from the configuration
+        // at each use, so that the host starts without them, and its rendering (ADR-ARCH-071). The sign-in pages read
+        // the same site key. Nothing else registers any of them.
+        services.AddSingleton<ICheckReturnUris>(new ConfiguredCheckReturnUris(configuration));
+        services.AddSingleton<ICheckPageRenderer, RazorCheckPageRenderer>();
+        services.AddSingleton<ITurnstileWidget>(new TurnstileWidget(configuration));
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
+            // No store, so no redirect URI the check page must refuse beyond its settings' (#317). The store's
+            // is registered with the persistence below, never both.
+            services.AddSingleton<IStoredRedirectUris, NoStoredRedirectUris>();
             return services;
         }
 
@@ -211,8 +227,8 @@ public static class IdentityModule
     /// Maps the routes of the Identity module's slices, each explicitly: under <c>/api/v1</c>, the group of
     /// the OpenAPI document <c>v1</c>, the anonymous ones of contract.md §3.1, each declared so, and the
     /// signed-in ones of its §3.2, which the host's fallback policy protects (ADR-ARCH-057 decision 3); and,
-    /// unversioned, the sign-in pages in the pass-through of OpenIddict's authorization endpoint (#318),
-    /// anonymous and absent from the document. The host maps them in every run, the generation of its
+    /// unversioned, anonymous and absent from the document, the Turnstile check page (#317) and the sign-in pages in
+    /// the pass-through of OpenIddict's authorization endpoint (#318). The host maps them in every run, the generation of its
     /// OpenAPI document included, where the module is not registered.
     /// </summary>
     /// <param name="endpoints">The identity host's root route builder.</param>
@@ -222,6 +238,7 @@ public static class IdentityModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         endpoints.MapGroup("/api/v1").WithGroupName("v1").MapFeatures();
+        endpoints.MapCheckPage();
         return endpoints.MapPassThrough();
     }
 
@@ -324,16 +341,18 @@ public static class IdentityModule
         services.AddScoped<SessionsToEnd>();
 
         // The sign-in pages' ports (#318): the authorization request and its sign-in, the flow's protection
-        // under the host's keys, held in memory by its one instance, the widget's site key and the pages'
-        // rendering (ADR-ARCH-071); and the handler that keeps the pages' fields out of the server's log.
-        // Nothing else registers any of them.
+        // under the host's keys, held in memory by its one instance, and the pages' rendering (ADR-ARCH-071); and
+        // the handler that keeps the pages' fields out of the server's log. The widget's site key is registered
+        // with the check page's ports, which need no database. Nothing else registers any of them.
         services.AddScoped<IAuthorizationPass, AuthorizationPass>();
+        // The redirect URIs the store holds, which the check page refuses as return URIs (#317, ADR-ARCH-059
+        // decision 7); without a database, NoStoredRedirectUris is registered instead.
+        services.AddScoped<IStoredRedirectUris, StoredRedirectUris>();
         // #276's handlers for the account a creation just made (#319, ADR-ARCH-073), each in a scope of its own
         // with that account as its caller: not a second ICaller, which stays TokenCaller alone.
         services.AddSingleton<ICreationContacts, CreationContacts>();
         services.AddSingleton<ISignInPageRenderer, RazorSignInPageRenderer>();
         services.AddSingleton<ISignInFlowProtection, SignInFlowProtection>();
-        services.AddSingleton<ITurnstileWidget>(new TurnstileWidget(configuration));
         foreach (var descriptor in new[]
                  {
                      RefreshCheck.Descriptor, SessionCheck.Descriptor, SessionDeadline.Descriptor, TokenPresentedAgain.Descriptor,
