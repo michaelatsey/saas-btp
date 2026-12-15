@@ -301,7 +301,8 @@ public sealed class PersonTokenTests(ReadinessDatabase database) : IClassFixture
 
         Assert.Equal(HttpStatusCode.OK, answer.Status);
         using var document = JsonDocument.Parse(answer.Body);
-        Assert.Equal(["contacts"], document.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["contacts", "factor"], document.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("factor").ValueKind);
         Assert.Equal(
             new[] { ("email", email, true), ("phone", phone, true) }.Order(),
             document.RootElement.GetProperty("contacts").EnumerateArray().Select(contact =>

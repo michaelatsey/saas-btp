@@ -23,6 +23,7 @@ using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.Sessions;
 using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
@@ -284,6 +285,14 @@ public static class IdentityModule
         services.AddScoped<ICodeHasher, PasswordCodeHasher>();
         services.AddScoped<IssueCodeHandler>();
         services.AddScoped<VerifyCodeHandler>();
+
+        // The stronger factor (ADR-ARCH-048 decision 1, #278): Identity's recovery-code API on a manager and a
+        // store of their own types, over the same context and the IPasswordHasher<AccountUser> AddIdentityCore
+        // registers. The container's UserManager<AccountUser> and IUserStore<AccountUser> stay Identity's: none
+        // is replaced. Nothing else registers any of them.
+        services.AddScoped<FactorCodeStore>();
+        services.AddScoped<FactorCodeManager>();
+        services.AddScoped<IFactorStore, FactorStore>();
 
         // The units of work of a sign-in code request (#395), each in a scope of its own from the root,
         // and the request's handler, whose ports need the database (FeatureRegistration). Nothing else

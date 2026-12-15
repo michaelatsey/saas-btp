@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
@@ -15,8 +16,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// OpenIddict's applications, authorizations, scopes and tokens, with <c>Guid</c> keys, and the
 /// accounts' contacts (<see cref="ContactRecord"/>), the accepted Turnstile tokens
 /// (<see cref="TurnstileTokenRecord"/>), the daily ceiling counts (<see cref="DailyCodeCountRecord"/>), the
-/// code challenges (<see cref="CodeChallengeRecord"/>), and the notices with their sends and daily counts
-/// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>). It never
+/// code challenges (<see cref="CodeChallengeRecord"/>), the notices with their sends and daily counts
+/// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>), and the
+/// stronger factor with its codes (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
 /// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
 /// </summary>
@@ -58,6 +60,8 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new NoticeConfiguration());
         builder.ApplyConfiguration(new NoticeSendConfiguration());
         builder.ApplyConfiguration(new DailyNoticeCountConfiguration());
+        builder.ApplyConfiguration(new FactorConfiguration());
+        builder.ApplyConfiguration(new FactorCodeConfiguration());
 
         StoreNames.Apply(builder);
     }

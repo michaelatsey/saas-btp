@@ -5,6 +5,7 @@ using OpenIddict.EntityFrameworkCore.Models;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
@@ -16,8 +17,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// (<c>0007__identity__create_contacts_and_account_audit.sql</c>), of the accepted Turnstile tokens
 /// (<c>0008__identity__create_turnstile_tokens.sql</c>), of the daily ceiling counts
 /// (<c>0011__identity__create_daily_code_counts.sql</c>), of the code challenges
-/// (<c>0012__identity__create_code_challenges.sql</c>) and of the notices, their sends and their daily
-/// counts (<c>0013__identity__create_notices.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
+/// (<c>0012__identity__create_code_challenges.sql</c>), of the notices, their sends and their daily
+/// counts (<c>0013__identity__create_notices.sql</c>) and of the stronger factor and its codes
+/// (<c>0014__identity__create_factor.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
 /// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
 /// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
 /// every column, key, foreign key and index name from it, so that a column the libraries add is
@@ -56,6 +58,8 @@ internal static class StoreNames
         [typeof(NoticeRecord)] = "notices",
         [typeof(NoticeSendRecord)] = "notice_sends",
         [typeof(DailyNoticeCountRecord)] = "daily_notice_counts",
+        [typeof(FactorRecord)] = "factors",
+        [typeof(FactorCodeRecord)] = "factor_codes",
     };
 
     /// <summary>

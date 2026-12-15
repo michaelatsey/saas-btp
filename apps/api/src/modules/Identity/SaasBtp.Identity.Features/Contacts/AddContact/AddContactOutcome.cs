@@ -30,6 +30,13 @@ internal abstract record AddContactOutcome
     /// <param name="RetryAt">The lock's end.</param>
     internal sealed record Locked(DateTimeOffset RetryAt) : AddContactOutcome;
 
+    /// <summary>
+    /// 403: after a correct code, the account has a stronger factor, whose proof the addition requires (#279);
+    /// nothing written but the failure count's return to zero, the code not used, no notice (the maintainer's
+    /// direction on #278).
+    /// </summary>
+    internal sealed record StrongerAuthenticationRequired : AddContactOutcome;
+
     /// <summary>409: after a correct code, another account holds the contact; neither account changes.</summary>
     internal sealed record BelongsToAnother : AddContactOutcome;
 

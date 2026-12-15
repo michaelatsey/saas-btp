@@ -14,7 +14,8 @@ namespace SaasBtp.Identity.Features.Contacts.AddContact;
 /// <c>POST /api/v1/me/contacts</c>, add a contact with its code (contract.md §3.2; #276): 201 with the contact,
 /// with no <c>Location</c>, since no endpoint reads one contact; 422 for a wrong code, 410 for an expired or
 /// replaced one, 429 with <c>Retry-After</c> for a lock, each as at sign-in and the same whether or not another
-/// account holds the contact; 409 once the code is correct and another account holds it; 400 for a body it
+/// account holds the contact; 403 once the code is correct and the account has a stronger factor (#278); 409 once
+/// the code is correct and another account holds it; 400 for a body it
 /// cannot read; the answers of every signed-in operation (<see cref="SignedInEndpoint"/>).
 /// </summary>
 internal static class AddContactEndpoint
@@ -24,6 +25,9 @@ internal static class AddContactEndpoint
 
     /// <summary>The 410's title (ADR-ARCH-057 decision 6).</summary>
     public const string ExpiredTitle = "The code has expired.";
+
+    /// <summary>The 403's title (contract.md §3.2).</summary>
+    public const string StrongerAuthenticationTitle = "Stronger authentication is required.";
 
     /// <summary>The 409's title (contract.md §3.2).</summary>
     public const string BelongsTitle = "The contact belongs to another account.";
@@ -41,6 +45,7 @@ internal static class AddContactEndpoint
             .WithTags("Contacts")
             .Produces<ContactResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status410Gone)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
@@ -97,6 +102,9 @@ internal static class AddContactEndpoint
                     RetryAfter.Seconds(clock.GetUtcNow(), locked.RetryAt).ToString(CultureInfo.InvariantCulture);
                 return TypedResults.Problem(
                     statusCode: StatusCodes.Status429TooManyRequests, title: RequestSignInCodeEndpoint.TooManyAttemptsTitle);
+
+            case AddContactOutcome.StrongerAuthenticationRequired:
+                return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: StrongerAuthenticationTitle);
 
             case AddContactOutcome.BelongsToAnother:
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: BelongsTitle);

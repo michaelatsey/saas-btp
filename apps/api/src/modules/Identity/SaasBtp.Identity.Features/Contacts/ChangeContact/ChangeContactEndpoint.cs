@@ -12,7 +12,8 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 /// <summary>
 /// <c>POST /api/v1/me/contacts/changes</c>, change a contact for another with the codes of both (contract.md §3.2;
 /// #277): 200 with the contacts; 403 "The contact must be proved." without the former contact's code, or when the
-/// account does not hold it; 409 "The contact belongs to another account." once both codes are correct and another
+/// account does not hold it; 403 "Stronger authentication is required." once both codes are correct and the account
+/// has a stronger factor (#278); 409 "The contact belongs to another account." once both codes are correct and another
 /// account holds the new one; 422 for a wrong code or a field at fault, naming it, 410 for an expired or replaced
 /// code, 429 with <c>Retry-After</c> for a lock, each as at sign-in and the same for every contact; 400 for a body
 /// it cannot read; the answers of every signed-in operation (<see cref="SignedInEndpoint"/>).
@@ -70,6 +71,8 @@ internal static class ChangeContactEndpoint
             ChangeContactOutcome.Changed changed => TypedResults.Ok(ContactsResponse.Of(changed.Account)),
             ChangeContactOutcome.Unchanged unchanged => TypedResults.Ok(ContactsResponse.Of(unchanged.Account)),
             ChangeContactOutcome.NotProved => RemoveContactEndpoint.MustBeProved(),
+            ChangeContactOutcome.StrongerAuthenticationRequired => TypedResults.Problem(
+                statusCode: StatusCodes.Status403Forbidden, title: AddContactEndpoint.StrongerAuthenticationTitle),
             ChangeContactOutcome.BelongsToAnother => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: AddContactEndpoint.BelongsTitle),
             ChangeContactOutcome.Unusable unusable => RemoveContactEndpoint.Unusable(unusable.ContactFields, unusable.CodeFields),
             ChangeContactOutcome.Wrong wrong => RemoveContactEndpoint.Wrong(wrong.Field),
