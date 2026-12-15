@@ -13,7 +13,8 @@ W="$(mktemp -d)"; F="$W/fixtures"; mkdir -p "$F"
 export RUN_LOG_DIR="$W/runlog"   # keep the run record log of the tests out of the repository (#371)
 made_codex_dir=0; made_fixtures=0; made_worktree=0
 cleanup() {
-  rm -f "$REPO/review-guard-fixture.tmp" "$REPO/rel-out.json" "$REPO/guard-record" "$REPO/review-ids-fixture.ids"
+  rm -f "$REPO/review-guard-fixture.tmp" "$REPO/rel-out.json" "$REPO/guard-record" "$REPO/review-ids-fixture.ids" \
+    "$REPO/review-mark-fixture.in" "$REPO/review-mark-fixture.in.markers"
   [ "$made_fixtures" -eq 1 ] && rm -f "$REPO/.env.review-fixture" "$REPO/review-copy-fixture.tmp" "$REPO/review-link-fixture.tmp"
   [ "$made_codex_dir" -eq 1 ] && rm -rf "$REPO/.codex"
   [ "$made_worktree" -eq 1 ] && { git -C "$REPO" worktree remove --force "$W/wt" 2>/dev/null; git -C "$REPO" worktree prune; }
@@ -714,6 +715,75 @@ rv o-all.json approve '[]' '[]' '[["O1","resolved"],["O2","resolved"],["O3","res
 : > "$W/98-empty.ids"
 bash "$R" check "$F/o-all.json" "$W/98-empty.ids" >"$W/98a.log" 2>&1; expect "check: answers against an empty file" 5 $?
 bash "$R" check "$F/o-all.json" "$W/92.ids" >"$W/98b.log" 2>&1; expect "check: answers against the file idsfile wrote" 0 $?
+
+# 99-107. issue #446: a reviewer reads its input from a file that review.sh marks; each
+# reviewer returns the read markers it read, in order, and check compares them (ADR-ORG-013)
+seq -f 'input line %g' 450 > "$W/m.in"; cp "$W/m.in" "$W/m.orig"
+# 99. mark: one marker after every 200 lines and one at the end, each on its own line
+bash "$R" mark "$W/m.in" >"$W/99.log" 2>&1; expect "mark: a 450-line input" 0 $?
+ok "mark: three markers for 450 lines" '[ "$(grep -c . "$W/m.in.markers" 2>/dev/null)" = 3 ]'
+ok "mark: markers are read-marker-<ten digits>" '[ -s "$W/m.in.markers" ] && ! grep -vqxE "read-marker-[0-9]{10}" "$W/m.in.markers"'
+ok "mark: markers are distinct" '[ "$(sort -u "$W/m.in.markers" | grep -c .)" = 3 ]'
+ok "mark: markers in the input, in order, after lines 200, 400 and at the end" \
+  '[ "$(grep -nxE "read-marker-[0-9]{10}" "$W/m.in" | cut -d: -f1 | paste -sd, -)" = "201,402,453" ] && cmp -s <(grep -xE "read-marker-[0-9]{10}" "$W/m.in") "$W/m.in.markers"'
+ok "mark: the input otherwise unchanged" 'cmp -s <(grep -vxE "read-marker-[0-9]{10}" "$W/m.in") "$W/m.orig"'
+# 100. a marked input is still sendable: no secret shape, no finding identifier
+bash "$R" scan "$W/m.in" >"$W/100a.log" 2>&1; expect "mark: marked input passes scan" 0 $?
+bash "$R" noids "$W/m.in" >"$W/100b.log" 2>&1; expect "mark: marked input passes noids" 0 $?
+# 101. mark: a short input gets its end marker; two inputs get different markers
+printf 'one line\n' > "$W/m1.in"; printf 'one line\n' > "$W/m2.in"
+bash "$R" mark "$W/m1.in" >/dev/null 2>&1; bash "$R" mark "$W/m2.in" >/dev/null 2>&1
+ok "mark: one marker for a one-line input" '[ "$(grep -c . "$W/m1.in.markers" 2>/dev/null)" = 1 ] && [ "$(tail -1 "$W/m1.in")" = "$(cat "$W/m1.in.markers")" ]'
+ok "mark: markers differ between inputs" '[ -s "$W/m1.in.markers" ] && ! cmp -s "$W/m1.in.markers" "$W/m2.in.markers"'
+# 102. mark refuses an input already marked, a missing input, an input inside the repository
+cp "$W/m.in" "$W/m.again"
+bash "$R" mark "$W/m.in" >"$W/102a.log" 2>&1; expect "mark: already marked (markers file)" 2 $?
+ok "mark: an already marked input left as it was" 'cmp -s "$W/m.in" "$W/m.again"'
+cp "$W/m.in" "$W/m-copy.in"
+bash "$R" mark "$W/m-copy.in" >"$W/102b.log" 2>&1; expect "mark: already marked (marker lines)" 2 $?
+ok "mark: no markers file for a refused input" '[ ! -e "$W/m-copy.in.markers" ]'
+bash "$R" mark "$W/no-such.in" >"$W/102c.log" 2>&1; expect "mark: missing input" 2 $?
+printf 'x\n' > "$REPO/review-mark-fixture.in"
+bash "$R" mark "$REPO/review-mark-fixture.in" >"$W/102d.log" 2>&1; expect "mark: input inside the repository" 2 $?
+ok "mark: nothing written in the repository" '[ ! -e "$REPO/review-mark-fixture.in.markers" ] && [ "$(cat "$REPO/review-mark-fixture.in")" = x ]'
+rm -f "$REPO/review-mark-fixture.in" "$REPO/review-mark-fixture.in.markers"
+# 103. check --markers: the markers read, every one and in order -> 0
+mk_out() { jq --slurpfile m <(jq -R . "$2") '. + {read_markers: $m}' "$F/valid-approve.json" > "$1"; }
+jq_out() { jq "$2" "$F/valid-approve.json" > "$1"; }
+mk_out "$W/m-ok.json" "$W/m.in.markers"
+bash "$R" check "$W/m-ok.json" --markers "$W/m.in.markers" >"$W/103.log" 2>&1; expect "check --markers: every marker, in order" 0 $?
+ok "check --markers: says how many markers matched" 'grep -qF "read markers: 3 of 3" "$W/103.log"'
+# 104. check --markers: a marker missing, two swapped, one extra, none -> 5
+m1="$(sed -n 1p "$W/m.in.markers")"; m2="$(sed -n 2p "$W/m.in.markers")"; m3="$(sed -n 3p "$W/m.in.markers")"
+jq_out "$W/m-miss.json" ". + {read_markers: [\"$m1\", \"$m3\"]}"
+jq_out "$W/m-swap.json" ". + {read_markers: [\"$m2\", \"$m1\", \"$m3\"]}"
+jq_out "$W/m-extra.json" ". + {read_markers: [\"$m1\", \"$m2\", \"$m3\", \"read-marker-0000000000\"]}"
+jq_out "$W/m-none.json" ". + {read_markers: []}"
+for c in miss swap extra none; do
+  bash "$R" check "$W/m-$c.json" --markers "$W/m.in.markers" >"$W/104-$c.log" 2>&1; expect "check --markers: $c" 5 $?
+done
+ok "check --markers: says the markers differ" 'grep -qF "INVALID read markers" "$W/104-miss.log"'
+# 105. check --markers with identifiers, and usage
+jq --slurpfile m <(jq -R . "$W/m.in.markers") '. + {read_markers: $m, resolutions: [{finding_id: "O1", status: "resolved", evidence: "e"}, {finding_id: "O2", status: "resolved", evidence: "e"}, {finding_id: "O3", status: "resolved", evidence: "e"}]}' "$F/valid-approve.json" > "$W/m-ids.json"
+bash "$R" check "$W/m-ids.json" "$W/92.ids" --markers "$W/m.in.markers" >"$W/105a.log" 2>&1; expect "check: identifiers and markers" 0 $?
+bash "$R" check "$W/m-ok.json" --markers "$W/no-such.markers" >"$W/105b.log" 2>&1; expect "check --markers: missing markers file" 2 $?
+bash "$R" check "$W/m-ok.json" --markers >"$W/105c.log" 2>&1; expect "check --markers: no file named" 2 $?
+# 106. the schema requires read_markers: an output without them is refused
+jq 'del(.read_markers)' "$W/m-ok.json" > "$W/m-absent.json"
+bash "$R" check "$W/m-absent.json" >"$W/106.log" 2>&1; expect "check: output without read_markers" 5 $?
+# 107. codex: a marked input -> its output's markers are compared
+cp "$W/clean.in" "$W/cm.in"; bash "$R" mark "$W/cm.in" >/dev/null 2>&1
+mk_out "$W/cm-ok.json" "$W/cm.in.markers"
+cat > "$W/bin/codex" <<STUB
+#!/usr/bin/env bash
+case "\$1" in --version) echo "codex-cli 0.0.0-stub";; login) echo "Logged in using ChatGPT";;
+  *) out=""; while [ \$# -gt 0 ]; do [ "\$1" = "-o" ] && out="\$2"; shift; done
+     cp "\${STUB_OUT:?}" "\$out";; esac
+STUB
+chmod +x "$W/bin/codex"
+STUB_OUT="$W/cm-ok.json" PATH="$W/bin:$PATH" bash "$R" codex "$W/cm.in" "$W/cm-out1.json" "$W/cm1" >"$W/107a.log" 2>&1; expect "codex: marked input, markers returned" 0 $?
+STUB_OUT="$W/m-none.json" PATH="$W/bin:$PATH" bash "$R" codex "$W/cm.in" "$W/cm-out2.json" "$W/cm2" >"$W/107b.log" 2>&1; expect "codex: marked input, no markers returned" 5 $?
+ok "codex: the input's markers file was used" 'grep -qF "INVALID read markers" "$W/107b.log"'
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
