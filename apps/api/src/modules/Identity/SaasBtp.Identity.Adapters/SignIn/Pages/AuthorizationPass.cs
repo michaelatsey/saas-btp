@@ -13,7 +13,8 @@ namespace SaasBtp.Identity.Adapters.SignIn.Pages;
 /// The sign-in pages' authorization request (#318): the request OpenIddict's server extracted and validated
 /// for the current HTTP request, read through <see cref="IHttpContextAccessor"/>, and the sign-in through
 /// <see cref="AuthorizationSignIn"/>, whose principal is signed in to the server's scheme, which writes the
-/// redirect with the authorization code (ADR-ARCH-059 decision 4).
+/// redirect with the authorization code (ADR-ARCH-059 decision 4); after a creation, the redirect only once the
+/// creation flow ends (#319, ADR-ARCH-073).
 /// </summary>
 internal sealed class AuthorizationPass(IHttpContextAccessor accessor, AuthorizationSignIn signIn) : IAuthorizationPass
 {
@@ -34,7 +35,7 @@ internal sealed class AuthorizationPass(IHttpContextAccessor accessor, Authoriza
     }
 
     /// <inheritdoc />
-    public async Task<SignInWithCodeOutcome?> SignInAsync(
+    public async Task<SignInPass> SignInAsync(
         string contact, string? code, DateTimeOffset issuedAt, CreationAnswer answer, CancellationToken cancellationToken)
     {
         var result = await signIn.SignInAsync(Request(), contact, code, answer, issuedAt, cancellationToken).ConfigureAwait(false);
@@ -42,14 +43,31 @@ internal sealed class AuthorizationPass(IHttpContextAccessor accessor, Authoriza
         {
             case AuthorizationSignInResult.Completed completed:
                 await Context().SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, completed.Principal).ConfigureAwait(false);
-                return null;
+                return SignInPass.SignedIn.Instance;
+
+            case AuthorizationSignInResult.Created created:
+                return new SignInPass.Created(created.Person);
 
             case AuthorizationSignInResult.Answered answered:
-                return answered.Outcome;
+                return new SignInPass.Answered(answered.Outcome);
 
             default:
                 throw new InvalidOperationException("A sign-in came to a result the pages do not answer.");
         }
+    }
+
+    /// <inheritdoc />
+    public Task<bool> IsCreationOpenAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        signIn.IsCreationOpenAsync(person, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<bool> CompleteCreationAsync(SignedInPerson person, CancellationToken cancellationToken)
+    {
+        if (await signIn.CompleteCreationAsync(Request(), person, cancellationToken).ConfigureAwait(false) is not { } principal)
+            return false;
+
+        await Context().SignInAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, principal).ConfigureAwait(false);
+        return true;
     }
 
     private HttpContext Context() =>

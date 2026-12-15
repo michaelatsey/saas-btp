@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Identity.Features.Contacts.RequestCode;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
@@ -86,7 +87,46 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
                 [Form(declined.Flow, SignInPagesHandler.ContactStep, SignInPageTexts.OtherContact)],
                 footer),
 
-            SignInPage.NoLongerValid => new SignInDocument(SignInPageTexts.Title, null, null, SignInPageTexts.NoLongerValid, [], footer),
+            // Right after a creation (#319): every form carries the created value.
+            SignInPage.SecondContactOffer offer => new SignInDocument(
+                SignInPageTexts.Title,
+                null,
+                offer.PhoneOnly ? SignInPageTexts.PhoneOnly : null,
+                SignInPageTexts.SecondContactOffered,
+                [
+                    Form(offer.Flow, SignInPagesHandler.AddStep, SignInPageTexts.Add, own: [new("created", offer.Created)]),
+                    Form(offer.Flow, SignInPagesHandler.LaterStep, SignInPageTexts.Later, own: [new("created", offer.Created)]),
+                ],
+                footer),
+
+            SignInPage.SecondContact second => new SignInDocument(
+                SignInPageTexts.Title,
+                SignInPageTexts.WidgetScript,
+                Alert(second.Notice),
+                SignInPageTexts.AddingContact,
+                [
+                    Form(second.Flow, SignInPagesHandler.SecondRequestStep, SignInPageTexts.RequestCode,
+                        contact: new ContactField(SignInPageTexts.ContactLabel, second.Value),
+                        widget: new TurnstileField(answer.SiteKey ?? string.Empty, RequestContactCodeHandler.NewContactCodeAction),
+                        own: [new("created", second.Created)]),
+                    Form(second.Flow, SignInPagesHandler.LaterStep, SignInPageTexts.Later, own: [new("created", second.Created)]),
+                ],
+                footer),
+
+            SignInPage.SecondCode code => new SignInDocument(
+                SignInPageTexts.Title,
+                null,
+                Alert(code.Notice),
+                null,
+                [
+                    Form(code.Flow, SignInPagesHandler.SecondVerifyStep, SignInPageTexts.Verify,
+                        code: new CodeField(SignInPageTexts.CodeLabel), own: [new("created", code.Created)]),
+                    Form(code.Flow, SignInPagesHandler.AddStep, SignInPageTexts.NewCode, own: [new("created", code.Created)]),
+                    Form(code.Flow, SignInPagesHandler.LaterStep, SignInPageTexts.Later, own: [new("created", code.Created)]),
+                ],
+                footer),
+
+            SignInPage.NoLongerValid =>new SignInDocument(SignInPageTexts.Title, null, null, SignInPageTexts.NoLongerValid, [], footer),
 
             _ => throw new InvalidOperationException($"The pages render no {answer.Page.GetType().Name}."),
         };

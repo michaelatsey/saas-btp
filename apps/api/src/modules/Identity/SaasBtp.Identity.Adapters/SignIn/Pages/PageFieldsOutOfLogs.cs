@@ -7,14 +7,14 @@ namespace SaasBtp.Identity.Adapters.SignIn.Pages;
 /// <summary>
 /// Removes the sign-in pages' own fields from the authorization request OpenIddict's server extracted
 /// (#318; contract.md section 6), right after its extraction and before the server logs the request it
-/// received: the contact, the code, the Turnstile token, the flow and the ticket never reach a log, and the
+/// received: the contact, the code, the Turnstile token, the flow, the ticket and the creation never reach a log, and the
 /// request the server validates holds only OAuth parameters. The pages read their fields from the form.
 /// </summary>
 internal sealed class PageFieldsOutOfLogs : IOpenIddictServerHandler<ExtractAuthorizationRequestContext>
 {
     /// <summary>The pages' fields.</summary>
     public static readonly IReadOnlyList<string> Fields =
-        ["step", "flow", "contact", "cf-turnstile-response", "code", "ticket", "creation"];
+        ["step", "flow", "contact", "cf-turnstile-response", "code", "ticket", "creation", "created"];
 
     /// <summary>The handler's descriptor: right after OpenIddict's extraction from the GET or the POST.</summary>
     public static OpenIddictServerHandlerDescriptor Descriptor { get; } =

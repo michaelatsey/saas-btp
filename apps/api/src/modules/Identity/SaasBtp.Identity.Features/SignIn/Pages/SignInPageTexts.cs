@@ -35,6 +35,25 @@ internal static class SignInPageTexts
     /// <summary>contract.md §7, the code messages' sentence on the operator, shown on every page.</summary>
     public const string OperatorSentence = "L'opérateur ne vous demandera jamais un code : {tél}, {e-mail}.";
 
+    /// <summary>contract.md §7, « Second contact offered » (BP002-D2), shown right after a creation (#319).</summary>
+    public const string SecondContactOffered =
+        "Ajoutez un second contact : il vous permettra de récupérer votre compte si vous perdez le premier.";
+
+    /// <summary>contract.md §7, « Phone-only notice » (BP002-D2), with the offer when the only contact is a phone number.</summary>
+    public const string PhoneOnly =
+        "Votre compte n'a qu'un numéro de téléphone. Quiconque détient ce numéro peut se connecter à votre compte, et si vous le perdez, seule la récupération assistée par l'opérateur vous y ramènera. Ajoutez une adresse e-mail ou un second numéro. Vous pouvez aussi créer des codes de secours, qui ne dépendent d'aucun numéro.";
+
+    /// <summary>contract.md §7, « Adding a contact » (BP002-R6), shown before the second contact is entered.</summary>
+    public const string AddingContact =
+        "N'ajoutez qu'un contact que vous seul contrôlez : quiconque le contrôle pourra se connecter à votre compte. N'ajoutez jamais le numéro d'un proche ou d'un collègue.";
+
+    /// <summary>contract.md §7, « Contact held by another account » (BP002-AC-24, INV-ACCESS-10).</summary>
+    public const string HeldByAnother = "Ce contact appartient déjà à un autre compte : il n'a pas été ajouté.";
+
+    public const string Add = "Ajouter";
+
+    public const string Later = "Plus tard";
+
     public const string Title = "Connexion";
 
     public const string ContactLabel = "Téléphone mobile ou adresse e-mail";

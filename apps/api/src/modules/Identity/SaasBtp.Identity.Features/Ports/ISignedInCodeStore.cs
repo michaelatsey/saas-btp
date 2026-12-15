@@ -50,10 +50,16 @@ internal interface ISignedInCodeStore
     /// <param name="contact">The contact, read by <see cref="ContactReader.Read"/>.</param>
     /// <param name="passedToken">The token Siteverify passed for this request, or null when none did or none was asked.</param>
     /// <param name="client">The client's address, for the per-IP permit.</param>
+    /// <param name="newContactOnly">
+    /// Whether only a contact the account does not hold is accepted, as for the sign-in pages' creation flow (#319,
+    /// ADR-ARCH-073): a contact the account holds when the recording reads it is then refused as a failed check,
+    /// rolled back, before any permit.
+    /// </param>
     /// <param name="cancellationToken">The host's stop, not the request's.</param>
     /// <returns>What the recording came to, committed, or null when the caller's session has ended: nothing written.</returns>
     Task<SignedInRecording?> RecordAsync(
-        SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, CancellationToken cancellationToken = default);
+        SignedInPerson person, Contact contact, string? passedToken, IPAddress? client, bool newContactOnly,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>What <see cref="ISignedInCodeStore.CheckAsync"/> read.</summary>

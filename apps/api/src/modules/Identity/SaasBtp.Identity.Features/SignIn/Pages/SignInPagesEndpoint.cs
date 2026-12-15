@@ -64,7 +64,7 @@ internal static partial class SignInPagesEndpoint
                     : FormCollection.Empty;
                 posted = new PostedStep(
                     Field(form, "step"), Field(form, "flow"), Field(form, "contact"), Field(form, "cf-turnstile-response"),
-                    Field(form, "code"), Field(form, "ticket"), Field(form, "creation"));
+                    Field(form, "code"), Field(form, "ticket"), Field(form, "creation"), Field(form, "created"));
             }
 
             var answer = await handler.HandleAsync(posted, context.Connection.RemoteIpAddress, requestAborted, hostStopped).ConfigureAwait(false);
@@ -86,7 +86,13 @@ internal static partial class SignInPagesEndpoint
             response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
             response.Headers["Referrer-Policy"] = "no-referrer";
             response.Headers.XContentTypeOptions = "nosniff";
-            if (answer.Page is SignInPage.Contact { RetryAfterSeconds: { } seconds })
+            var retryAfter = answer.Page switch
+            {
+                SignInPage.Contact contact => contact.RetryAfterSeconds,
+                SignInPage.SecondContact second => second.RetryAfterSeconds,
+                _ => null,
+            };
+            if (retryAfter is { } seconds)
                 response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
             await response.WriteAsync(html, requestAborted).ConfigureAwait(false);
         }

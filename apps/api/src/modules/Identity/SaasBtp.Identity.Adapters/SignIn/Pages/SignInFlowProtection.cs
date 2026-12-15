@@ -22,12 +22,19 @@ namespace SaasBtp.Identity.Adapters.SignIn.Pages;
 /// The ticket is the code and the instant the question was asked, encrypted and authenticated with AES-GCM
 /// under the second key, a fresh random 96-bit nonce each time, the flow value as associated data.
 /// </para>
+/// <para>
+/// The <c>created</c> value (#319, ADR-ARCH-073) is sealed the same way under the second key, with a purpose
+/// label of its own in the associated data, so that a ticket never reads as a creation nor the reverse: the
+/// account, its creation authorization, the creation's instant and, once its code was sent, the second contact.
+/// </para>
 /// </remarks>
 internal sealed class SignInFlowProtection : ISignInFlowProtection
 {
     private const string FlowPurpose = "saasbtp.sign-in-pages.flow.v1";
 
     private const string TicketPurpose = "saasbtp.sign-in-pages.ticket.v1";
+
+    private const string CreationPurpose = "saasbtp.sign-in-pages.created.v1";
 
     private const int NonceSize = 12;
 
@@ -129,7 +136,85 @@ internal sealed class SignInFlowProtection : ISignInFlowProtection
         return new SignInTicket(Encoding.UTF8.GetString(plain, 8, plain.Length - 8), askedAt);
     }
 
-    private static byte[] Associated(string flow) => Encoding.UTF8.GetBytes(TicketPurpose + "\n" + flow);
+    /// <inheritdoc />
+    public string ProtectCreation(SignInCreation creation, string flow)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var contact = creation.Contact is { } value ? Encoding.UTF8.GetBytes(value) : [];
+        var plain = new byte[16 + 16 + 8 + 1 + contact.Length];
+        creation.Account.TryWriteBytes(plain.AsSpan(0, 16), bigEndian: true, out _);
+        creation.Session.TryWriteBytes(plain.AsSpan(16, 16), bigEndian: true, out _);
+        BinaryPrimitives.WriteInt64BigEndian(plain.AsSpan(32), creation.CreatedAt.UtcTicks);
+        plain[40] = creation.Contact is null ? (byte)0 : (byte)1;
+        contact.CopyTo(plain, 41);
+        return Seal(plain, Associated(CreationPurpose, flow));
+    }
+
+    /// <inheritdoc />
+    public SignInCreation? ReadCreation(string? value, string flow)
+    {
+        if (Open(value, Associated(CreationPurpose, flow)) is not { Length: >= 41 } plain || plain[40] > 1 || (plain[40] == 0 && plain.Length != 41))
+            return null;
+
+        var ticks = BinaryPrimitives.ReadInt64BigEndian(plain.AsSpan(32));
+        if (ticks < DateTimeOffset.MinValue.UtcTicks || ticks > DateTimeOffset.MaxValue.UtcTicks)
+            return null;
+
+        return new SignInCreation(
+            new Guid(plain.AsSpan(0, 16), bigEndian: true),
+            new Guid(plain.AsSpan(16, 16), bigEndian: true),
+            new DateTimeOffset(ticks, TimeSpan.Zero),
+            plain[40] == 1 ? Encoding.UTF8.GetString(plain, 41, plain.Length - 41) : null);
+    }
+
+    /// <summary><paramref name="plain"/> encrypted and authenticated under the second key, a fresh nonce first.</summary>
+    private string Seal(byte[] plain, byte[] associated)
+    {
+        var sealedValue = new byte[NonceSize + plain.Length + TagSize];
+        var nonce = sealedValue.AsSpan(0, NonceSize);
+        RandomNumberGenerator.Fill(nonce);
+        using var aes = new AesGcm(_ticketKey, TagSize);
+        aes.Encrypt(nonce, plain, sealedValue.AsSpan(NonceSize, plain.Length), sealedValue.AsSpan(NonceSize + plain.Length), associated);
+        return WebEncoders.Base64UrlEncode(sealedValue);
+    }
+
+    /// <summary>What <paramref name="value"/> seals, or null when it was not sealed by this host for <paramref name="associated"/>.</summary>
+    private byte[]? Open(string? value, byte[] associated)
+    {
+        if (string.IsNullOrEmpty(value))
+            return null;
+
+        byte[] sealedValue;
+        try
+        {
+            sealedValue = WebEncoders.Base64UrlDecode(value);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        if (sealedValue.Length < NonceSize + TagSize)
+            return null;
+
+        var length = sealedValue.Length - NonceSize - TagSize;
+        var plain = new byte[length];
+        try
+        {
+            using var aes = new AesGcm(_ticketKey, TagSize);
+            aes.Decrypt(sealedValue.AsSpan(0, NonceSize), sealedValue.AsSpan(NonceSize, length), sealedValue.AsSpan(NonceSize + length), plain, associated);
+        }
+        catch (AuthenticationTagMismatchException)
+        {
+            return null;
+        }
+
+        return plain;
+    }
+
+    private static byte[] Associated(string flow) => Associated(TicketPurpose, flow);
+
+    private static byte[] Associated(string purpose, string flow) => Encoding.UTF8.GetBytes(purpose + "\n" + flow);
 
     /// <summary>The payload: the opening instant, then, when bound, the issuance and the contact.</summary>
     private static byte[] Payload(SignInFlow flow)

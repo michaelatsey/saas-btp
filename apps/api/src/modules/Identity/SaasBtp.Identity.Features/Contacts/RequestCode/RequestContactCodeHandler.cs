@@ -80,11 +80,12 @@ internal sealed partial class RequestContactCodeHandler(
     /// <param name="accepted">What <see cref="AcceptAsync"/> came to.</param>
     /// <param name="hostStopped">The host's stop, which ends with the host, not with the request.</param>
     /// <returns>The answer.</returns>
-    public async Task<ContactCodeAnswer> IssueAsync(ContactCodeAcceptance.Accepted accepted, CancellationToken hostStopped)
+    /// <param name="newContactOnly">Whether only a contact the account does not hold is accepted (#319): see <see cref="ISignedInCodeStore.RecordAsync"/>.</param>
+    public async Task<ContactCodeAnswer> IssueAsync(ContactCodeAcceptance.Accepted accepted, CancellationToken hostStopped, bool newContactOnly = false)
     {
         ArgumentNullException.ThrowIfNull(accepted);
 
-        switch (await store.RecordAsync(accepted.Person, accepted.Contact, accepted.PassedToken, accepted.Client, hostStopped).ConfigureAwait(false))
+        switch (await store.RecordAsync(accepted.Person, accepted.Contact, accepted.PassedToken, accepted.Client, newContactOnly, hostStopped).ConfigureAwait(false))
         {
             case null:
                 return ContactCodeAnswer.SessionEnded.Instance;

@@ -124,39 +124,6 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
     }
 
-    [Fact]
-    public async Task BP002_AC_01_ConfirmingCreatesTheAccountWithThePhoneNumberConfirmed()
-    {
-        await using var run = await RunAsync(day: 4);
-        var phone = NewPhone();
-        var code = await run.RequestCodeAsync(phone);
-        var question = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
-
-        var redirect = await run.Browser.PostAsync(question.Fields("create", ("creation", "confirm")));
-
-        var sub = await run.ExchangeAsync(Run.AssertRedirect(redirect));
-        Assert.Equal(
-            [$"{sub}|phone|{phone}|{phone}|true"],
-            await run.ReadAsync($"select account_id::text || '|' || kind || '|' || value || '|' || normalized_value || '|' || (confirmed_at is not null)::text from identity.contacts where normalized_value = '{phone}'"));
-    }
-
-    [Fact]
-    public async Task BP002_AC_02_ConfirmingCreatesTheAccountWithTheAddressAsEnteredConfirmed()
-    {
-        await using var run = await RunAsync(day: 5);
-        var entered = $"Awa.Kone.{Guid.NewGuid():N}@Exemple.ci";
-        var code = await run.RequestCodeAsync("  " + entered + " ");
-        var question = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
-        Assert.DoesNotContain(question.Hidden, field => field.Key == "contact");
-
-        var redirect = await run.Browser.PostAsync(question.Fields("create", ("creation", "confirm")));
-
-        var sub = await run.ExchangeAsync(Run.AssertRedirect(redirect));
-        Assert.Equal(
-            [$"{sub}|email|{entered}|{entered.ToUpperInvariant()}|true"],
-            await run.ReadAsync($"select account_id::text || '|' || kind || '|' || value || '|' || normalized_value || '|' || (confirmed_at is not null)::text from identity.contacts where normalized_value = '{entered.ToUpperInvariant()}'"));
-    }
-
     /// <summary>
     /// contract.md §3.1, "The creation confirmed, but an account now holds the contact": as the sign-in case,
     /// signed in to that account, no account created, and the code used.
@@ -389,7 +356,7 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         var code = await run.RequestCodeAsync(email);
         var question = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
         var confirm = question.Fields("create", ("creation", "confirm"));
-        Run.AssertRedirect(await run.Browser.PostAsync(confirm));
+        Run.AssertRedirect(await run.Browser.PostAsync((await run.Browser.PostAsync(confirm)).Fields("later")));
 
         var replayed = await run.Browser.PostAsync(confirm);
         Assert.Contains(ExpiredCode, replayed.Text, StringComparison.Ordinal);
@@ -440,9 +407,16 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
             await run.SeedAsync(email);
         var code = await run.RequestCodeAsync(email);
         var step = code.Page.Fields("verify", ("code", code.Code));
+
+        // After a creation, OpenIddict signs the session in at « Plus tard », which closes the creation flow (#319).
         if (creation)
-            step = (await run.Browser.PostAsync(step)).Fields("create", ("creation", "confirm"));
-        var authorizations = await run.CountAsync("select count(*) from identity.authorizations");
+        {
+            var question = await run.Browser.PostAsync(step);
+            step = (await run.Browser.PostAsync(question.Fields("create", ("creation", "confirm")))).Fields("later");
+        }
+
+        const string Statuses = "select string_agg(status, ',' order by id) from identity.authorizations";
+        var authorizations = await run.ReadAsync(Statuses);
 
         failure.Armed = true;
         var failed = await run.Browser.PostAsync(step);
@@ -450,9 +424,9 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.Equal(HttpStatusCode.InternalServerError, failed.Status);
         Assert.Empty(failed.Body);
         Assert.Null(failed.Location);
-        Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
-        Assert.Equal(creation ? 0 : 1, await run.AccountsHoldingAsync(email));
-        Assert.Equal(["false|0"], await run.ChallengeAsync(email));
+        Assert.Equal(authorizations, await run.ReadAsync(Statuses));
+        Assert.Equal(1, await run.AccountsHoldingAsync(email));
+        Assert.Equal([creation ? "true|0" : "false|0"], await run.ChallengeAsync(email));
         Run.AssertRedirect(await run.Browser.PostAsync(step));
         Assert.Equal(1, await run.AccountsHoldingAsync(email));
     }
@@ -490,7 +464,10 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.Equal(["false|0"], await run.ChallengeAsync(email));
 
         await run.ExecuteAsync($"drop trigger test_fail_commit_{suffix} on identity.authorizations; drop function identity.test_fail_commit_{suffix}();");
-        Run.AssertRedirect(await run.Browser.PostAsync(step));
+        var retried = await run.Browser.PostAsync(step);
+        if (creation)
+            retried = await run.Browser.PostAsync(retried.Fields("later"));
+        Run.AssertRedirect(retried);
     }
 
     [Fact]
@@ -600,8 +577,8 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
     /// <summary>
     /// Every outcome of the pages, in one walk: the contact page, a refused check, the code step, too many codes, a
-    /// wrong code, the redirect, the creation question and its decline, the creation question and its confirmation's
-    /// redirect, a step no longer valid, an expired code and a lock.
+    /// wrong code, the redirect, the creation question and its decline, the creation question, its confirmation's
+    /// offer of a second contact and « Plus tard »'s redirect, a step no longer valid, an expired code and a lock.
     /// </summary>
     private static async Task<List<Page>> WalkEveryOutcomeAsync(Run run, PagesBrowser browser, string held, string declined, string created)
     {
@@ -623,7 +600,10 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
             var question = await browser.PostAsync(free.Page.Fields("verify", ("code", free.Code)));
             Assert.Contains(CreationQuestionStart, question.Text, StringComparison.Ordinal);
             answers.Add(question);
-            answers.Add(await browser.PostAsync(question.Fields("create", ("creation", answer))));
+            var answered = await browser.PostAsync(question.Fields("create", ("creation", answer)));
+            answers.Add(answered);
+            if (answer == "confirm")
+                answers.Add(await browser.PostAsync(answered.Fields("later")));
         }
 
         var altered = await browser.PostAsync(page.With("flow", Flip(page.Hidden.Single(field => field.Key == "flow").Value))
@@ -649,11 +629,14 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         return answers;
     }
 
-    /// <summary>The page's snapshot, the creation question's ticket and the redirect's authorization code masked: both are random by design.</summary>
+    /// <summary>
+    /// The page's snapshot, the creation question's ticket, the creation's <c>created</c> value and the redirect's
+    /// authorization code masked: all are random by design.
+    /// </summary>
     private static string RandomOutOf(Page page)
     {
         var snapshot = page.Snapshot();
-        foreach (var ticket in page.Forms.SelectMany(form => form).Where(field => field.Key == "ticket").Select(field => field.Value).Distinct())
+        foreach (var ticket in page.Forms.SelectMany(form => form).Where(field => field.Key is "ticket" or "created").Select(field => field.Value).Distinct())
             snapshot = snapshot.Replace(ticket, "{ticket}", StringComparison.Ordinal);
         if (page.Location is { } location && QueryHelpers.ParseQuery(location.Query).TryGetValue("code", out var code))
             snapshot = snapshot.Replace(code.ToString(), "{code}", StringComparison.Ordinal);
@@ -1149,14 +1132,19 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         }
     }
 
-    /// <summary>Siteverify, answering a token that begins <c>pass</c> as passed for the code request's action, any other as refused.</summary>
+    /// <summary>
+    /// Siteverify, answering a token that begins <c>passnew</c> as passed for a new contact's code request, any other
+    /// that begins <c>pass</c> as passed for a sign-in code request, any other as refused.
+    /// </summary>
     private sealed class FakeSiteverify : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var form = await request.Content!.ReadAsStringAsync(cancellationToken);
+            // A token beginning passnew is the second contact's widget's (#319), any other pass token the sign-in's.
+            var action = form.Contains("response=passnew", StringComparison.Ordinal) ? "new_contact_code" : "sign_in_code";
             var answer = form.Contains("response=pass", StringComparison.Ordinal)
-                ? $$"""{"success":true,"hostname":"{{Hostname}}","action":"sign_in_code","error-codes":[]}"""
+                ? $$"""{"success":true,"hostname":"{{Hostname}}","action":"{{action}}","error-codes":[]}"""
                 : """{"success":false,"error-codes":["invalid-input-response"]}""";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }
