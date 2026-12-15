@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using SaasBtp.Identity.Features.CheckPage;
 using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
@@ -25,11 +26,12 @@ internal static class FeatureRegistration
 {
     /// <summary>
     /// Registers the slices' handlers. <c>IdentityModule</c> calls this with or without a database: the
-    /// operator's contact information needs none.
+    /// operator's contact information needs none, and the Turnstile check page's ports are registered in both cases.
     /// </summary>
     public static IServiceCollection AddFeatures(this IServiceCollection services)
     {
         services.AddScoped<ReadOperatorHandler>();
+        services.AddScoped<CheckPageHandler>();
         return services;
     }
 
