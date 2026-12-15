@@ -9,6 +9,7 @@ using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
+using SaasBtp.Identity.Features.OperatorConsole;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
@@ -56,6 +57,7 @@ internal static class FeatureRegistration
         services.AddScoped<RegisterFactorHandler>();
         services.AddScoped<ProveFactorHandler>();
         services.AddScoped<FactorProofs>();
+        services.AddScoped<ConsoleHandler>();
         return services;
     }
 }

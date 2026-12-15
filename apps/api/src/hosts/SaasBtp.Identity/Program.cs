@@ -1,3 +1,17 @@
+// The maintainer's creation of an operator account (ADR-ARCH-074 decision 5): `create-operator <display name>`
+// builds the host's services, creates the account, writes its enrolment link to the terminal and serves nothing.
+// The command and its operand are kept out of the configuration, which reads the other arguments. The command
+// without its operand serves nothing either: it says how to run it and exits 1.
+if (args is ["create-operator"])
+{
+    await Console.Error.WriteLineAsync("Usage: create-operator \"<display name>\"");
+    return 1;
+}
+
+var createOperator = args is ["create-operator", var operatorName, ..] ? operatorName : null;
+if (createOperator is not null)
+    args = args[2..];
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Structured logs (ADR-ARCH-018 decision 7): one JSON object per line, UTC timestamps, and the
@@ -77,6 +91,28 @@ builder.Services.TryAddSingleton(new ServerKeys(Ephemeral: false));
 
 var app = builder.Build();
 
+if (createOperator is not null)
+{
+    if (!withServer || !builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
+    {
+        await Console.Error.WriteLineAsync("create-operator needs the identity host's database: set ConnectionStrings__SaasBtp.");
+        return 1;
+    }
+
+    try
+    {
+        await Console.Out.WriteLineAsync(await IdentityModule.CreateOperatorAsync(app.Services, createOperator));
+        return 0;
+    }
+    // A Messages group set but not valid is refused when first read, since the host never starts here: the rule's
+    // text, which holds no value, goes to the standard error as the other refusals do.
+    catch (Exception refused) when (refused is ArgumentException or InvalidOperationException or Microsoft.Extensions.Options.OptionsValidationException)
+    {
+        await Console.Error.WriteLineAsync(refused.Message);
+        return 1;
+    }
+}
+
 // The client's address is settled first, before anything reads it (ClientAddressSetup). OpenIddict
 // handles its endpoints inside the authentication middleware, so the unit of work of its authorization
 // and token requests is opened before it (OpenIddictUnitOfWorkMiddleware). The person's scheme runs in the
@@ -115,3 +151,4 @@ app.MapHealthChecks("/health/ready", readiness)
     .ExcludeFromDescription();
 
 app.Run();
+return 0;

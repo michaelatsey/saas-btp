@@ -1,0 +1,80 @@
+using System.Text;
+
+namespace SaasBtp.Identity.Features.OperatorConsole;
+
+/// <summary>
+/// The operator console's one script (ADR-ARCH-074 decision 7), served from the host's origin at
+/// <see cref="ConsoleNames.Script"/>: WebAuthn is reachable from script only. It reads the enrolment secret from
+/// the fragment and drops it from the address, and posts the ceremonies' JSON to the console's endpoints.
+/// </summary>
+internal static class ConsoleScript
+{
+    /// <summary>The script, UTF-8.</summary>
+    public static readonly byte[] Bytes = Encoding.UTF8.GetBytes(Text);
+
+    private const string Text = """
+// The operator console's one script (ADR-ARCH-074 decision 7): WebAuthn is a script API, so the passkey's
+// ceremonies run here, posting JSON to the console's own endpoints. No inline script, no other origin.
+"use strict";
+(() => {
+  const button = document.getElementById("console-action");
+  const status = document.getElementById("console-status");
+  if (!button || !status) return;
+
+  // The enrolment link carries its secret in the fragment, which a browser never sends: it is read once
+  // and removed from the address bar before anything else.
+  const secret = location.hash.length > 1 ? location.hash.slice(1) : "";
+  if (location.hash) history.replaceState(null, "", location.pathname);
+
+  const post = (path, body) => fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  const fail = () => { status.textContent = button.dataset.failure || ""; };
+
+  const run = async (action) => {
+    if (action === "sign-out") {
+      const answer = await post("/console/sign-out", {});
+      if (!answer.ok) return fail();
+      location.assign("/console/sign-in");
+      return;
+    }
+    if (action === "sign-in") {
+      const options = await post("/console/sign-in/options", {});
+      if (!options.ok) return fail();
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(await options.json());
+      const credential = await navigator.credentials.get({ publicKey });
+      const answer = await post("/console/sign-in", credential.toJSON());
+      if (!answer.ok) return fail();
+      location.assign("/console");
+      return;
+    }
+    if (action === "enrol") {
+      const options = await post("/console/enrol/options", { secret });
+      if (!options.ok) return fail();
+      const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(await options.json());
+      const credential = await navigator.credentials.create({ publicKey });
+      const answer = await post("/console/enrol", { secret, credential: credential.toJSON() });
+      if (!answer.ok) return fail();
+      status.textContent = button.dataset.success || "";
+      return;
+    }
+  };
+
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "";
+    try {
+      await run(button.dataset.action);
+    } catch {
+      fail();
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
+""";
+}

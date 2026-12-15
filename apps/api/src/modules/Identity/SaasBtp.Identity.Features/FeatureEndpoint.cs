@@ -8,6 +8,7 @@ using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
+using SaasBtp.Identity.Features.OperatorConsole;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
@@ -44,4 +45,10 @@ internal static class FeatureEndpoint
 
     /// <summary>Maps the Turnstile check page, unversioned, on the host's root route builder (#317).</summary>
     public static IEndpointRouteBuilder MapCheckPage(this IEndpointRouteBuilder endpoints) => endpoints.MapCheck();
+
+    /// <summary>
+    /// Maps the operator console's pages and posts, unversioned, on the host's root route builder, absent from
+    /// the OpenAPI document (ADR-ARCH-050 decision 2, ADR-ARCH-074).
+    /// </summary>
+    public static IEndpointRouteBuilder MapOperatorConsole(this IEndpointRouteBuilder endpoints) => endpoints.MapConsole();
 }
