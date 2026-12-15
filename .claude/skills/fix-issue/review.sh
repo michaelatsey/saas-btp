@@ -215,7 +215,8 @@ cmd_check() {
   fi
   if [ -n "$markers" ]; then
     nwant="$(grep -c . "$markers" || true)"; ngot="$(jq '.read_markers | length' "$out")"
-    if ! cmp -s <(grep . "$markers") <(jq -r '.read_markers[]' "$out"); then
+    if ! jq -e --argjson want "$(grep . "$markers" | jq -R . | jq -s .)" \
+         '.read_markers == $want' "$out" > /dev/null; then
       echo "check: INVALID read markers: $ngot returned, $nwant in the input, not every one in order (ADR-ORG-013), counts as one blocking finding"
       return 5
     fi

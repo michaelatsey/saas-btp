@@ -723,8 +723,11 @@ DR check "$c" BP-776 > "$c.out" 2>&1; expect "check refuses an extension without
 out() { # file verdict digest-hex [blocking-title]
   jq -n --arg v "$2" --arg d "$3" --arg t "${4:-}" '{verdict: $v,
     summary: ("Reviewed the breakdown." + (if $d == "" then "" else "\nbreakdown digest: " + $d end)),
-    blocking_findings: (if $t == "" then [] else [{title: $t, detail: "d", location: null, basis: {kind: "requirement", reference: "r"}, recommendation: "x"}] end),
-    non_blocking_findings: []}' > "$1"
+    blocking_findings: (if $t == "" then [] else [{title: $t, detail: "d", location: null,
+      basis: {kind: "requirement", reference: "r"}, priority: "P1", trigger: "t",
+      consequence: "c", regression: false, recommendation: "x", escalation: null}] end),
+    verification_obligations: [], resolutions: [], non_blocking_findings: [],
+    read_markers: []}' > "$1"
 }
 # Issue #446: the review outputs built by out() follow the shared output schema, as the
 # reviewers' outputs must (review.sh check, without the breakdown's own agreement rules).
