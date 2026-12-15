@@ -745,6 +745,9 @@ ok "mark: an already marked input left as it was" 'cmp -s "$W/m.in" "$W/m.again"
 cp "$W/m.in" "$W/m-copy.in"
 bash "$R" mark "$W/m-copy.in" >"$W/102b.log" 2>&1; expect "mark: already marked (marker lines)" 2 $?
 ok "mark: no markers file for a refused input" '[ ! -e "$W/m-copy.in.markers" ]'
+printf 'no marker yet\n' > "$W/m3.in"; printf 'read-marker-1234567890\n' > "$W/m3.in.markers"
+bash "$R" mark "$W/m3.in" >"$W/102e.log" 2>&1; expect "mark: a markers file already there" 2 $?
+ok "mark: the input and its markers file left as they were" '[ "$(cat "$W/m3.in")" = "no marker yet" ] && [ "$(cat "$W/m3.in.markers")" = "read-marker-1234567890" ]'
 bash "$R" mark "$W/no-such.in" >"$W/102c.log" 2>&1; expect "mark: missing input" 2 $?
 printf 'x\n' > "$REPO/review-mark-fixture.in"
 bash "$R" mark "$REPO/review-mark-fixture.in" >"$W/102d.log" 2>&1; expect "mark: input inside the repository" 2 $?
