@@ -765,7 +765,8 @@ jq_out "$W/m-miss.json" ". + {read_markers: [\"$m1\", \"$m3\"]}"
 jq_out "$W/m-swap.json" ". + {read_markers: [\"$m2\", \"$m1\", \"$m3\"]}"
 jq_out "$W/m-extra.json" ". + {read_markers: [\"$m1\", \"$m2\", \"$m3\", \"read-marker-0000000000\"]}"
 jq_out "$W/m-none.json" ". + {read_markers: []}"
-for c in miss swap extra none; do
+jq_out "$W/m-joined.json" ". + {read_markers: [\"$m1\n$m2\", \"$m3\"]}"
+for c in miss swap extra none joined; do
   bash "$R" check "$W/m-$c.json" --markers "$W/m.in.markers" >"$W/104-$c.log" 2>&1; expect "check --markers: $c" 5 $?
 done
 ok "check --markers: says the markers differ" 'grep -qF "INVALID read markers" "$W/104-miss.log"'
