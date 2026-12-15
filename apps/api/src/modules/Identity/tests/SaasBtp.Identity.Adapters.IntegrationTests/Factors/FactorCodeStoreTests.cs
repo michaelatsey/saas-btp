@@ -96,9 +96,9 @@ public sealed class FactorCodeStoreTests(IdentityDatabase database)
         Assert.Equal(["10"], await CodeRowsAsync(account));
     }
 
-    /// <summary>The count is of the codes no proof has used; proving the factor is #279's and is refused here.</summary>
+    /// <summary>The count is of the codes no proof has used.</summary>
     [Fact]
-    public async Task TheCountIsOfTheUnusedCodesAndARedemptionIsRefused()
+    public async Task TheCountIsOfTheUnusedCodes()
     {
         await using var module = ModuleServices.Start(database.Identity);
         var account = await SeedAsync(database, NewEmail());
@@ -110,12 +110,37 @@ public sealed class FactorCodeStoreTests(IdentityDatabase database)
 
         Assert.Equal(7, await CountAsync(module, account));
         Assert.Equal(7, await RemainingAsync(module, account));
+    }
+
+    /// <summary>
+    /// Identity's redemption through the factor's store (#279): a code matching an unused hash is used at the instant
+    /// the caller sets, nothing saved before the commit; an instant left unset is refused.
+    /// </summary>
+    [Fact]
+    public async Task ARedemptionUsesTheMatchingCodeAtTheCallersInstant()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var account = await SeedAsync(database, NewEmail());
+        var codes = await RegisterAsync(module, account);
+
         await module.InUnitOfWorkAsync(async services =>
         {
             var user = await services.GetRequiredService<IdentityStoreDbContext>().Users.SingleAsync(row => row.Id == account, Token);
-            await Assert.ThrowsAsync<NotSupportedException>(
-                () => services.GetRequiredService<FactorCodeManager>().RedeemTwoFactorRecoveryCodeAsync(user, "000000000000"));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => services.GetRequiredService<FactorCodeManager>().RedeemTwoFactorRecoveryCodeAsync(user, codes[0]));
         });
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            var user = await services.GetRequiredService<IdentityStoreDbContext>().Users.SingleAsync(row => row.Id == account, Token);
+            services.GetRequiredService<FactorCodeStore>().RedeemingAt = At;
+            Assert.True((await services.GetRequiredService<FactorCodeManager>().RedeemTwoFactorRecoveryCodeAsync(user, codes[5])).Succeeded);
+            await CommitAsync(services);
+        });
+
+        Assert.Equal(9, await CountAsync(module, account));
+        Assert.Equal([At.ToString("O")], (await database.ReadAsSuperuserAsync(
+            "select c.used_at::text from identity.factor_codes c join identity.factors f on f.id = c.factor_id where f.account_id = @id and c.used_at is not null",
+            ("id", account))).Select(text => DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime().ToString("O")));
     }
 
     private static Task<List<string>> RegisterAsync(ModuleServices module, Guid account) =>

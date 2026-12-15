@@ -66,6 +66,12 @@ export type ProblemDetails = {
     instance?: null | string;
 };
 
+export type ProveFactorRequest = {
+    operation: string;
+    code: string;
+    target?: null | string;
+};
+
 export type RegisterFactorRequest = {
     codes: Array<ContactCode>;
 };
@@ -486,3 +492,52 @@ export type RegisterFactorResponses = {
 };
 
 export type RegisterFactorResponse2 = RegisterFactorResponses[keyof RegisterFactorResponses];
+
+export type ProveFactorData = {
+    body: ProveFactorRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/factor/proofs';
+};
+
+export type ProveFactorErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type ProveFactorError = ProveFactorErrors[keyof ProveFactorErrors];
+
+export type ProveFactorResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ProveFactorResponse = ProveFactorResponses[keyof ProveFactorResponses];

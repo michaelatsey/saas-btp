@@ -6,7 +6,10 @@ namespace SaasBtp.Identity.Features.Contacts.RemoveContact;
 /// <see cref="ReceivedRemoveContactRequest"/>.
 /// </summary>
 /// <param name="Contact">The contact to remove, as written.</param>
-/// <param name="Code">The 8-digit code sent to it; without it the contact is not proved, and nothing is removed.</param>
+/// <param name="Code">
+/// The 8-digit code sent to it; without it, a factor proof of the session for <c>removeContact</c> and this contact
+/// (<c>POST /api/v1/me/factor/proofs</c>) proves the removal, and without either nothing is removed.
+/// </param>
 internal sealed record RemoveContactRequest(string Contact, string? Code = null);
 
 /// <summary>The body as received.</summary>

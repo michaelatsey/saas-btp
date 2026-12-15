@@ -775,6 +775,9 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
         public SignInCodeRequestTests.CapturedLogs Logs => host.Logs;
 
+        /// <summary>The host's container.</summary>
+        public IServiceProvider Services => host.Services;
+
         /// <summary>The host's flow keys, the one instance of its flow protection.</summary>
         public object FlowKeys => host.Services.GetRequiredService(PagesHost.FlowProtection);
 

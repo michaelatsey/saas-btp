@@ -13,7 +13,10 @@ internal sealed record ChangeContactRequest(FormerContact Former, ContactCode Ne
 
 /// <summary>The contact removed and its code.</summary>
 /// <param name="Contact">The contact as written.</param>
-/// <param name="Code">The 8-digit code sent to it; without it the contact is not proved, and nothing changes.</param>
+/// <param name="Code">
+/// The 8-digit code sent to it; without it, an account with a stronger factor proves the change with a
+/// <c>changeContact</c> proof whose target is the new contact, and an account without one changes nothing.
+/// </param>
 internal sealed record FormerContact(string Contact, string? Code = null);
 
 /// <summary>The body as received.</summary>

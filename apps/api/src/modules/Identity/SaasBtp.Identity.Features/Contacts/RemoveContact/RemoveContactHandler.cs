@@ -3,23 +3,24 @@ using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Features.Codes.Verify;
+using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignedIn;
 
 namespace SaasBtp.Identity.Features.Contacts.RemoveContact;
 
 /// <summary>
-/// Removes a contact from the caller's account with the code sent to it (TSK-4; contract.md §3.2, "Remove a
-/// contact"; BP002-AC-26 to BP002-AC-28; INV-ACCESS-11; #277), for an account without a stronger factor.
+/// Removes a contact from the caller's account with the code sent to it, or, when the account has a stronger factor,
+/// with a proof of it for this removal (TSK-4; contract.md §3.2, "Remove a contact"; BP002-AC-26 to BP002-AC-28,
+/// BP002-AC-31, BP002-AC-35; INV-ACCESS-11; #277, #279).
 /// </summary>
 /// <remarks>
 /// <para>
 /// The body first, before anything is held (contract.md §3.2's order): a contact that cannot be read, or a code
-/// present and not 8 digits, is answered 422 naming the field at fault; then a request without a code, which no
-/// factor proof replaces yet (the factor-proof sub-issue), is answered 403 "The contact must be proved.", nothing
-/// read or written.
+/// present and not 8 digits, is answered 422 naming the field at fault, nothing read or written.
 /// </para>
 /// <para>
 /// Then one unit of work, in the order of ADR-ARCH-057 decision 5: the contact's code challenge (b), the code
@@ -37,6 +38,14 @@ namespace SaasBtp.Identity.Features.Contacts.RemoveContact;
 /// of an account's two contacts serialize on (e): the second reads one contact and is answered 409
 /// (INV-ACCESS-11).
 /// </para>
+/// <para>
+/// A request without a code holds no challenge: under the caller's account row held <c>for update</c>, the account
+/// must have a stronger factor and the caller's session a proof of it for <c>removeContact</c> and this contact,
+/// that serves now with no lock of the factor running (<see cref="FactorProofs"/>); otherwise it is answered 403
+/// "The contact must be proved.", nothing written (BP002-AC-35: a proof for another operation or another contact does
+/// not serve). With one, the answers are those of a correct code, the proof used only when the contact is removed. A
+/// request with a code uses no proof.
+/// </para>
 /// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class RemoveContactHandler(
@@ -46,6 +55,8 @@ internal sealed partial class RemoveContactHandler(
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     VerifyCodeHandler verifier,
+    IFactorStore factors,
+    FactorProofs proofs,
     INotices notices,
     TimeProvider clock,
     ILogger<RemoveContactHandler> logger)
@@ -56,9 +67,9 @@ internal sealed partial class RemoveContactHandler(
     private CodeChallenge? _challenge;
     private VerifyCodeOutcome? _verified;
 
-    /// <summary>Removes <paramref name="contact"/> with <paramref name="code"/>.</summary>
+    /// <summary>Removes <paramref name="contact"/> with <paramref name="code"/>, or with a factor proof when it is null.</summary>
     /// <param name="contact">The contact as written; null when missing.</param>
-    /// <param name="code">The code as written; null when missing.</param>
+    /// <param name="code">The code as written; null when missing, a factor proof then required.</param>
     /// <param name="requestAborted">The request's cancellation, for the unit of work.</param>
     /// <param name="hostStopped">The host's stop, for the notices' send after the commit.</param>
     /// <returns>The outcome, committed, or null when the caller's session has ended: nothing written.</returns>
@@ -68,9 +79,6 @@ internal sealed partial class RemoveContactHandler(
         var codeMalformed = code is not null && !SignInCode.TryParse(code, out _);
         if (reading.IsFailure || codeMalformed)
             return Came(new RemoveContactOutcome.Unusable(reading.IsFailure, codeMalformed));
-
-        if (code is null)
-            return Came(new RemoveContactOutcome.NotProved());
 
         _contact = reading.Value;
         _code = code;
@@ -85,6 +93,11 @@ internal sealed partial class RemoveContactHandler(
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
+        // Without a code nothing proves the contact: holding its challenge would create the row of a contact that
+        // never asked for a code.
+        if (_code is null)
+            return;
+
         _challenge = await challenges.HoldAsync(_contact!, cancellationToken).ConfigureAwait(false);
         _verified = verifier.HandleKeepingReplaced(_challenge, _code);
     }
@@ -94,17 +107,36 @@ internal sealed partial class RemoveContactHandler(
         await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
-    protected override async Task<RemoveContactOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken) =>
-        _verified switch
+    protected override async Task<RemoveContactOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
+    {
+        if (_code is null)
+            return await RemoveWithProofAsync(person, cancellationToken).ConfigureAwait(false);
+
+        return _verified switch
         {
             VerifyCodeOutcome.Wrong => new RemoveContactOutcome.Wrong(),
             VerifyCodeOutcome.Expired => new RemoveContactOutcome.Expired(),
             VerifyCodeOutcome.Locked locked => new RemoveContactOutcome.Locked(locked.RetryAt),
-            VerifyCodeOutcome.Correct correct => await RemoveAsync(person, correct, cancellationToken).ConfigureAwait(false),
+            VerifyCodeOutcome.Correct correct => await RemoveAsync(person, correct, null, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException("A code came to an outcome the removal does not answer."),
         };
+    }
 
-    private async Task<RemoveContactOutcome> RemoveAsync(SignedInPerson person, VerifyCodeOutcome.Correct correct, CancellationToken cancellationToken)
+    private async Task<RemoveContactOutcome> RemoveWithProofAsync(SignedInPerson person, CancellationToken cancellationToken)
+    {
+        // Under the caller's row held for update: a proof, a registration or another removal, which hold it the same
+        // way, is either committed and seen here, or waits for this removal's end.
+        if (await factors.RemainingAsync(person.Account, cancellationToken).ConfigureAwait(false) is null)
+            return new RemoveContactOutcome.NotProved();
+
+        var proof = await proofs.FindAsync(person, FactorOperation.RemoveContact, _contact!, cancellationToken).ConfigureAwait(false);
+        return proof is null
+            ? new RemoveContactOutcome.NotProved()
+            : await RemoveAsync(person, null, proof, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<RemoveContactOutcome> RemoveAsync(
+        SignedInPerson person, VerifyCodeOutcome.Correct? correct, ServingProof? proof, CancellationToken cancellationToken)
     {
         var contact = _contact!;
         var account = await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
@@ -120,7 +152,10 @@ internal sealed partial class RemoveContactHandler(
         await Accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
 
         // At the instant it was verified: waiting for the account's row does not expire it.
-        _challenge!.Use(correct.VerifiedAt);
+        if (correct is not null)
+            _challenge!.Use(correct.VerifiedAt);
+        if (proof is not null)
+            await proofs.UseAsync(proof, cancellationToken).ConfigureAwait(false);
 
         var at = account.UpdatedAt!.Value;
         await notices.RecordAsync(account.Id, heldBefore, Message.ContactRemoved(removed.Contact, at), at, null, cancellationToken).ConfigureAwait(false);

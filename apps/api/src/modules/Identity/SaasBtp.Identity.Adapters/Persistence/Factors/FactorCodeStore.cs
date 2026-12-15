@@ -28,8 +28,8 @@ namespace SaasBtp.Identity.Adapters.Persistence.Factors;
 /// length of every stored hash.
 /// </para>
 /// <para>
-/// Proving the factor (<see cref="RedeemCodeAsync"/>) is the factor proof's (#279), and replacing a set is its
-/// own sub-issue: both are refused here until they come.
+/// Proving the factor (<see cref="RedeemCodeAsync"/>, #279) compares the candidate with the hash of each code not used
+/// yet, and marks the matching one used. Replacing a set is its own sub-issue: refused here until it comes.
 /// </para>
 /// </remarks>
 internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStoreDbContext, Guid>
@@ -49,6 +49,9 @@ internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStore
 
     /// <summary>The instant the next set is registered at, which the caller sets before the generation.</summary>
     public DateTimeOffset? RegisteringAt { get; set; }
+
+    /// <summary>The instant the next redemption uses its code at, which the caller sets before it.</summary>
+    public DateTimeOffset? RedeemingAt { get; set; }
 
     /// <summary>
     /// Registers <paramref name="recoveryCodes"/> as the account's factor: one <c>identity.factors</c> row and one
@@ -97,8 +100,37 @@ internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStore
             .CountAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Refused: proving the factor is the factor proof's (#279).</summary>
-    /// <exception cref="NotSupportedException">Always.</exception>
-    public override Task<bool> RedeemCodeAsync(AccountUser user, string code, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Proving the factor comes with the factor proof (#279).");
+    /// <summary>
+    /// Whether <paramref name="code"/> is one of the account's codes no proof has used: each unused hash is compared
+    /// with the container's hasher, a match (a hash in an older format included) is marked used at
+    /// <see cref="RedeemingAt"/> in the unit of work, and nothing is saved here. At most ten comparisons
+    /// (ADR-ARCH-048 decision 7).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The instant is not set; nothing is changed.</exception>
+    public override async Task<bool> RedeemCodeAsync(AccountUser user, string code, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(code);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var at = RedeemingAt ?? throw new InvalidOperationException("A factor code is used at an instant the caller sets.");
+        var unused = await (
+                from stored in Context.Set<FactorCodeRecord>()
+                join factor in Context.Set<FactorRecord>() on stored.FactorId equals factor.Id
+                where factor.AccountId == user.Id && stored.UsedAt == null
+                orderby stored.Id
+                select stored)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var stored in unused)
+        {
+            if (_hasher.VerifyHashedPassword(user, stored.Hash, code) is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                stored.UsedAt = at.ToUniversalTime();
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

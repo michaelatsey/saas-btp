@@ -22,7 +22,9 @@ internal abstract record RemoveContactOutcome
     /// <summary>409: after a correct code, it is the account's last contact; the account unchanged (BP002-R4).</summary>
     internal sealed record LastContact : RemoveContactOutcome;
 
-    /// <summary>403: no code, and no other proof; nothing read or written (BP002-AC-28).</summary>
+    /// <summary>
+    /// 403: no code, and no factor proof that serves this removal; nothing written (BP002-AC-28, BP002-AC-35).
+    /// </summary>
     internal sealed record NotProved : RemoveContactOutcome;
 
     /// <summary>422: the contact cannot be read, or the code is not 8 digits; nothing read or written.</summary>

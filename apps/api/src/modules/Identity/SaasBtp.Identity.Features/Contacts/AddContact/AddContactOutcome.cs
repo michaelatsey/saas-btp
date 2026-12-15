@@ -31,9 +31,9 @@ internal abstract record AddContactOutcome
     internal sealed record Locked(DateTimeOffset RetryAt) : AddContactOutcome;
 
     /// <summary>
-    /// 403: after a correct code, the account has a stronger factor, whose proof the addition requires (#279);
-    /// nothing written but the failure count's return to zero, the code not used, no notice (the maintainer's
-    /// direction on #278).
+    /// 403: after a correct code, the account has a stronger factor and no proof of it serves this addition
+    /// (BP002-AC-30); nothing written but the failure count's return to zero, the code not used, no notice (the
+    /// maintainer's direction on #278).
     /// </summary>
     internal sealed record StrongerAuthenticationRequired : AddContactOutcome;
 

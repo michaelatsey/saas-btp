@@ -4,6 +4,7 @@ using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
+using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Operator.Read;
@@ -32,7 +33,8 @@ internal static class FeatureEndpoint
             .MapAddContact()
             .MapRemoveContact()
             .MapChangeContact()
-            .MapRegisterFactor();
+            .MapRegisterFactor()
+            .MapProveFactor();
 
     /// <summary>
     /// Maps the sign-in pages in the pass-through of OpenIddict's authorization endpoint, unversioned, on

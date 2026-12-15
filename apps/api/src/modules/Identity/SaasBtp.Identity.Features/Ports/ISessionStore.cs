@@ -31,6 +31,15 @@ internal interface ISessionStore
         Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
         where TOutcome : class;
 
+    /// <summary>
+    /// The normalized value of the contact <paramref name="person"/>'s session was signed in with (contract.md §2,
+    /// "Session"), read without a lock: it is written once, when the session is created, and never changes.
+    /// </summary>
+    /// <param name="person">The caller.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>The contact's normalized value, or null when the session has none.</returns>
+    Task<string?> SignedInContactAsync(SignedInPerson person, CancellationToken cancellationToken = default);
+
     /// <summary>Holds <paramref name="person"/>'s session <c>for share</c> until the unit of work ends.</summary>
     /// <param name="person">The caller.</param>
     /// <param name="cancellationToken">The request's cancellation.</param>

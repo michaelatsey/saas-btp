@@ -188,6 +188,9 @@ public sealed class SignedInHandlerTests
 
         public List<string> Calls { get; } = [];
 
+        public Task<string?> SignedInContactAsync(SignedInPerson person, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
         public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
             Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
             where TOutcome : class
