@@ -5,14 +5,23 @@ using SaasBtp.Identity.Features.SignedIn;
 namespace SaasBtp.Identity.Features.Means.Read;
 
 /// <summary>
-/// Reads the caller's account, with the contacts it holds, under its row's lock (contract.md §3.2,
-/// <c>GET /me/means</c>; #274).
+/// Reads the caller's account, with the contacts it holds and its stronger factor, under its row's lock
+/// (contract.md §3.2, <c>GET /me/means</c>; #274, #278).
 /// </summary>
-internal sealed class ReadMeansHandler(ICaller caller, IAccountRepository accounts, ISessionStore sessions)
-    : SignedInHandler<Account>(caller, accounts, sessions)
+internal sealed class ReadMeansHandler(ICaller caller, IAccountRepository accounts, ISessionStore sessions, IFactorStore factors)
+    : SignedInHandler<AccountMeans>(caller, accounts, sessions)
 {
     /// <inheritdoc />
-    protected override async Task<Account> OperateAsync(SignedInPerson person, CancellationToken cancellationToken) =>
-        await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
-        ?? throw new InvalidOperationException("An account whose row is held has no contact.");
+    protected override async Task<AccountMeans> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
+    {
+        var account = await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("An account whose row is held has no contact.");
+
+        return new AccountMeans(account, await factors.RemainingAsync(person.Account, cancellationToken).ConfigureAwait(false));
+    }
 }
+
+/// <summary>The caller's means, read under their account's row.</summary>
+/// <param name="Account">The account, with its contacts.</param>
+/// <param name="FactorCodesRemaining">The codes of its stronger factor that remain, or null when it has none.</param>
+internal sealed record AccountMeans(Account Account, int? FactorCodesRemaining);

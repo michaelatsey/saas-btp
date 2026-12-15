@@ -773,7 +773,7 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         }
     }
 
-    /// <summary>The host, its stubs and what PostgreSQL holds, for one test; the removal and the change's tests use it too.</summary>
+    /// <summary>The host, its stubs and what PostgreSQL holds, for one test; the removal, the change and the factor's tests use it too.</summary>
     internal sealed class Bench : IAsyncDisposable
     {
         private readonly ReadinessDatabase _database;

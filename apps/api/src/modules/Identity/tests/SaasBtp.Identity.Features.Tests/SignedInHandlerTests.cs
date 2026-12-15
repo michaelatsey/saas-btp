@@ -27,6 +27,8 @@ public sealed class SignedInHandlerTests
 
     private readonly FakeSessions _sessions = new();
 
+    private readonly FakeFactors _factors = new();
+
     private readonly SignedInPerson _person;
 
     public SignedInHandlerTests() =>
@@ -35,9 +37,9 @@ public sealed class SignedInHandlerTests
     [Fact]
     public async Task TheAccountIsHeldThenReadThenTheSessionIsReadAgain()
     {
-        var account = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
+        var means = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(_person.Account, account!.Id);
+        Assert.Equal(_person.Account, means!.Account.Id);
         Assert.Equal(["hold", "find by id"], _bench.Accounts.Calls);
         Assert.Equal(["begin", "hold", "commit"], _sessions.Calls);
     }
@@ -85,15 +87,34 @@ public sealed class SignedInHandlerTests
         Assert.Empty(_sessions.Calls);
     }
 
-    /// <summary>contract.md §3.2: each contact's kind, value and whether it is confirmed, with the host's JSON names.</summary>
+    /// <summary>
+    /// contract.md §3.2: each contact's kind, value and whether it is confirmed, and no factor, with the host's
+    /// JSON names.
+    /// </summary>
     [Fact]
     public async Task TheMeansAreTheContacts()
     {
-        var account = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
+        var means = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            """{"contacts":[{"kind":"phone","value":"+2250747318432","confirmed":true},{"kind":"email","value":"awa@example.ci","confirmed":true}]}""",
-            JsonSerializer.Serialize(MeansResponse.Of(account!), Json));
+            """{"contacts":[{"kind":"phone","value":"+2250747318432","confirmed":true},{"kind":"email","value":"awa@example.ci","confirmed":true}],"factor":null}""",
+            JsonSerializer.Serialize(MeansResponse.Of(means!), Json));
+    }
+
+    /// <summary>contract.md §3.2 (#278): the factor, read under the account's row, by how many of its codes remain.</summary>
+    [Fact]
+    public async Task TheMeansReportTheFactorsRemainingCodes()
+    {
+        _factors.Remaining[_person.Account] = 7;
+
+        var means = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["hold", "find by id"], _bench.Accounts.Calls);
+        Assert.Equal(["remaining"], _factors.Calls);
+        Assert.EndsWith(
+            ""","factor":{"codesRemaining":7}}""",
+            JsonSerializer.Serialize(MeansResponse.Of(means!), Json),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,7 +155,7 @@ public sealed class SignedInHandlerTests
         Assert.DoesNotContain(_bench.Logs.Lines, line => line.Level == LogLevel.Error);
     }
 
-    private ReadMeansHandler Means(SignedInPerson? person) => new(new FakeCaller(person), _bench.Accounts, _sessions);
+    private ReadMeansHandler Means(SignedInPerson? person) => new(new FakeCaller(person), _bench.Accounts, _sessions, _factors);
 
     private async Task<HttpContext> AnswerAsync(CancellationToken requestAborted)
     {
@@ -146,7 +167,7 @@ public sealed class SignedInHandlerTests
         var context = new DefaultHttpContext { RequestServices = provider, RequestAborted = requestAborted };
         context.Response.Body = new MemoryStream();
 
-        var result = await SignedInEndpoint.AnswerAsync<ReadMeansHandler, Account>(
+        var result = await SignedInEndpoint.AnswerAsync<ReadMeansHandler, AccountMeans>(
             context, "ReadMeans", static _ => TypedResults.NoContent());
         await result.ExecuteAsync(context);
 

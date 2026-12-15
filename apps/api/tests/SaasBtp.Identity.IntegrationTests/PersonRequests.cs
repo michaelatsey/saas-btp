@@ -33,6 +33,8 @@ internal sealed class PersonRequests : IAsyncDisposable
 
     public const string ContactChanges = "/api/v1/me/contacts/changes";
 
+    public const string Factor = "/api/v1/me/factor";
+
     /// <summary>The operations of contract.md §3.2 the host serves.</summary>
     public static readonly (HttpMethod Method, string Path)[] Operations =
         [(HttpMethod.Get, Means), (HttpMethod.Delete, CurrentSession), (HttpMethod.Delete, OtherSessions)];

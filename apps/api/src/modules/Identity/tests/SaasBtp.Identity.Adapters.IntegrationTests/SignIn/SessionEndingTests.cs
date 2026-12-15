@@ -78,7 +78,7 @@ public sealed class SessionEndingTests(IdentityDatabase database)
         caller.Person = new SignedInPerson(new AccountId(account), sessions[0]);
         await using var scope = module.Scope();
 
-        Assert.Equal(account, (await scope.ServiceProvider.GetRequiredService<ReadMeansHandler>().HandleAsync(TestContext.Current.CancellationToken))?.Id.Value);
+        Assert.Equal(account, (await scope.ServiceProvider.GetRequiredService<ReadMeansHandler>().HandleAsync(TestContext.Current.CancellationToken))?.Account.Id.Value);
 
         var locks = gate.Statements.Where(IsLock).ToList();
         Assert.Equal(2, locks.Count);

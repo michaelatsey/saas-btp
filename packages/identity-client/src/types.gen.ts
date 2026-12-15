@@ -28,6 +28,10 @@ export type ContactsResponse = {
     contacts: Array<ContactResponse>;
 };
 
+export type FactorResponse = {
+    codesRemaining: number | string;
+};
+
 export type FormerContact = {
     contact: string;
     code?: null | string;
@@ -46,6 +50,7 @@ export type HttpValidationProblemDetails = {
 
 export type MeansResponse = {
     contacts: Array<ContactResponse>;
+    factor: null | FactorResponse;
 };
 
 export type OperatorResponse = {
@@ -59,6 +64,14 @@ export type ProblemDetails = {
     status?: null | number | string;
     detail?: null | string;
     instance?: null | string;
+};
+
+export type RegisterFactorRequest = {
+    codes: Array<ContactCode>;
+};
+
+export type RegisterFactorResponse = {
+    codes: Array<string>;
 };
 
 export type RemoveContactRequest = {
@@ -279,6 +292,10 @@ export type AddContactErrors = {
      */
     401: unknown;
     /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -416,3 +433,56 @@ export type ChangeContactResponses = {
 };
 
 export type ChangeContactResponse = ChangeContactResponses[keyof ChangeContactResponses];
+
+export type RegisterFactorData = {
+    body: RegisterFactorRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/factor';
+};
+
+export type RegisterFactorErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RegisterFactorError = RegisterFactorErrors[keyof RegisterFactorErrors];
+
+export type RegisterFactorResponses = {
+    /**
+     * Created
+     */
+    201: RegisterFactorResponse;
+};
+
+export type RegisterFactorResponse2 = RegisterFactorResponses[keyof RegisterFactorResponses];

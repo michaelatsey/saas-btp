@@ -12,7 +12,8 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 
 /// <summary>
 /// Changes a contact of the caller's account for another, in one operation, with the codes sent to both (TSK-4
-/// with TSK-3; contract.md §3.2, "Change a contact"; BP002-AC-25; #277), for an account without a stronger factor.
+/// with TSK-3; contract.md §3.2, "Change a contact"; BP002-AC-25; #277), for an account without a stronger factor; an
+/// account with one is refused (#278).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,8 +33,12 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 /// read again under the locks; then the caller's session (g).
 /// </para>
 /// <para>
-/// After correct codes, on the accounts as read under their locks, in this order (the maintainer's decisions in
-/// #277's Scope for the first two): the caller's account does not hold the former contact, 403, a change never
+/// After correct codes, on the accounts as read under their locks, in this order: an account that has a stronger
+/// factor is refused 403 "Stronger authentication is required.", before the change's own answers, since
+/// contract.md §3.2 puts the codes and proofs before them: nothing removed or added, neither code used, no notice,
+/// nothing written but the codes' failure counts' return to zero; the factor proof the change then requires, and its
+/// acceptance, are #279's (the maintainer's direction on #278). Then (the maintainer's decisions in #277's Scope for
+/// the next two): the caller's account does not hold the former contact, 403, a change never
 /// being carried out as an addition; it already holds the new contact, or the two are one, 200 with the contacts
 /// as they are; each writes nothing but the codes' failure counts' return to zero, neither code used, no notice.
 /// The account locked as the new contact's holder still holding it, 409, neither account changed
@@ -52,6 +57,7 @@ internal sealed partial class ChangeContactHandler(
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     VerifyCodeHandler verifier,
+    IFactorStore factors,
     INotices notices,
     TimeProvider clock,
     ILogger<ChangeContactHandler> logger)
@@ -166,6 +172,11 @@ internal sealed partial class ChangeContactHandler(
     private async Task<ChangeContactOutcome> ChangeAsync(
         SignedInPerson person, VerifyCodeOutcome.Correct formerCorrect, VerifyCodeOutcome.Correct newCorrect, CancellationToken cancellationToken)
     {
+        // Read under the caller's row held for update: a registration, which holds it the same way, is either
+        // committed and seen here, or waits for this change's end.
+        if (await factors.RemainingAsync(person.Account, cancellationToken).ConfigureAwait(false) is not null)
+            return new ChangeContactOutcome.StrongerAuthenticationRequired();
+
         var (former, replacement) = (_former!, _new!);
         var account = await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("An account whose row is held has no contact.");

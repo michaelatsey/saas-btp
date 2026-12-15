@@ -1,14 +1,13 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Features.SignedIn;
 
 namespace SaasBtp.Identity.Features.Means.Read;
 
 /// <summary>
-/// <c>GET /api/v1/me/means</c>, the caller's means (contract.md §3.2; #274): 200 with the contacts of their
-/// account, and of no other.
+/// <c>GET /api/v1/me/means</c>, the caller's means (contract.md §3.2; #274, #278): 200 with the contacts of
+/// their account, and of no other, and its stronger factor's remaining codes.
 /// </summary>
 internal static class ReadMeansEndpoint
 {
@@ -27,6 +26,6 @@ internal static class ReadMeansEndpoint
     }
 
     private static Task<IResult> ReadAsync(HttpContext context) =>
-        SignedInEndpoint.AnswerAsync<ReadMeansHandler, Account>(
-            context, Operation, static account => TypedResults.Ok(MeansResponse.Of(account)));
+        SignedInEndpoint.AnswerAsync<ReadMeansHandler, AccountMeans>(
+            context, Operation, static means => TypedResults.Ok(MeansResponse.Of(means)));
 }

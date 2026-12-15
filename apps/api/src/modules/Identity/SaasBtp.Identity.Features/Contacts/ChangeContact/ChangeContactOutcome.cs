@@ -27,6 +27,13 @@ internal abstract record ChangeContactOutcome
     /// </summary>
     internal sealed record NotProved : ChangeContactOutcome;
 
+    /// <summary>
+    /// 403: after correct codes, the account has a stronger factor, whose proof the change requires (#279); nothing
+    /// written but the failure counts' return to zero, neither code used, no notice (the maintainer's direction on
+    /// #278).
+    /// </summary>
+    internal sealed record StrongerAuthenticationRequired : ChangeContactOutcome;
+
     /// <summary>409: after correct codes, another account holds the new contact; neither account changes.</summary>
     internal sealed record BelongsToAnother : ChangeContactOutcome;
 

@@ -12,7 +12,8 @@ namespace SaasBtp.Identity.Features.Contacts.AddContact;
 
 /// <summary>
 /// Adds a contact to the caller's account with the code sent to it (TSK-3; contract.md §3.2, "Add a contact";
-/// BP002-AC-03, BP002-AC-22, BP002-AC-24; #276), for an account without a stronger factor.
+/// BP002-AC-03, BP002-AC-22, BP002-AC-24; #276), for an account without a stronger factor; an account with one
+/// is refused (#278).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +27,10 @@ namespace SaasBtp.Identity.Features.Contacts.AddContact;
 /// (contract.md §4, ADR-ARCH-057 decision 11); its count and lock are committed, nothing else.
 /// </para>
 /// <para>
-/// After a correct code: the caller's own account holding the contact is answered 201 with it, the code not
+/// After a correct code: an account that has a stronger factor is answered 403, the code not used and nothing
+/// written but the failure count's return to zero, whatever the contact: the factor proof the addition then
+/// requires, and its acceptance, are #279's (the maintainer's direction on #278; contract.md §3.2, "Add a
+/// contact"). Without a factor: the caller's own account holding the contact is answered 201 with it, the code not
 /// used and nothing written but the failure count's return to zero (the maintainer's direction on #276;
 /// contract.md §3.1, "an answer that performs nothing does not use it"); the account locked as its holder
 /// still holding it is answered 409, the code not used, neither account changed (INV-ACCESS-10); a third
@@ -44,6 +48,7 @@ internal sealed partial class AddContactHandler(
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     VerifyCodeHandler verifier,
+    IFactorStore factors,
     INotices notices,
     TimeProvider clock,
     ILogger<AddContactHandler> logger)
@@ -121,6 +126,11 @@ internal sealed partial class AddContactHandler(
     private async Task<AddContactOutcome> AddAsync(SignedInPerson person, VerifyCodeOutcome.Correct correct, CancellationToken cancellationToken)
     {
         var contact = _contact!;
+        // Read under the caller's row held for update: a registration, which holds it the same way, is either
+        // committed and seen here, or waits for this addition's end.
+        if (await factors.RemainingAsync(person.Account, cancellationToken).ConfigureAwait(false) is not null)
+            return new AddContactOutcome.StrongerAuthenticationRequired();
+
         var account = await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("An account whose row is held has no contact.");
 
