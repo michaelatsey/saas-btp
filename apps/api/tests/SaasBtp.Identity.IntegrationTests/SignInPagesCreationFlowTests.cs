@@ -455,9 +455,12 @@ public sealed partial class SignInPagesTests
         Assert.Empty(await run.ChallengeAsync(target));
 
         // The account's own contact: no code, no count, the redirect.
+        const string SmsCountSql = "select coalesce(sum(code_count), 0) from identity.daily_code_counts where route = 'sms'";
+        var (smsCounts, sms) = (await run.CountAsync(SmsCountSql), run.Stub.Sms.Count);
         var own = await run.Browser.PostAsync(second.Fields("second-request", ("contact", phone), ("cf-turnstile-response", "")));
         Run.AssertRedirect(own);
         Assert.Equal((counts, emails), (await DailyCountAsync(run), run.Stub.Emails.Count));
+        Assert.Equal((smsCounts, sms), (await run.CountAsync(SmsCountSql), run.Stub.Sms.Count));
         Assert.Equal(["true|0"], await run.ChallengeAsync(phone));
 
         // A passing token takes the last permit and the day's count; then the limit answers.
