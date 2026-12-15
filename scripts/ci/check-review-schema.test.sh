@@ -50,5 +50,9 @@ printf 'not json' > "$work/bad.json"
 expect "not JSON" 2 "$(run "$work/bad.json")"
 expect "two arguments" 2 "$(run "$SCHEMA" "$SCHEMA")"
 
+# 11. issue #446: the committed schema declares and requires read_markers, a list of strings
+ok "read_markers declared, required, a list of strings" \
+  'jq -e ".required | index(\"read_markers\")" "$SCHEMA" > /dev/null && jq -e ".properties.read_markers.type == \"array\" and .properties.read_markers.items.type == \"string\"" "$SCHEMA" > /dev/null'
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

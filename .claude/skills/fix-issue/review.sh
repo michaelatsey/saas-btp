@@ -7,10 +7,12 @@
 #                                              9 a path of the repository found
 #   review.sh guard   <record>                 writes the working-tree fingerprint
 #   review.sh compare <before> <after>         0 identical, 4 different
-#   review.sh check   <output.json> [<ids>]    0 valid and consistent, 5 invalid or
-#                                              inconsistent, 7 the validator itself failed;
+#   review.sh check   <output.json> [<ids>] [--markers <input.markers>]
+#       0 valid and consistent, 5 invalid or inconsistent, 7 the validator itself failed;
 #       <ids>: the identifiers the input asked this reviewer to resolve, one per line
 #       (identifier, then optionally a tab and a title); without it, none.
+#       --markers: the markers file `mark` wrote for the input; the output's read_markers
+#       must be every one of them, in order, and nothing else (ADR-ORG-013).
 #   review.sh ids     <prefix> <output.json|invalid>
 #       the identifiers of a first cycle's blocking findings: <prefix>1, <prefix>2 ...,
 #       each followed by a tab, the finding's priority, a tab and its title; nothing for an
@@ -19,6 +21,12 @@
 #       the obligations of step 2 that this first-cycle diff-review output did not resolve,
 #       in the format of ids, for that reviewer's second cycle (ADR-ORG-011, issue #423);
 #       every obligation after an invalid output. 0, or 2 on usage.
+#   review.sh mark    <input>
+#       marks a reviewer's input in place (ADR-ORG-013): a line of its own,
+#       read-marker-<ten random digits>, after every 200 lines and after the last one,
+#       and the markers in order in <input>.markers. 0, or 2 on usage, a missing input, an
+#       input inside the repository, or one already marked (a markers file or a marker
+#       line), which is left as it was.
 #   review.sh idsfile <ids> <prefix> [--obligations <obligations.json>]
 #                     [--previous <output.json|invalid>]
 #       writes one reviewer's identifiers file for one cycle (issue #445): the obligations
@@ -48,7 +56,8 @@
 #       finding stops the plan and the diff at either cycle (ADR-ORG-012).
 #   review.sh codex   <input> <output.json> <prefix> [<ids>]
 #       scan, copy of the working tree, auth record, guard, codex exec on the copy under a
-#       permission profile that denies the repository, guard, check (with <ids>).
+#       permission profile that denies the repository, guard, check (with <ids>, and
+#       with --markers <input>.markers when `mark` marked the input).
 #       0 approve or block (read the verdict), 2 refused (a .codex/ entry, an unusable
 #       path, unreadable run bounds), 3 secret, 4 write, 5 invalid, 6 second reviewer
 #       unavailable, 7 validator failed, 8 the call exceeded minutes_per_codex_review
@@ -170,9 +179,10 @@ cmd_compare() {
 # resolutions, a P0 is never an obligation, and the resolutions answer exactly the
 # identifiers the input listed.
 cmd_check() {
-  local out="$1" ids="${2:-}" rc=0 log arc=0 want got missing extra p0
+  local out="$1" ids="${2:-}" markers="${3:-}" rc=0 log arc=0 want got missing extra p0 nwant ngot
   outside_repo "$out"
   if [ -n "$ids" ]; then [ -f "$ids" ] || die 2 "no such identifiers file: $ids"; fi
+  if [ -n "$markers" ]; then [ -f "$markers" ] || die 2 "no such markers file: $markers"; fi
   [ -s "$out" ] || { echo "check: no output at $out"; return 5; }
   case "$out" in *.json) ;; *) die 2 "output must end in .json: $out" ;; esac
   echo "check: $(basename "$out") sha256 $(sha256sum "$out" | cut -c1-16)"
@@ -202,6 +212,15 @@ cmd_check() {
   if [ -n "$p0" ]; then
     echo "check: INVALID, a P0 is always blocking, never an obligation (ADR-ORG-010): $(paste -sd';' <<< "$p0"), counts as one blocking finding"
     return 5
+  fi
+  if [ -n "$markers" ]; then
+    nwant="$(grep -c . "$markers" || true)"; ngot="$(jq '.read_markers | length' "$out")"
+    if ! jq -e --argjson want "$(grep . "$markers" | jq -R . | jq -s .)" \
+         '.read_markers == $want' "$out" > /dev/null; then
+      echo "check: INVALID read markers: $ngot returned, $nwant in the input, not every one in order (ADR-ORG-013), counts as one blocking finding"
+      return 5
+    fi
+    echo "check: read markers: $ngot of $nwant"
   fi
   want="$( { [ -z "$ids" ] || cut -f1 "$ids"; } | sed '/^[[:space:]]*$/d' | sort)"
   got="$(jq -r '.resolutions[].finding_id' "$out" | sort)"
@@ -255,6 +274,37 @@ cmd_pending() {
   fi
   jq -r --argjson done "$resolved" '.[] | select(.id as $i | $done | index($i) | not)
     | "\(.id)\t\(.priority)\t\(.title)"' "$obl"
+}
+
+# Read markers (ADR-ORG-013): the reviewer subagent reads its input from a file, and nothing
+# but these markers shows that it read all of it. A marker is a line of its own, random,
+# that only reading the file gives: one after every MARK_EVERY lines, one after the last.
+MARK_EVERY=200
+MARKER_RE='read-marker-[0-9]{10}'
+cmd_mark() {
+  local input="$1" markers="$1.markers" lines count i m tmp mtmp
+  outside_repo "$input"
+  [ -f "$input" ] || die 2 "no such input: $input"
+  [ -e "$markers" ] && die 2 "already marked, not marked again: $markers exists"
+  grep -qxE -e "$MARKER_RE" -- "$input" && die 2 "already marked, not marked again: $input holds read markers"
+  lines="$(awk 'END { print NR }' "$input")"
+  count=$(( lines / MARK_EVERY + 1 ))
+  mtmp="$(mktemp)"; tmp="$(mktemp)"
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    m="read-marker-$(od -An -N8 -tu8 /dev/urandom | tr -dc '0-9' | tail -c 10)"
+    [ "${#m}" -eq 22 ] || continue
+    grep -qxF -e "$m" -- "$mtmp" "$input" && continue
+    printf '%s\n' "$m" >> "$mtmp"; i=$((i + 1))
+  done
+  if ! awk -v every="$MARK_EVERY" -v mfile="$mtmp" '
+        BEGIN { while ((getline m < mfile) > 0) mk[++n] = m }
+        { print; if (NR % every == 0) print mk[++k] }
+        END { print mk[++k]; if (k != n) exit 1 }' "$input" > "$tmp"; then
+    rm -f "$tmp" "$mtmp"; die 2 "cannot mark $input"
+  fi
+  mv "$tmp" "$input"; mv "$mtmp" "$markers"
+  echo "mark: $count read marker(s) in $input, listed in $markers"
 }
 
 # The identifiers file of one reviewer for one cycle, written by the tooling rather than by
@@ -562,15 +612,29 @@ cmd_codex() {
     tail -5 "$prefix.stderr" | sed 's/^/codex stderr: /'
     return 6
   fi
-  cmd_check "$out" "$ids" || return $?
+  if [ -f "$input.markers" ]; then
+    cmd_check "$out" "$ids" "$input.markers" || return $?
+  else
+    cmd_check "$out" "$ids" || return $?
+  fi
 }
 
 case "${1:-}" in
   scan)    [ $# -eq 2 ] || die 2 "usage: scan <input>";                 cmd_scan "$(abs "$2")" ;;
   guard)   [ $# -eq 2 ] || die 2 "usage: guard <record>";               cmd_guard "$(abs "$2")" ;;
   compare) [ $# -eq 3 ] || die 2 "usage: compare <before> <after>";     cmd_compare "$(abs "$2")" "$(abs "$3")" ;;
-  check)   [ $# -eq 2 ] || [ $# -eq 3 ] || die 2 "usage: check <output.json> [<ids>]"
-           cmd_check "$(abs "$2")" "${3:+$(abs "$3")}" ;;
+  check)   usage_check="usage: check <output.json> [<ids>] [--markers <input.markers>]"
+           [ $# -ge 2 ] || die 2 "$usage_check"
+           check_out="$(abs "$2")"; check_ids=""; check_markers=""; shift 2
+           while [ $# -gt 0 ]; do
+             case "$1" in
+               --markers) [ $# -ge 2 ] || die 2 "$usage_check"; check_markers="$(abs "$2")"; shift 2 ;;
+               -*) die 2 "$usage_check" ;;
+               *) [ -z "$check_ids" ] || die 2 "$usage_check"; check_ids="$(abs "$1")"; shift ;;
+             esac
+           done
+           cmd_check "$check_out" "$check_ids" "$check_markers" ;;
+  mark)    [ $# -eq 2 ] || die 2 "usage: mark <input>";                 cmd_mark "$(abs "$2")" ;;
   ids)     [ $# -eq 3 ] || die 2 "usage: ids <prefix> <output.json|invalid>"
            if [ "$3" = invalid ]; then cmd_ids "$2" invalid; else cmd_ids "$2" "$(abs "$3")"; fi ;;
   idsfile) [ $# -ge 3 ] || die 2 "usage: idsfile <ids> <prefix> [--obligations <obligations.json>] [--previous <output.json|invalid>]"
@@ -594,5 +658,5 @@ case "${1:-}" in
            shift; cmd_decide "$@" ;;
   codex)   [ $# -eq 4 ] || [ $# -eq 5 ] || die 2 "usage: codex <input> <output.json> <prefix> [<ids>]"
            cmd_codex "$(abs "$2")" "$(abs "$3")" "$(abs "$4")" "${5:+$(abs "$5")}" ;;
-  *) die 2 "usage: review.sh scan|guard|compare|check|ids|obligations|pending|idsfile|noids|decide|codex ..." ;;
+  *) die 2 "usage: review.sh scan|guard|compare|mark|check|ids|obligations|pending|idsfile|noids|decide|codex ..." ;;
 esac

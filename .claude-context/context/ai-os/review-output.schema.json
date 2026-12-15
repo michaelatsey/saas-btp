@@ -5,7 +5,7 @@
   "description": "The answer of a reviewer of a plan, an issue breakdown, a design artifact or a diff (ADR-ORG-004, section 1), under the agreement rule of ADR-ORG-010. Independent of the reviewer tool. The verdict is 'block' if and only if blocking_findings is non-empty or a resolution is 'unresolved'. A blocking finding rests on a requirement or a decision, never on a convention alone. Every property is required, so that the schema stays usable as a structured output: an empty list is written as [].",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "summary", "blocking_findings", "verification_obligations", "resolutions", "non_blocking_findings"],
+  "required": ["verdict", "summary", "blocking_findings", "verification_obligations", "resolutions", "non_blocking_findings", "read_markers"],
   "properties": {
     "verdict": {
       "description": "'block' if and only if blocking_findings is non-empty or a resolution is 'unresolved'; 'approve' otherwise.",
@@ -35,6 +35,11 @@
       "description": "Every other finding. Each rests on a requirement, a decision or a convention.",
       "type": "array",
       "items": { "$ref": "#/$defs/non_blocking_finding" }
+    },
+    "read_markers": {
+      "description": "Every read marker of the input, in the order the input gives them, and nothing else (ADR-ORG-013): a marker is a line of its own of the form read-marker-<ten digits>, which only reading the whole input shows. Empty when the input holds none.",
+      "type": "array",
+      "items": { "type": "string" }
     }
   },
   "$defs": {

@@ -321,16 +321,32 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    identifiers and their lines: rebuild the plan without them, and run it again. In step 7,
    write none into the diff (a comment, a test name, a message); `noids` is not run on
    `git diff main`, whose code may hold such a word for its own reasons.
+
+   Once an input is complete, and before either reviewer runs, mark it, then change it no
+   more (ADR-ORG-013):
+
+   ```bash
+   $R mark <dir>/<step>-c<n>-<reviewer>.in
+   ```
+
+   It inserts random read markers, each on a line of its own, through the input and at its
+   end, and lists them in `<dir>/<step>-c<n>-<reviewer>.in.markers`; `check` requires the
+   reviewer's `read_markers` to be every one of them, in order. An input is marked once
+   (`2` otherwise): an input to change, as after the scan's exit `9`, is rebuilt from the
+   start, its markers file removed, and marked again.
 2. The `reviewer` subagent:
    - `$R guard <dir>/<step>-c<n>-claude.before`;
-   - delegate to the `reviewer` subagent, its prompt being the input file's content,
-     verbatim;
+   - delegate to the `reviewer` subagent with this prompt, whatever the input's size, and
+     nothing else: "Review the input in the file `<dir>/<step>-c<n>-claude.in`. Read all of
+     it, in order, with as many Read calls as it takes, before you review." Never paste the
+     input into the prompt (ADR-ORG-013);
    - write its final message, verbatim, to `<dir>/<step>-c<n>-claude.json`;
    - `$R guard <dir>/<step>-c<n>-claude.after`, then
      `$R compare <dir>/<step>-c<n>-claude.before <dir>/<step>-c<n>-claude.after`;
-   - `$R check <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-claude.ids`.
+   - `$R check <dir>/<step>-c<n>-claude.json <dir>/<step>-c<n>-claude.ids --markers
+     <dir>/<step>-c<n>-claude.in.markers`.
 3. The second reviewer:
-   `$R codex <input> <dir>/<step>-c<n>-codex.json <dir>/<step>-c<n>-codex
+   `$R codex <dir>/<step>-c<n>-codex.in <dir>/<step>-c<n>-codex.json <dir>/<step>-c<n>-codex
    <dir>/<step>-c<n>-codex.ids`. It scans the input for secret-shaped values before
    anything reaches Codex; copies every file
    git does not ignore (tracked and untracked) into its own `mktemp -d`, outside the
@@ -343,7 +359,7 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    `default_permissions`) and no `--sandbox`, which would drop the profile;
    `--output-schema <copy>/.claude-context/context/ai-os/review-output.schema.json
    -o <output> - < <input>`; removes the copy; and checks the output against the
-   identifiers. The repository path reaches Codex only through `-c`: never put it in an
+   identifiers and the input's read markers. The repository path reaches Codex only through `-c`: never put it in an
    input. The scan also refuses (`9`), before anything reaches Codex, an input holding any
    path the profile denies, and names its lines.
 4. Read the exit codes:
