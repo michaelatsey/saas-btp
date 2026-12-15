@@ -18,7 +18,8 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// (<see cref="TurnstileTokenRecord"/>), the daily ceiling counts (<see cref="DailyCodeCountRecord"/>), the
 /// code challenges (<see cref="CodeChallengeRecord"/>), the notices with their sends and daily counts
 /// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>), and the
-/// stronger factor with its codes (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>). It never
+/// stronger factor with its codes, proofs and failed proofs (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>,
+/// <see cref="FactorProofRecord"/>, <see cref="FactorFailureRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
 /// compares this mapping with what the runner migrated (ADR-ARCH-053 decision 2).
 /// </summary>
@@ -62,6 +63,8 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new DailyNoticeCountConfiguration());
         builder.ApplyConfiguration(new FactorConfiguration());
         builder.ApplyConfiguration(new FactorCodeConfiguration());
+        builder.ApplyConfiguration(new FactorProofConfiguration());
+        builder.ApplyConfiguration(new FactorFailureConfiguration());
 
         StoreNames.Apply(builder);
     }

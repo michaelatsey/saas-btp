@@ -14,7 +14,7 @@ namespace SaasBtp.Identity.Features.Contacts.AddContact;
 /// <c>POST /api/v1/me/contacts</c>, add a contact with its code (contract.md §3.2; #276): 201 with the contact,
 /// with no <c>Location</c>, since no endpoint reads one contact; 422 for a wrong code, 410 for an expired or
 /// replaced one, 429 with <c>Retry-After</c> for a lock, each as at sign-in and the same whether or not another
-/// account holds the contact; 403 once the code is correct and the account has a stronger factor (#278); 409 once
+/// account holds the contact; 403 once the code is correct and the account has a stronger factor and no proof of it for this addition (#278, #279); 409 once
 /// the code is correct and another account holds it; 400 for a body it
 /// cannot read; the answers of every signed-in operation (<see cref="SignedInEndpoint"/>).
 /// </summary>

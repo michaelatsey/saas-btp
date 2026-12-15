@@ -124,6 +124,9 @@ internal sealed class FakeAccounts : IAccountRepository
     /// <summary>Runs as the account's row is being locked: a test changes the accounts there, as another unit of work would have.</summary>
     public Action? Holding { get; set; }
 
+    /// <summary>Runs as the account's row is held for update: a test advances the clock there, as a wait would.</summary>
+    public Action? HoldingForChange { get; set; }
+
     public ValueTask<Account?> FindByContactAsync(Contact contact, CancellationToken cancellationToken = default)
     {
         Calls.Add("find");
@@ -147,6 +150,7 @@ internal sealed class FakeAccounts : IAccountRepository
     public ValueTask<bool> HoldForChangeAsync(AccountId account, CancellationToken cancellationToken = default)
     {
         Calls.Add("hold for change");
+        HoldingForChange?.Invoke();
         return ValueTask.FromResult(Held.Exists(held => held.Id == account));
     }
 

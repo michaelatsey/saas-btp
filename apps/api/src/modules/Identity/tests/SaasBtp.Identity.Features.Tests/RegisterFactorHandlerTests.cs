@@ -2,6 +2,7 @@ using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Contacts.AddContact;
+using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Ports;
 using static SaasBtp.Identity.Features.Tests.SignInWithCodeBench;
@@ -177,7 +178,7 @@ public sealed class RegisterFactorHandlerTests
         var fakes = new SignedInFakes(_person);
         var addition = new AddContactHandler(
             fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new VerifyCodeHandler(_bench.Clock, _bench.Hasher),
-            _factors, _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>());
+            _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>());
 
         var outcome = await addition.AddAsync(P2, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
 

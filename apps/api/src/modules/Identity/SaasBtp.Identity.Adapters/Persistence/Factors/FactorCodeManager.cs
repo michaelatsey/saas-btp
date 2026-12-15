@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SaasBtp.Identity.Adapters.Persistence;
+using SaasBtp.Identity.Domain.Factors;
 
 namespace SaasBtp.Identity.Adapters.Persistence.Factors;
 
@@ -25,6 +26,13 @@ namespace SaasBtp.Identity.Adapters.Persistence.Factors;
 /// person is shown. A code already drawn in the same generation is therefore drawn again, so that a set is always
 /// distinct; the store still refuses a set of fewer than ten.
 /// </para>
+/// <para>
+/// Its lockout is the factor's account-wide tier (ADR-ARCH-047 decision 3): <see cref="FactorLocks.AccountFailures"/>
+/// consecutive failures counted with <see cref="UserManager{TUser}.AccessFailedAsync"/> lock it for
+/// <see cref="FactorLocks.AccountLockDuration"/>. Those two options are set on a copy of the container's
+/// <see cref="IdentityOptions"/>, held by this manager only, so that the options every other user of Identity reads
+/// are unchanged: the factor's lockout is on the factor only, and the sign-in path never reads it.
+/// </para>
 /// <para>Nothing here logs a code.</para>
 /// </remarks>
 internal class FactorCodeManager(
@@ -37,10 +45,10 @@ internal class FactorCodeManager(
     IdentityErrorDescriber errors,
     IServiceProvider services,
     ILogger<UserManager<AccountUser>> logger)
-    : UserManager<AccountUser>(store, optionsAccessor, passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, services, logger)
+    : UserManager<AccountUser>(store, FactorOptions(optionsAccessor), passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, services, logger)
 {
     /// <summary>The digits of a code (ADR-ARCH-048 decision 1).</summary>
-    public const int Digits = 12;
+    public const int Digits = FactorCode.Digits;
 
     private readonly HashSet<string> _drawn = new(StringComparer.Ordinal);
 
@@ -73,6 +81,32 @@ internal class FactorCodeManager(
         while (!_drawn.Add(code));
 
         return code;
+    }
+
+    /// <summary>
+    /// A copy of the container's options whose lockout is the factor's: the same instances for every other group,
+    /// and a lockout of its own, so that the container's are never changed.
+    /// </summary>
+    internal static IOptions<IdentityOptions> FactorOptions(IOptions<IdentityOptions> container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        var shared = container.Value;
+
+        return Microsoft.Extensions.Options.Options.Create(new IdentityOptions
+        {
+            ClaimsIdentity = shared.ClaimsIdentity,
+            User = shared.User,
+            Password = shared.Password,
+            SignIn = shared.SignIn,
+            Tokens = shared.Tokens,
+            Stores = shared.Stores,
+            Lockout = new LockoutOptions
+            {
+                AllowedForNewUsers = shared.Lockout.AllowedForNewUsers,
+                MaxFailedAccessAttempts = FactorLocks.AccountFailures,
+                DefaultLockoutTimeSpan = FactorLocks.AccountLockDuration,
+            },
+        });
     }
 
     /// <summary>12 decimal digits, each from <see cref="RandomNumberGenerator.GetInt32(int)"/>.</summary>

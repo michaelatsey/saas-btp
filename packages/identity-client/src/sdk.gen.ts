@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddContactData, AddContactErrors, AddContactResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
+import type { AddContactData, AddContactErrors, AddContactResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ProveFactorData, ProveFactorErrors, ProveFactorResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -73,6 +73,15 @@ export const changeContact = <ThrowOnError extends boolean = false>(options: Opt
 
 export const registerFactor = <ThrowOnError extends boolean = false>(options: Options<RegisterFactorData, ThrowOnError>): RequestResult<RegisterFactorResponses, RegisterFactorErrors, ThrowOnError> => (options.client ?? client).post<RegisterFactorResponses, RegisterFactorErrors, ThrowOnError>({
     url: '/api/v1/me/factor',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const proveFactor = <ThrowOnError extends boolean = false>(options: Options<ProveFactorData, ThrowOnError>): RequestResult<ProveFactorResponses, ProveFactorErrors, ThrowOnError> => (options.client ?? client).post<ProveFactorResponses, ProveFactorErrors, ThrowOnError>({
+    url: '/api/v1/me/factor/proofs',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
@@ -61,6 +62,33 @@ internal sealed class SessionStore(
         {
             return null;
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The authorization's <c>contact</c> property, which the sign-in writes when it creates it
+    /// (<see cref="SignIn.AuthorizationSignIn.ContactProperty"/>), read with no lock: no statement changes it.
+    /// </remarks>
+    public async Task<string?> SignedInContactAsync(SignedInPerson person, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+
+        var properties = await sql.SqlQueryAsync<string?>(
+            $"""
+            -- saasbtp: read the contact a session was signed in with
+            select a.properties as "Value" from identity.authorizations a
+            where a.id = {person.Session} and a.subject = {SubjectOf(person)}
+            """,
+            cancellationToken).ConfigureAwait(false);
+        if (properties.Count != 1 || properties[0] is not { } json)
+            return null;
+
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty(SignIn.AuthorizationSignIn.ContactProperty, out var contact)
+            && contact.ValueKind == JsonValueKind.String
+                ? contact.GetString()
+                : null;
     }
 
     /// <inheritdoc />
