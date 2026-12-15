@@ -11,7 +11,9 @@ Before anything else, read `AGENTS.md` at the repository root and follow it: it 
 your role, what you read before reviewing, and how you answer. This file does not restate
 it.
 
-Your prompt holds the whole input. For `fix-issue`: the issue, then the plan or the diff,
+Your prompt names the file that holds your input (ADR-ORG-013). Read all of it, in order,
+with as many Read calls as it takes, before you review; it holds read markers that your
+answer returns, as `AGENTS.md` says. For `fix-issue`: the issue, then the plan or the diff,
 then, for a diff, the verification output. For `deliver-bp`: the paths of the Business
 Process documents, then the issue breakdown (its manifest and every issue body), its
 Definition of Ready table and the output of its check; no issue exists yet. In both, from

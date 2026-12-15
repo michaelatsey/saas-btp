@@ -33,6 +33,9 @@ yourself before you review:
 
 - Unless the run imposes another output schema, your answer follows
   `.claude-context/context/ai-os/review-output.schema.json`.
+- Read the whole input before you review. It holds read markers, lines of their own of the
+  form `read-marker-` and ten digits: copy every one into `read_markers`, in the order the
+  input gives them, and nothing else (ADR-ORG-013). Never write a marker you did not read.
 - Tie each finding to what it breaks: a requirement (the issue or the business process
   under review), a decision or a convention. A correctness defect, or a point you could not
   verify, is tied to the requirement that the defective or unverified part implements.

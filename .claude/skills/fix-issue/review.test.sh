@@ -46,7 +46,8 @@ cat > "$F/convention-blocking.json" <<'EOF'
   ],
   "verification_obligations": [],
   "resolutions": [],
-  "non_blocking_findings": []
+  "non_blocking_findings": [],
+  "read_markers": []
 }
 EOF
 cat > "$F/verdict-disagrees.json" <<'EOF'
@@ -69,7 +70,8 @@ cat > "$F/verdict-disagrees.json" <<'EOF'
   ],
   "verification_obligations": [],
   "resolutions": [],
-  "non_blocking_findings": []
+  "non_blocking_findings": [],
+  "read_markers": []
 }
 EOF
 cat > "$F/valid-approve.json" <<'EOF'
@@ -79,7 +81,8 @@ cat > "$F/valid-approve.json" <<'EOF'
   "blocking_findings": [],
   "verification_obligations": [],
   "resolutions": [],
-  "non_blocking_findings": []
+  "non_blocking_findings": [],
+  "read_markers": []
 }
 EOF
 
@@ -407,7 +410,7 @@ rv() {
       basis: {kind: "decision", reference: "ADR-ARCH-055, decision 5"}, priority: .[0],
       criterion: "A test shows it."}],
     resolutions: [$r[] | {finding_id: .[0], status: .[1], evidence: "e"}],
-    non_blocking_findings: []}' > "$F/$1"
+    non_blocking_findings: [], read_markers: []}' > "$F/$1"
 }
 # 35. check: an output of the earlier shape (no obligations, no resolutions) -> 5
 cat > "$F/earlier-shape.json" <<'EOF'
