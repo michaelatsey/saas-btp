@@ -177,7 +177,7 @@ public sealed class RegisterFactorHandlerTests
         var code = _bench.Send(P2);
         var fakes = new SignedInFakes(_person);
         var addition = new AddContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
             _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>());
 
         var outcome = await addition.AddAsync(P2, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
@@ -199,7 +199,7 @@ public sealed class RegisterFactorHandlerTests
     {
         var fakes = new SignedInFakes(_person);
         return new RegisterFactorHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
             _factors, _notices, _bench.Clock, _bench.Logs.CreateLogger<RegisterFactorHandler>());
     }
 

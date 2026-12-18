@@ -13,6 +13,7 @@ using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Testing;
 
@@ -115,7 +116,15 @@ internal sealed class NoticeBench : IAsyncDisposable
     /// Empties the three tables, starts a stub and the module in Development, every delivery setting set,
     /// on a clock at <paramref name="at"/>.
     /// </summary>
-    public static async Task<NoticeBench> StartAsync(IdentityDatabase database, DateTimeOffset? at = null, Action<Dictionary<string, string?>>? edit = null)
+    /// <param name="database">The migrated database.</param>
+    /// <param name="at">The clock's start, <see cref="At"/> when null.</param>
+    /// <param name="edit">Edits the settings.</param>
+    /// <param name="configure">Adds to the module's services, after them.</param>
+    public static async Task<NoticeBench> StartAsync(
+        IdentityDatabase database,
+        DateTimeOffset? at = null,
+        Action<Dictionary<string, string?>>? edit = null,
+        Action<IServiceCollection>? configure = null)
     {
         await EmptyTablesAsync(database);
         var stub = await ProviderStub.StartAsync(TestContext.Current.CancellationToken);
@@ -128,7 +137,11 @@ internal sealed class NoticeBench : IAsyncDisposable
             database.Identity,
             clock,
             settings: settings,
-            configure: services => services.AddLogging(logging => logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace)));
+            configure: services =>
+            {
+                services.AddLogging(logging => logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+                configure?.Invoke(services);
+            });
         return new NoticeBench(database, stub, module, logs, clock);
     }
 
@@ -223,8 +236,16 @@ internal sealed class NoticeBench : IAsyncDisposable
     /// clock's now, in a unit of work of a scope of its own, which commits (or rolls back after the record, when <paramref name="rollBack"/>); the scope stays
     /// open for <see cref="Recorded.SendAsync"/>.
     /// </summary>
-    public async Task<Recorded> RecordAsync(
-        AccountId account, Contact[] heldBefore, Message notice, RecoveryId? recovery = null, bool rollBack = false)
+    public Task<Recorded> RecordAsync(
+        AccountId account, Contact[] heldBefore, Message notice, RecoveryId? recovery = null, bool rollBack = false) =>
+        RecordAsync(
+            (notices, at, token) => notices.RecordAsync(account, heldBefore, notice, at, recovery, token), rollBack);
+
+    /// <summary>Records <paramref name="content"/> as the other overload does a message.</summary>
+    public Task<Recorded> RecordAsync(AccountId account, Contact[] heldBefore, NoticeContent content, RecoveryId? recovery) =>
+        RecordAsync((notices, at, token) => notices.RecordAsync(account, heldBefore, content, at, recovery, token), rollBack: false);
+
+    private async Task<Recorded> RecordAsync(Func<INotices, DateTimeOffset, CancellationToken, Task> record, bool rollBack)
     {
         var scope = Module.Scope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<ITransactionalUnitOfWork>();
@@ -235,12 +256,12 @@ internal sealed class NoticeBench : IAsyncDisposable
             await unitOfWork.ExecuteAsync(
                 async (state, token) =>
                 {
-                    await state.notices.RecordAsync(state.account, state.heldBefore, state.notice, state.at, state.recovery, token);
+                    await state.record(state.notices, state.at, token);
                     if (state.rollBack)
                         throw new RolledBackException();
                     return true;
                 },
-                (notices, account, heldBefore, notice, at, recovery, rollBack),
+                (notices, record, at, rollBack),
                 TestContext.Current.CancellationToken);
         }
         catch (RolledBackException)

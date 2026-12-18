@@ -3,6 +3,7 @@ using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Features.Tests;
@@ -141,9 +142,18 @@ internal sealed class FakeNotices : INotices
         Message notice,
         DateTimeOffset eventAt,
         RecoveryId? recovery,
+        CancellationToken cancellationToken) =>
+        RecordAsync(account, heldBefore, NoticeContent.Of(notice), eventAt, recovery, cancellationToken);
+
+    public Task RecordAsync(
+        AccountId account,
+        IReadOnlyCollection<Contact> heldBefore,
+        NoticeContent content,
+        DateTimeOffset eventAt,
+        RecoveryId? recovery,
         CancellationToken cancellationToken)
     {
-        Recorded.Add((notice.Kind, heldBefore));
+        Recorded.Add((content.Kind, heldBefore));
         return Task.CompletedTask;
     }
 
@@ -157,18 +167,58 @@ internal sealed class FakeNotices : INotices
     }
 }
 
+/// <summary>
+/// The recoveries: none pending, or one found from a given read on (1 before any row is held, 2 only under the account's
+/// row, as one requested meanwhile).
+/// </summary>
+internal sealed class FakeRecoveries : IRecoveryRepository
+{
+    /// <summary>The read of <see cref="PendingAsync"/> a pending recovery is found from, counted from 1; null for none.</summary>
+    public int? PendingFrom { get; set; }
+
+    /// <summary>How many times the pending recovery was read.</summary>
+    public int Reads { get; private set; }
+
+    public Task<PendingRecovery?> PendingAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        Reads++;
+        return Task.FromResult(
+            PendingFrom is { } from && Reads >= from
+                ? new PendingRecovery(RecoveryId.New(SignInWithCodeBench.Start), RecoveryKind.SelfService, [], true, SignInWithCodeBench.Start.AddDays(7))
+                : null);
+    }
+
+    public Task AddAsync(Recovery recovery, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<DateTimeOffset?> HoldSelfServiceWaitAsync(string requesterContact, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>The caller and their sessions: one unit of work that commits whatever the operation returns, and an active session.</summary>
 internal sealed class SignedInFakes(SignedInPerson person, string contact = SignInWithCodeBench.P1) : ICaller, ISessionStore
 {
     public SignedInPerson? Current => person;
 
+    /// <summary>Whether the caller's session is active at its re-read.</summary>
+    public bool Active { get; set; } = true;
+
+    /// <summary>The units of work whose outcome was returned rolled back.</summary>
+    public int RolledBack { get; private set; }
+
     public Task<string?> SignedInContactAsync(SignedInPerson person, CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>(contact);
 
-    public Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
-        where TOutcome : class => operation(cancellationToken);
+    public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
+        Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
+        where TOutcome : class
+    {
+        var outcome = await operation(cancellationToken);
+        if (outcome is not null && rolledBack(outcome))
+            RolledBack++;
+        return outcome;
+    }
 
-    public Task<bool> HoldAsync(SignedInPerson person, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    public Task<bool> HoldAsync(SignedInPerson person, CancellationToken cancellationToken = default) => Task.FromResult(Active);
 
     public Task<bool> EndAsync(SignedInPerson person, CancellationToken cancellationToken = default) => Task.FromResult(true);
 

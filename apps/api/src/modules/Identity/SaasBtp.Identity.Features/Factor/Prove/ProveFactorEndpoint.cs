@@ -81,6 +81,7 @@ internal static class ProveFactorEndpoint
             ProveFactorOutcome.Retired => TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: RetiredTitle),
             ProveFactorOutcome.Locked locked => RemoveContactEndpoint.Locked(context, locked.RetryAt),
             ProveFactorOutcome.Unreadable => TypedResults.BadRequest(),
+            ProveFactorOutcome.RecoveryPending => SignedInEndpoint.RecoveryPending(),
             _ => throw new InvalidOperationException($"A proof came to an answer the endpoint does not give: {outcome.GetType().Name}."),
         };
 

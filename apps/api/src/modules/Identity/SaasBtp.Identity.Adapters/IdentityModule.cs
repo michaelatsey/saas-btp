@@ -29,6 +29,7 @@ using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Adapters.Persistence.Recoveries;
 using SaasBtp.Identity.Adapters.Persistence.Sessions;
 using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
@@ -39,6 +40,7 @@ using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features;
 using SaasBtp.Identity.Features.Codes.Issue;
 using SaasBtp.Identity.Features.Codes.Verify;
@@ -312,6 +314,11 @@ public static class IdentityModule
             provider.GetRequiredService<DestinationList>(),
             provider.GetRequiredService<ILookupNormalizer>().NormalizeEmail));
         services.AddScoped<IAccountRepository, AccountRepository>();
+
+        // The recoveries and the waits between their requests, and whether an account has a profile in Access, read
+        // through its one published function (#281). Nothing else registers either.
+        services.AddScoped<IRecoveryRepository, RecoveryRepository>();
+        services.AddScoped<IAccountProfileQueries, AccountProfileQueries>();
 
         // The accepted Turnstile tokens (ADR-ARCH-055 decision 1) and the daily ceiling counts (decision
         // 5), on the injected clock registered above. Nothing else registers either.

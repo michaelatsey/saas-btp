@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -26,6 +27,9 @@ namespace SaasBtp.Identity.Features.SignedIn;
 /// </remarks>
 internal static partial class SignedInEndpoint
 {
+    /// <summary>The title of every change of the means' 409 while a recovery is pending (contract.md §3.2).</summary>
+    public const string RecoveryPendingTitle = "A recovery of this account is pending.";
+
     /// <summary>The bare challenge of a 401 (ADR-ARCH-038 decision 4, which ADR-ARCH-057 keeps).</summary>
     private const string Challenge = "Bearer";
 
@@ -94,6 +98,14 @@ internal static partial class SignedInEndpoint
         endpoint
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status500InternalServerError);
+
+    /// <summary>
+    /// The answer of every change of the means, a code request, a factor proof and a recovery request included, while a
+    /// recovery of the account is pending (BP002-R12; #281). How to stop it is the text the applications show
+    /// (contract.md §7, "A recovery pending"); the body names no other field (ADR-ARCH-057 decision 6).
+    /// </summary>
+    public static ProblemHttpResult RecoveryPending() =>
+        TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: RecoveryPendingTitle);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Signed-in operation {Operation} refused, answered {Status}: session ended")]
     private static partial void SessionEnded(ILogger logger, string operation, int status);

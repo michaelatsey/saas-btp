@@ -1,4 +1,5 @@
 using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Features.SignedIn;
@@ -21,19 +22,39 @@ namespace SaasBtp.Identity.Features.SignedIn;
 /// the account, (e) (<see cref="HoldAccountAsync"/>); the pending recovery and the operation's own
 /// rows, read and changed once it is held (<see cref="OperateAsync"/>); the session, (g)
 /// (<see cref="ConfirmSessionAsync"/>). The day's count of an operation that sends a code, (h), comes
-/// after the session, last of all. The operations that bring a recovery to refuse or a factor (#281, #278)
-/// insert them at these places.
+/// after the session, last of all.
+/// </para>
+/// <para>
+/// The pending recovery (BP002-R12, #281) refuses every operation that gives <see cref="WhileRecoveryPending"/>,
+/// before any code or proof is verified or counted, and writes nothing: the unit of work is rolled back. It is
+/// read first with no lock, so that in the usual case no row of (b) to (d) is held and no code verified; then
+/// again once the account's row is held, so that a recovery asked meanwhile, whose request held that row, is seen
+/// (contract.md §5, "A change and a recovery request racing"): a code verified between the two reads leaves no
+/// trace, its failure included.
 /// </para>
 /// </remarks>
 /// <typeparam name="TOutcome">What the operation comes to, a refusal of its own included.</typeparam>
-internal abstract class SignedInHandler<TOutcome>(ICaller caller, IAccountRepository accounts, ISessionStore sessions)
+internal abstract class SignedInHandler<TOutcome>(
+    ICaller caller, IAccountRepository accounts, ISessionStore sessions, IRecoveryRepository recoveries)
     where TOutcome : class
 {
+    private bool _refused;
+
     /// <summary>The account, for the operation and the endings.</summary>
     protected IAccountRepository Accounts { get; } = accounts;
 
     /// <summary>The sessions, for the endings.</summary>
     protected ISessionStore Sessions { get; } = sessions;
+
+    /// <summary>The recoveries, for the pending one.</summary>
+    protected IRecoveryRepository Recoveries { get; } = recoveries;
+
+    /// <summary>
+    /// What the operation answers while a recovery of the account is pending (BP002-R12): 409 "A recovery of this
+    /// account is pending." for every change of the means, a recovery request included; null, the default, for an
+    /// operation a pending recovery does not refuse (reading the means, ending sessions, the cancel).
+    /// </summary>
+    protected virtual TOutcome? WhileRecoveryPending => null;
 
     /// <summary>Runs the operation for the caller.</summary>
     /// <param name="cancellationToken">The request's cancellation.</param>
@@ -49,17 +70,32 @@ internal abstract class SignedInHandler<TOutcome>(ICaller caller, IAccountReposi
         return await Sessions.InUnitOfWorkAsync(
             async token =>
             {
+                if (await RefusedByRecoveryAsync(person, token).ConfigureAwait(false))
+                    return await ConfirmSessionAsync(person, token).ConfigureAwait(false) ? WhileRecoveryPending : null;
+
                 await HoldBeforeAccountAsync(person, token).ConfigureAwait(false);
 
                 // An account that no longer exists has no session.
                 if (!await HoldAccountAsync(person.Account, token).ConfigureAwait(false))
                     return null;
 
-                var outcome = await OperateAsync(person, token).ConfigureAwait(false);
+                var outcome = await RefusedByRecoveryAsync(person, token).ConfigureAwait(false)
+                    ? WhileRecoveryPending
+                    : await OperateAsync(person, token).ConfigureAwait(false);
 
                 return await ConfirmSessionAsync(person, token).ConfigureAwait(false) ? outcome : null;
             },
+            _ => _refused,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RefusedByRecoveryAsync(SignedInPerson person, CancellationToken cancellationToken)
+    {
+        if (WhileRecoveryPending is null)
+            return false;
+
+        _refused = await Recoveries.PendingAsync(person.Account, cancellationToken).ConfigureAwait(false) is not null;
+        return _refused;
     }
 
     /// <summary>
@@ -93,8 +129,8 @@ internal abstract class SignedInHandler<TOutcome>(ICaller caller, IAccountReposi
 /// session and no other operation of the account runs meanwhile, then the ending as the re-read of the
 /// caller's session (ADR-ARCH-061 decisions 2 and 5).
 /// </summary>
-internal abstract class EndSessionsHandler(ICaller caller, IAccountRepository accounts, ISessionStore sessions)
-    : SignedInHandler<SessionsEnded>(caller, accounts, sessions)
+internal abstract class EndSessionsHandler(ICaller caller, IAccountRepository accounts, ISessionStore sessions, IRecoveryRepository recoveries)
+    : SignedInHandler<SessionsEnded>(caller, accounts, sessions, recoveries)
 {
     /// <inheritdoc />
     protected sealed override async Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken) =>

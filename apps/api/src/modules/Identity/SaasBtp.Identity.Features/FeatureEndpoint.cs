@@ -9,6 +9,7 @@ using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
+using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.OperatorConsole;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
@@ -39,7 +40,8 @@ internal static class FeatureEndpoint
             .MapRegisterFactor()
             .MapProveFactor()
             .MapReplaceFactor()
-            .MapRemoveFactor();
+            .MapRemoveFactor()
+            .MapRequestRecovery();
 
     /// <summary>
     /// Maps the sign-in pages in the pass-through of OpenIddict's authorization endpoint, unversioned, on

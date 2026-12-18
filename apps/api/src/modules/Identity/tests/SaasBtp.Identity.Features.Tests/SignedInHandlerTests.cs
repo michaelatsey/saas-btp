@@ -29,6 +29,8 @@ public sealed class SignedInHandlerTests
 
     private readonly FakeFactors _factors = new();
 
+    private readonly FakeRecoveries _recoveries = new();
+
     private readonly SignedInPerson _person;
 
     public SignedInHandlerTests() =>
@@ -50,18 +52,31 @@ public sealed class SignedInHandlerTests
         _sessions.Active = false;
 
         Assert.Null(await Means(_person).HandleAsync(TestContext.Current.CancellationToken));
-        Assert.Null(await new EndCurrentSessionHandler(new FakeCaller(_person), _bench.Accounts, _sessions).HandleAsync(TestContext.Current.CancellationToken));
-        Assert.Null(await new EndOtherSessionsHandler(new FakeCaller(_person), _bench.Accounts, _sessions).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.Null(await new EndCurrentSessionHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.Null(await new EndOtherSessionsHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(["begin", "hold", "roll back", "begin", "end", "roll back", "begin", "end others", "roll back"], _sessions.Calls);
+    }
+
+    /// <summary>BP002-R12: a pending recovery refuses neither the reading of the means nor the endings; they do not read it.</summary>
+    [Fact]
+    public async Task APendingRecoveryRefusesNeitherTheMeansNorTheEndings()
+    {
+        _recoveries.PendingFrom = 1;
+
+        Assert.NotNull(await Means(_person).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.NotNull(await new EndCurrentSessionHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.NotNull(await new EndOtherSessionsHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(["begin", "hold", "commit", "begin", "end", "commit", "begin", "end others", "commit"], _sessions.Calls);
     }
 
     /// <summary>An ending holds the account for a change, and its ending is the only step on the sessions.</summary>
     [Fact]
     public async Task AnEndingReplacesTheReadOfTheSession()
     {
-        Assert.NotNull(await new EndCurrentSessionHandler(new FakeCaller(_person), _bench.Accounts, _sessions).HandleAsync(TestContext.Current.CancellationToken));
-        Assert.NotNull(await new EndOtherSessionsHandler(new FakeCaller(_person), _bench.Accounts, _sessions).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.NotNull(await new EndCurrentSessionHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
+        Assert.NotNull(await new EndOtherSessionsHandler(new FakeCaller(_person), _bench.Accounts, _sessions, _recoveries).HandleAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(["hold for change", "hold for change"], _bench.Accounts.Calls);
         Assert.Equal(["begin", "end", "commit", "begin", "end others", "commit"], _sessions.Calls);
@@ -97,7 +112,7 @@ public sealed class SignedInHandlerTests
         var means = await Means(_person).HandleAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            """{"contacts":[{"kind":"phone","value":"+2250747318432","confirmed":true},{"kind":"email","value":"awa@example.ci","confirmed":true}],"factor":null}""",
+            """{"contacts":[{"kind":"phone","value":"+2250747318432","confirmed":true},{"kind":"email","value":"awa@example.ci","confirmed":true}],"factor":null,"recovery":null}""",
             JsonSerializer.Serialize(MeansResponse.Of(means!), Json));
     }
 
@@ -112,7 +127,7 @@ public sealed class SignedInHandlerTests
         Assert.Equal(["hold", "find by id"], _bench.Accounts.Calls);
         Assert.Equal(["remaining"], _factors.Calls);
         Assert.EndsWith(
-            ""","factor":{"codesRemaining":7}}""",
+            ""","factor":{"codesRemaining":7},"recovery":null}""",
             JsonSerializer.Serialize(MeansResponse.Of(means!), Json),
             StringComparison.Ordinal);
     }
@@ -155,7 +170,7 @@ public sealed class SignedInHandlerTests
         Assert.DoesNotContain(_bench.Logs.Lines, line => line.Level == LogLevel.Error);
     }
 
-    private ReadMeansHandler Means(SignedInPerson? person) => new(new FakeCaller(person), _bench.Accounts, _sessions, _factors);
+    private ReadMeansHandler Means(SignedInPerson? person) => new(new FakeCaller(person), _bench.Accounts, _sessions, _recoveries, _factors);
 
     private async Task<HttpContext> AnswerAsync(CancellationToken requestAborted)
     {
@@ -192,14 +207,14 @@ public sealed class SignedInHandlerTests
             Task.FromResult<string?>(null);
 
         public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
-            Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
+            Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
             where TOutcome : class
         {
             Calls.Add("begin");
             if (Failure is not null)
                 throw Failure;
             var outcome = await operation(cancellationToken);
-            Calls.Add(outcome is null ? "roll back" : "commit");
+            Calls.Add(outcome is null || rolledBack(outcome) ? "roll back" : "commit");
             return outcome;
         }
 

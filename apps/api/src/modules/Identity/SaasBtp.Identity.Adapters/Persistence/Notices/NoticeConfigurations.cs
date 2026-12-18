@@ -50,6 +50,24 @@ internal sealed class NoticeSendConfiguration : IEntityTypeConfiguration<NoticeS
     }
 }
 
+/// <summary>
+/// The mapping of <see cref="NoticeStopSecretRecord"/> onto <c>identity.notice_stop_secrets</c>, as
+/// <c>0017__identity__create_recoveries.sql</c> creates it.
+/// </summary>
+internal sealed class NoticeStopSecretConfiguration : IEntityTypeConfiguration<NoticeStopSecretRecord>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<NoticeStopSecretRecord> builder)
+    {
+        builder.HasKey(secret => secret.Id);
+        builder.Property(secret => secret.Id).ValueGeneratedNever();
+        builder.Property(secret => secret.SecretSha256).IsRequired();
+        builder.HasIndex(secret => secret.SecretSha256).IsUnique();
+        builder.HasIndex(secret => secret.NoticeId);
+        builder.HasOne<NoticeRecord>().WithMany().HasForeignKey(secret => secret.NoticeId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 /// <summary>The mapping of <see cref="DailyNoticeCountRecord"/> onto <c>identity.daily_notice_counts</c>.</summary>
 internal sealed class DailyNoticeCountConfiguration : IEntityTypeConfiguration<DailyNoticeCountRecord>
 {
@@ -79,6 +97,7 @@ internal sealed class NoticeKindConverter() : ValueConverter<MessageKind, string
         [MessageKind.FactorRegistered] = "factor_registered",
         [MessageKind.FactorReplaced] = "factor_replaced",
         [MessageKind.FactorRemoved] = "factor_removed",
+        [MessageKind.RecoveryRequestedWithStopLink] = "recovery_requested_stop_link",
         [MessageKind.RecoveryRequestedCancelOnly] = "recovery_requested_cancel_only",
         [MessageKind.RecoveryTookEffect] = "recovery_took_effect",
         [MessageKind.RecoveryStopped] = "recovery_stopped",

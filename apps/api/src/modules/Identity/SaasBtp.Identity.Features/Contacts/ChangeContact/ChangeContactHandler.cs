@@ -5,6 +5,7 @@ using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Ports;
@@ -55,12 +56,18 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 /// included and the new one not (BP002-R15); once the unit of work has committed, the notices are sent on the
 /// host's stop (ADR-ARCH-066). A change never lowers the number of contacts (INV-ACCESS-11).
 /// </para>
+/// <para>
+/// While a recovery of the account is pending, 409, before a code or a proof is read, a request without the former
+/// contact's code included (BP002-R12, contract.md §3.2's order): the base refuses it
+/// (<see cref="SignedInHandler{TOutcome}"/>).
+/// </para>
 /// <para>Every outcome is logged once by its class, never a contact, a code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class ChangeContactHandler(
     ICaller caller,
     IAccountRepository accounts,
     ISessionStore sessions,
+    IRecoveryRepository recoveries,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     CodeTries verifier,
@@ -69,7 +76,7 @@ internal sealed partial class ChangeContactHandler(
     INotices notices,
     TimeProvider clock,
     ILogger<ChangeContactHandler> logger)
-    : SignedInHandler<ChangeContactOutcome>(caller, accounts, sessions)
+    : SignedInHandler<ChangeContactOutcome>(caller, accounts, sessions, recoveries)
 {
     /// <summary>The former contact's code field, as the body names it.</summary>
     public const string FormerCodeField = "former.code";
@@ -122,6 +129,9 @@ internal sealed partial class ChangeContactHandler(
 
         return outcome;
     }
+
+    /// <inheritdoc />
+    protected override ChangeContactOutcome WhileRecoveryPending { get; } = new ChangeContactOutcome.RecoveryPending();
 
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)

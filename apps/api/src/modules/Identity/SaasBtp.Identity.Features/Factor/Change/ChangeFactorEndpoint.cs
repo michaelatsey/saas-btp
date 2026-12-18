@@ -158,6 +158,9 @@ internal static class ChangeFactorEndpoint
             case ChangeFactorOutcome.Unreadable:
                 return TypedResults.BadRequest();
 
+            case ChangeFactorOutcome.RecoveryPending:
+                return SignedInEndpoint.RecoveryPending();
+
             default:
                 throw new InvalidOperationException($"A change of the factor came to an answer the endpoint does not give: {outcome.GetType().Name}.");
         }

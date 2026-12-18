@@ -7,6 +7,9 @@ internal abstract record ProveFactorOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : ProveFactorOutcome;
+
     /// <summary>204: the code is used and a proof granted to the session for the operation and its target.</summary>
     internal sealed record Proved : ProveFactorOutcome;
 

@@ -5,6 +5,7 @@ using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters.Notices;
@@ -22,21 +23,30 @@ internal sealed partial class Notices(
     private readonly List<Guid> _recorded = [];
 
     /// <inheritdoc />
-    public async Task RecordAsync(
+    public Task RecordAsync(
         AccountId account,
         IReadOnlyCollection<Contact> heldBefore,
         Message notice,
         DateTimeOffset eventAt,
         RecoveryId? recovery,
+        CancellationToken cancellationToken) =>
+        RecordAsync(account, heldBefore, NoticeContent.Of(notice), eventAt, recovery, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task RecordAsync(
+        AccountId account,
+        IReadOnlyCollection<Contact> heldBefore,
+        NoticeContent content,
+        DateTimeOffset eventAt,
+        RecoveryId? recovery,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(heldBefore);
-        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(content);
         if (heldBefore.Count == 0)
             throw new ArgumentException("A notice is sent to at least one contact.", nameof(heldBefore));
 
-        var content = NoticeContent.Of(notice);
-        var forRecovery = content.Kind == MessageKind.RecoveryRequestedCancelOnly;
+        var forRecovery = content.Kind is MessageKind.RecoveryRequestedWithStopLink or MessageKind.RecoveryRequestedCancelOnly;
         if (forRecovery != recovery.HasValue)
         {
             throw new ArgumentException(

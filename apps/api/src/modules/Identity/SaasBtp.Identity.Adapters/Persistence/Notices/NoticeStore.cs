@@ -24,6 +24,10 @@ internal sealed record NewNotice(
 /// <param name="Kind">The notice's kind.</param>
 /// <param name="Content">The placeholders' values.</param>
 /// <param name="ClaimedUntil">The claim's lease time, which the record matches.</param>
+/// <param name="StopSecret">
+/// The secret of this send's stop link, drawn at the claim, for a kind that carries one; null for any other. It is in
+/// memory only: the store keeps its hash.
+/// </param>
 internal sealed record ClaimedNotice(
     Guid Id,
     ContactKind RecipientKind,
@@ -31,7 +35,12 @@ internal sealed record ClaimedNotice(
     string RecipientNormalizedValue,
     MessageKind Kind,
     IReadOnlyDictionary<string, string> Content,
-    DateTimeOffset ClaimedUntil);
+    DateTimeOffset ClaimedUntil,
+    StopSecret? StopSecret = null)
+{
+    /// <summary>The notice's identifier and kind: never its recipient, its content or its secret.</summary>
+    public override string ToString() => $"{nameof(ClaimedNotice)} {{ {nameof(Id)} = {Id}, {nameof(Kind)} = {Kind} }}";
+}
 
 /// <summary>What a provider returned for a send it accepted, and when.</summary>
 internal sealed record AcceptedSend(Features.Ports.SentMessage Sent, DateTimeOffset AcceptedAt);
@@ -49,11 +58,12 @@ internal sealed record VolumeNoticeAlert(DateOnly Day, int Threshold, DateTimeOf
 /// <summary>
 /// The notices in <c>identity.notices</c>, their sends in <c>identity.notice_sends</c> and their daily SMS
 /// counts in <c>identity.daily_notice_counts</c> (<c>0013__identity__create_notices.sql</c>, ADR-ARCH-055
-/// decision 6, ADR-ARCH-066), in raw SQL in the caller's unit of work.
+/// decision 6, ADR-ARCH-066), and the hashes of their stop links' secrets in <c>identity.notice_stop_secrets</c>
+/// (<c>0017__identity__create_recoveries.sql</c>, ADR-ARCH-077), in raw SQL in the caller's unit of work.
 /// </summary>
 /// <remarks>
 /// Lock order (ADR-ARCH-057 decision 5): a unit of work that claims, records or alerts locks its notice
-/// rows in ascending id, then inserts its send rows, then takes the day's notice count last, in the
+/// rows in ascending id, then inserts its stop secrets or its send rows, then takes the day's notice count last, in the
 /// place of (h), and waits on nothing after it but its commit.
 /// </remarks>
 internal sealed class NoticeStore(
@@ -419,18 +429,40 @@ internal sealed class NoticeStore(
             $"update identity.notices set claimed_until = {until} where id = any({claimed})",
             cancellationToken).ConfigureAwait(false);
 
-        return
-        [
-            .. rows.OrderBy(row => row.Id).Select(row => new ClaimedNotice(
+        var claims = new List<ClaimedNotice>(rows.Count);
+        foreach (var row in rows.OrderBy(row => row.Id))
+        {
+            var kind = NoticeKindConverter.FromToken(row.Kind);
+            claims.Add(new ClaimedNotice(
                 row.Id,
                 RecipientKindOf(row.RecipientKind),
                 row.RecipientValue,
                 row.RecipientNormalizedValue,
-                NoticeKindConverter.FromToken(row.Kind),
+                kind,
                 JsonSerializer.Deserialize<Dictionary<string, string>>(row.Content)
                     ?? throw new InvalidOperationException("A stored notice's content is not an object."),
-                until)),
-        ];
+                until,
+                NoticeContent.CarriesStopLinkOf(kind) ? await DrawStopSecretAsync(row.Id, now, cancellationToken).ConfigureAwait(false) : null));
+        }
+
+        return claims;
+    }
+
+    /// <summary>
+    /// Draws the secret of one send of the notice <paramref name="noticeId"/>, whose row the caller holds, and keeps
+    /// its hash beside those of its earlier sends, each valid until the recovery ends (ADR-ARCH-077). The hash is
+    /// committed with the claim, before the send, so a link that reaches its recipient is always known.
+    /// </summary>
+    private async Task<StopSecret> DrawStopSecretAsync(Guid noticeId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var secret = StopSecret.Draw();
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            insert into identity.notice_stop_secrets (id, notice_id, secret_sha256, issued_at)
+            values ({Guid.CreateVersion7(clock.GetUtcNow())}, {noticeId}, {secret.Sha256()}, {now})
+            """,
+            cancellationToken).ConfigureAwait(false);
+        return secret;
     }
 
     /// <summary>The recipient's kind as <c>identity.contacts</c> stores it (<see cref="ContactKindConverter"/>'s tokens).</summary>

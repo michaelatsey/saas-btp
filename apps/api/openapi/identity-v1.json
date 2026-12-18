@@ -194,6 +194,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -888,6 +898,105 @@
           }
         }
       }
+    },
+    "/api/v1/me/recoveries": {
+      "post": {
+        "tags": [
+          "Recoveries"
+        ],
+        "operationId": "RequestRecovery",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryRequestedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The whole seconds after which a request may be accepted, at least 1.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1063,7 +1172,8 @@
       "MeansResponse": {
         "required": [
           "contacts",
-          "factor"
+          "factor",
+          "recovery"
         ],
         "type": "object",
         "properties": {
@@ -1082,6 +1192,16 @@
                 "$ref": "#/components/schemas/FactorResponse"
               }
             ]
+          },
+          "recovery": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PendingRecoveryResponse"
+              }
+            ]
           }
         }
       },
@@ -1097,6 +1217,26 @@
           },
           "email": {
             "type": "string"
+          }
+        }
+      },
+      "PendingRecoveryResponse": {
+        "required": [
+          "kind",
+          "removes",
+          "dueAt"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "removes": {
+            "$ref": "#/components/schemas/RemovedMeansResponse"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -1159,6 +1299,18 @@
           }
         }
       },
+      "RecoveryRequestedResponse": {
+        "required": [
+          "dueAt"
+        ],
+        "type": "object",
+        "properties": {
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RegisterFactorRequest": {
         "required": [
           "codes"
@@ -1204,6 +1356,24 @@
           }
         }
       },
+      "RemovedMeansResponse": {
+        "required": [
+          "contacts",
+          "factor"
+        ],
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "factor": {
+            "type": "boolean"
+          }
+        }
+      },
       "ReplaceFactorResponse": {
         "required": [
           "codes"
@@ -1231,6 +1401,30 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "RequestRecoveryRequest": {
+        "required": [
+          "removes"
+        ],
+        "type": "object",
+        "properties": {
+          "removes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContactCode"
+              }
             ]
           }
         }
@@ -1270,6 +1464,9 @@
     },
     {
       "name": "Factor"
+    },
+    {
+      "name": "Recoveries"
     }
   ]
 }

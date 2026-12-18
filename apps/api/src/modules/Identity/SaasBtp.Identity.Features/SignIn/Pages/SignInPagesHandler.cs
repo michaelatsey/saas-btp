@@ -240,6 +240,9 @@ internal sealed partial class SignInPagesHandler(
                     AddContactOutcome.Locked locked => new SignInPage.SecondContact(
                         flowValue, open, new Notice(SignInPageTexts.Locked, locked.RetryAt), contact, RetryAfter.Seconds(now, locked.RetryAt)),
                     AddContactOutcome.BelongsToAnother => new SignInPage.SecondContact(flowValue, open, new Notice(SignInPageTexts.HeldByAnother, null), contact),
+
+                    // A recovery of the account just created began meanwhile: the flow cannot add its contact any more.
+                    AddContactOutcome.RecoveryPending => new SignInPage.NoLongerValid(),
                     _ => throw new InvalidOperationException($"An addition came to an outcome the pages do not answer: {added.GetType().Name}."),
                 };
         }
@@ -275,7 +278,7 @@ internal sealed partial class SignInPagesHandler(
             ContactCodeAnswer.TooManyAttempts tooMany => new SignInPage.SecondContact(
                 flowValue, open, new Notice(SignInPageTexts.TooManyRequests, clock.GetUtcNow().AddSeconds(tooMany.RetryAfterSeconds)),
                 posted.Contact, tooMany.RetryAfterSeconds),
-            ContactCodeAnswer.SessionEnded => new SignInPage.NoLongerValid(),
+            ContactCodeAnswer.SessionEnded or ContactCodeAnswer.RecoveryPending => new SignInPage.NoLongerValid(),
             _ => new SignInPage.Failed(),
         };
     }

@@ -1,3 +1,4 @@
+using MicroKit.Result;
 using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
@@ -21,11 +22,14 @@ namespace SaasBtp.Identity.Adapters.Notices;
 /// no daily code count. A run claims at most <see cref="NoticeStore.ClaimBatchSize"/> notices: 50 sends of
 /// at most 10 s each (the delivery clients' timeout) take about 8 minutes at most, under the 15-minute
 /// claim, so a full batch during a provider outage still records its failures before its claims lapse.
+/// A stop-link notice is sent with the link of the secret its claim drew (ADR-ARCH-077); the link is in the message
+/// given to the delivery port and nowhere else.
 /// </remarks>
 internal sealed partial class NoticeRetries(
     NoticeStore notices,
     ContactReader reader,
     IMessageDelivery delivery,
+    IMessageSettingsSource settings,
     TimeProvider clock,
     ILogger<NoticeRetries> logger) : IScheduledCall<ClaimedNotice, AcceptedSend>, IScheduledCallCheck<ClaimedNotice>
 {
@@ -52,8 +56,8 @@ internal sealed partial class NoticeRetries(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Any failure but the run's cancellation, a stored row the reader refuses included, is a failed send:
-    /// logged by the notice's identifier and kind, never by its recipient.
+    /// Any failure but the run's cancellation, a stored row the reader refuses and a stop link that cannot be built
+    /// included, is a failed send: logged by the notice's identifier and kind, never by its recipient or its link.
     /// </remarks>
     public async Task<AcceptedSend?> CallAsync(ClaimedNotice claim, CancellationToken cancellationToken)
     {
@@ -61,7 +65,24 @@ internal sealed partial class NoticeRetries(
         try
         {
             var to = reader.Restore(claim.RecipientKind, claim.RecipientValue, claim.RecipientNormalizedValue);
-            var message = NoticeContent.Restore(claim.Kind, claim.Content).ToMessage();
+            var content = NoticeContent.Restore(claim.Kind, claim.Content);
+            Message message;
+            if (content.CarriesStopLink)
+            {
+                var link = StopLinkOf(claim);
+                if (link.IsFailure)
+                {
+                    LogLinkNotBuilt(logger, claim.Id, claim.Kind, link.Error.Code);
+                    return null;
+                }
+
+                message = content.ToMessage(link.Value);
+            }
+            else
+            {
+                message = content.ToMessage();
+            }
+
             var answer = await delivery.SendAsync(to, message, cancellationToken).ConfigureAwait(false);
             if (answer.IsFailure)
             {
@@ -82,6 +103,18 @@ internal sealed partial class NoticeRetries(
             LogSendThrew(logger, claim.Id, claim.Kind, exception.GetType().Name);
             return null;
         }
+    }
+
+    /// <summary>
+    /// The link of this send: the stop page of the configured identity host, the claim's secret in its fragment
+    /// (ADR-ARCH-049 decision 3). Without the <c>Messages</c> settings there is no host to name.
+    /// </summary>
+    private Result<StopLink> StopLinkOf(ClaimedNotice claim)
+    {
+        if (settings.Settings is not { } configured || claim.StopSecret is not { } secret)
+            return MessageErrors.InvalidStopLink;
+
+        return StopLink.Create($"{configured.IdentityOrigin}/stop#{secret.Text}", configured);
     }
 
     /// <inheritdoc />
@@ -108,4 +141,10 @@ internal sealed partial class NoticeRetries(
         Level = LogLevel.Error,
         Message = "The notice {NoticeId} ({Kind}) could not be sent ({Exception}); it is sent again.")]
     private static partial void LogSendThrew(ILogger logger, Guid noticeId, MessageKind kind, string exception);
+
+    [LoggerMessage(
+        EventId = 24,
+        Level = LogLevel.Error,
+        Message = "The stop link of the notice {NoticeId} ({Kind}) could not be built ({Error}): check Messages:IdentityOrigin; the notice is sent again.")]
+    private static partial void LogLinkNotBuilt(ILogger logger, Guid noticeId, MessageKind kind, string error);
 }

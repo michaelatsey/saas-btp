@@ -1,7 +1,7 @@
-using MicroKit.Domain.Identifiers;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 
 namespace SaasBtp.Identity.Features.Ports;
 
@@ -12,15 +12,16 @@ namespace SaasBtp.Identity.Features.Ports;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A change records its notice in its own unit of work (<see cref="RecordAsync"/>), so that a change rolled
+/// A change records its notice in its own unit of work (<c>RecordAsync</c>), so that a change rolled
 /// back notifies nobody; once that unit of work has committed, it sends what it recorded
 /// (<see cref="SendRecordedAsync"/>). What is not sent then, or fails, the identity host's scheduler sends
 /// again: a notice of a pending recovery until a provider accepts it or the recovery has ended, any other
 /// for 24 hours, after which the operator is alerted (ADR-ARCH-066).
 /// </para>
 /// <para>
-/// It keeps the notices whose text carries no secret (<see cref="NoticeContent.Kinds"/>). The two notices
-/// with the stop link are not sent through it.
+/// It keeps the notices of <see cref="NoticeContent.Kinds"/>, a recovery's notice with the stop link included
+/// (ADR-ARCH-077, which answers what ADR-ARCH-066 decision 6 left open): its link is not kept, and each send
+/// draws a new secret, kept only as its SHA-256, whose link works until the recovery ends.
 /// </para>
 /// </remarks>
 internal interface INotices
@@ -37,8 +38,8 @@ internal interface INotices
     /// <param name="notice">The notice, of one of <see cref="NoticeContent.Kinds"/>.</param>
     /// <param name="eventAt">When the change took place, as the notice's text dates it.</param>
     /// <param name="recovery">
-    /// The pending recovery a notice of a requested recovery is sent for (cancel only), retried until it
-    /// ends; <c>null</c> for every other notice.
+    /// The pending recovery a notice of a requested recovery is sent for (cancel only, or with the stop link),
+    /// retried until it ends; <c>null</c> for every other notice.
     /// </param>
     /// <param name="cancellationToken">The caller's cancellation.</param>
     /// <exception cref="ArgumentException">
@@ -54,6 +55,25 @@ internal interface INotices
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Records <paramref name="content"/> as the other overload records a message: for the notice with the stop
+    /// link, whose message exists only at each send, when its link is drawn (ADR-ARCH-077).
+    /// </summary>
+    /// <param name="account">The account whose change it notifies.</param>
+    /// <param name="heldBefore">The contacts it is sent to; at least one.</param>
+    /// <param name="content">The notice's content, of one of <see cref="NoticeContent.Kinds"/>.</param>
+    /// <param name="eventAt">When the change took place, as the notice's text dates it.</param>
+    /// <param name="recovery">As the other overload's.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    /// <exception cref="ArgumentException">As the other overload's.</exception>
+    Task RecordAsync(
+        AccountId account,
+        IReadOnlyCollection<Contact> heldBefore,
+        NoticeContent content,
+        DateTimeOffset eventAt,
+        RecoveryId? recovery,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// In the unit of work that ends <paramref name="recovery"/> (its effect, stop or cancellation), stops
     /// the retries of its notices.
     /// </summary>
@@ -62,7 +82,7 @@ internal interface INotices
     Task EndRecoveryAsync(RecoveryId recovery, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Sends, after the caller's unit of work has committed, the notices <see cref="RecordAsync"/> recorded
+    /// Sends, after the caller's unit of work has committed, the notices <c>RecordAsync</c> recorded
     /// in this scope, each outside any transaction. A notice the unit of work did not commit is not found,
     /// and not sent.
     /// </summary>
@@ -74,11 +94,3 @@ internal interface INotices
     /// <param name="cancellationToken">The host's stop.</param>
     Task SendRecordedAsync(CancellationToken cancellationToken);
 }
-
-/// <summary>
-/// The identifier of a recovery a notice is sent for, until the recovery's own aggregate (#281, #286) gives
-/// it its identifier: a strongly typed identifier on MicroKit's <see cref="IEntityId"/>, as
-/// <see cref="AccountId"/> is.
-/// </summary>
-/// <param name="Value">The recovery's UUID.</param>
-internal readonly record struct RecoveryId(Guid Value) : IEntityId;

@@ -112,6 +112,9 @@ internal static class AddContactEndpoint
             case AddContactOutcome.Unreadable:
                 return TypedResults.BadRequest();
 
+            case AddContactOutcome.RecoveryPending:
+                return SignedInEndpoint.RecoveryPending();
+
             default:
                 throw new InvalidOperationException($"An addition came to an answer the endpoint does not give: {outcome.GetType().Name}.");
         }

@@ -5,6 +5,7 @@ using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Ports;
@@ -49,6 +50,7 @@ internal sealed partial class AddContactHandler(
     ICaller caller,
     IAccountRepository accounts,
     ISessionStore sessions,
+    IRecoveryRepository recoveries,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     CodeTries verifier,
@@ -57,7 +59,7 @@ internal sealed partial class AddContactHandler(
     INotices notices,
     TimeProvider clock,
     ILogger<AddContactHandler> logger)
-    : SignedInHandler<AddContactOutcome>(caller, accounts, sessions)
+    : SignedInHandler<AddContactOutcome>(caller, accounts, sessions, recoveries)
 {
     private Contact? _contact;
     private string? _code;
@@ -91,6 +93,9 @@ internal sealed partial class AddContactHandler(
 
         return outcome;
     }
+
+    /// <inheritdoc />
+    protected override AddContactOutcome WhileRecoveryPending { get; } = new AddContactOutcome.RecoveryPending();
 
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)

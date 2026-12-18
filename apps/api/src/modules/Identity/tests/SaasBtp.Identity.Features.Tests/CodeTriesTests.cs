@@ -188,7 +188,7 @@ public sealed class CodeTriesTests
         _bench.Tries.Fill();
         var fakes = new SignedInFakes(_person);
         var addition = new AddContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
             _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>());
 
         var outcome = await addition.AddAsync(P2, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
@@ -208,7 +208,7 @@ public sealed class CodeTriesTests
         _bench.Tries.Fill();
         var fakes = new SignedInFakes(_person);
         var removal = new RemoveContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
             _notices, _bench.Clock, _bench.Logs.CreateLogger<RemoveContactHandler>());
 
         var outcome = await removal.RemoveAsync(E1, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
@@ -374,7 +374,7 @@ public sealed class CodeTriesTests
         Again();
         var fakes = new SignedInFakes(_person);
         var removal = new RemoveContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
             _notices, _bench.Clock, _bench.Logs.CreateLogger<RemoveContactHandler>());
         Assert.IsType<RemoveContactOutcome.Removed>(
             await removal.RemoveAsync(E1, _bench.Send(E1), TestContext.Current.CancellationToken, TestContext.Current.CancellationToken));
@@ -382,7 +382,7 @@ public sealed class CodeTriesTests
 
         Again();
         var addition = new AddContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
             _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>());
         Assert.IsType<AddContactOutcome.Added>(
             await addition.AddAsync(E1, _bench.Send(E1), TestContext.Current.CancellationToken, TestContext.Current.CancellationToken));
@@ -412,7 +412,7 @@ public sealed class CodeTriesTests
     {
         var fakes = new SignedInFakes(_person);
         var handler = new ChangeContactHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
             _notices, _bench.Clock, _bench.Logs.CreateLogger<ChangeContactHandler>());
         return handler.ChangeAsync(
             former, formerCode, replacement, replacementCode, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
@@ -422,7 +422,7 @@ public sealed class CodeTriesTests
     {
         var fakes = new SignedInFakes(_person);
         return new RegisterFactorHandler(
-                fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, _notices, _bench.Clock,
+                fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, _notices, _bench.Clock,
                 _bench.Logs.CreateLogger<RegisterFactorHandler>())
             .RegisterAsync([.. pairs.Select(pair => new ReceivedContactCode(pair.Contact, pair.Code))], TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
     }
@@ -431,7 +431,7 @@ public sealed class CodeTriesTests
     {
         var fakes = new SignedInFakes(_person);
         return new ChangeFactorHandler(
-                fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
+                fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, Verifier(), _factors, new FactorProofs(_factors, fakes, _bench.Clock),
                 _notices, _bench.Clock, _bench.Logs.CreateLogger<ChangeFactorHandler>())
             .ChangeAsync(
                 replace ? FactorChange.Replace : FactorChange.Remove,

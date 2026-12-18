@@ -320,7 +320,7 @@ public sealed class FactorProofHandlerTests
     {
         var fakes = new SignedInFakes(person, _bench.Read(contact).NormalizedValue);
         var handler = new ProveFactorHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _factors, _bench.Clock, _bench.Logs.CreateLogger<ProveFactorHandler>());
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _factors, _bench.Clock, _bench.Logs.CreateLogger<ProveFactorHandler>());
         return handler.ProveAsync(operation, target, code, TestContext.Current.CancellationToken);
     }
 
@@ -328,7 +328,7 @@ public sealed class FactorProofHandlerTests
     {
         var fakes = new SignedInFakes(_person);
         return new AddContactHandler(
-                fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+                fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
                 _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<AddContactHandler>())
             .AddAsync(contact, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
     }
@@ -337,7 +337,7 @@ public sealed class FactorProofHandlerTests
     {
         var fakes = new SignedInFakes(_person);
         return new RemoveContactHandler(
-                fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+                fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
                 _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<RemoveContactHandler>())
             .RemoveAsync(contact, code, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
     }
@@ -346,7 +346,7 @@ public sealed class FactorProofHandlerTests
     {
         var fakes = new SignedInFakes(_person);
         return new ChangeContactHandler(
-                fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+                fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
                 _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<ChangeContactHandler>())
             .ChangeAsync(former, formerCode, replacement, replacementCode, TestContext.Current.CancellationToken, TestContext.Current.CancellationToken);
     }

@@ -108,6 +108,9 @@ internal static class RegisterFactorEndpoint
             case RegisterFactorOutcome.Unreadable:
                 return TypedResults.BadRequest();
 
+            case RegisterFactorOutcome.RecoveryPending:
+                return SignedInEndpoint.RecoveryPending();
+
             default:
                 throw new InvalidOperationException($"A registration came to an answer the endpoint does not give: {outcome.GetType().Name}.");
         }

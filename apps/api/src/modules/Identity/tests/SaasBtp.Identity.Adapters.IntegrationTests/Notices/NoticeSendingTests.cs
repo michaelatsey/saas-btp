@@ -8,6 +8,7 @@ using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Testing;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Notices.NoticeBench;

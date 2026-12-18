@@ -1,20 +1,23 @@
 using MicroKit.Domain.ValueObjects;
+using SaasBtp.Identity.Domain.Contacts;
 
 namespace SaasBtp.Identity.Domain.Messages;
 
 /// <summary>
 /// What a notice of contract.md section 7 says, as it is kept until it is sent (#275): its kind and the
 /// value of each placeholder its text names, already masked, cut and formatted as <see cref="Message"/>
-/// holds them, so that <see cref="ToMessage"/> renders again the text and footer of the message it was
+/// holds them, so that <see cref="ToMessage()"/> renders again the text and footer of the message it was
 /// taken from.
 /// </summary>
 /// <remarks>
 /// <para>
 /// It holds only the notices whose text carries no secret: a contact added, removed or replaced; the
 /// factor registered, replaced or removed; a recovery requested (to a kept contact, which may only cancel
-/// it), taking effect, stopped, cancelled or not taking effect; an account ended. Its values hold no
-/// recorded contact (each one is masked), no code and no link. The two notices with the stop link, and the
-/// codes, are refused: their send and their retry are not this value's.
+/// it, or with the stop link), taking effect, stopped, cancelled or not taking effect; an account ended. Its
+/// values hold no recorded contact (each one is masked), no code and no link: the stop link of a notice that
+/// carries one holds a secret kept only as its SHA-256, so each send draws a new one and gives its link to
+/// <see cref="ToMessage(StopLink)"/> (ADR-ARCH-077). The codes, and the assisted recovery's notice, which comes
+/// with that recovery (#286), are refused.
 /// </para>
 /// <para>
 /// Two contents are equal when their kind and their values are. <see cref="ToString"/> prints the kind
@@ -25,6 +28,8 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
 {
     private const string Addition = "ajouts";
 
+    private const string Link = "lien";
+
     /// <summary>The names each kind's text takes, the configured ones excepted; <c>ajouts</c> may be absent where listed.</summary>
     private static readonly Dictionary<MessageKind, (string[] Names, bool Addition)> Shapes = new()
     {
@@ -34,6 +39,7 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
         [MessageKind.FactorRegistered] = (["date"], false),
         [MessageKind.FactorReplaced] = (["date"], false),
         [MessageKind.FactorRemoved] = (["date"], false),
+        [MessageKind.RecoveryRequestedWithStopLink] = (["date", "échéance", "retraits"], true),
         [MessageKind.RecoveryRequestedCancelOnly] = (["date", "échéance", "retraits"], true),
         [MessageKind.RecoveryTookEffect] = (["date", "retraits"], true),
         [MessageKind.RecoveryStopped] = (["date"], false),
@@ -60,15 +66,40 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
     public IReadOnlyDictionary<string, string> Values => _values;
 
     /// <summary>The content of <paramref name="message"/>, a notice of one of <see cref="Kinds"/>.</summary>
-    /// <exception cref="ArgumentException">The message is a code, or a notice with the stop link.</exception>
+    /// <remarks>A message with the stop link keeps every value but the link: <see cref="CarriesStopLink"/>.</remarks>
+    /// <exception cref="ArgumentException">The message is a code, or the assisted recovery's notice.</exception>
     public static NoticeContent Of(Message message)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (!Shapes.ContainsKey(message.Kind))
             throw new ArgumentException($"A {message.Kind} message is not a notice kept to be sent.", nameof(message));
 
-        return new NoticeContent(message.Kind, new SortedDictionary<string, string>(message.Values.ToDictionary(), StringComparer.Ordinal));
+        return new NoticeContent(
+            message.Kind,
+            new SortedDictionary<string, string>(
+                message.Values.Where(value => value.Key != Link).ToDictionary(), StringComparer.Ordinal));
     }
+
+    /// <summary>
+    /// The content of a recovery's notice with the stop link, before any send: the values of
+    /// <see cref="Message.RecoveryRequestedWithStopLink"/> but its link, which each send draws (ADR-ARCH-077).
+    /// </summary>
+    /// <param name="requestedAt">When it was requested.</param>
+    /// <param name="effectiveAt">When it takes effect unless stopped.</param>
+    /// <param name="removals">What it removes.</param>
+    /// <param name="added">The contact it adds, if any.</param>
+    public static NoticeContent RecoveryRequestedWithStopLink(
+        DateTimeOffset requestedAt, DateTimeOffset effectiveAt, Removals removals, Contact? added) =>
+        // The two notices of a requested recovery name the same values, the link excepted (contract.md section 7).
+        new(
+            MessageKind.RecoveryRequestedWithStopLink,
+            Of(Message.RecoveryRequestedCancelOnly(requestedAt, effectiveAt, removals, added))._values);
+
+    /// <summary>Whether each send of the notice draws a stop link of its own, given to <see cref="ToMessage(StopLink)"/>.</summary>
+    public bool CarriesStopLink => CarriesStopLinkOf(Kind);
+
+    /// <summary>Whether a notice of <paramref name="kind"/> carries a stop link.</summary>
+    public static bool CarriesStopLinkOf(MessageKind kind) => kind == MessageKind.RecoveryRequestedWithStopLink;
 
     /// <summary>
     /// The content of a notice of <paramref name="kind"/> as it was kept: the values must be named exactly
@@ -95,7 +126,22 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
     }
 
     /// <summary>The message this content was taken from, to be rendered for a contact's channel.</summary>
-    public Message ToMessage() => Message.Restore(Kind, _values);
+    /// <exception cref="InvalidOperationException">The notice carries a stop link, which this content does not hold.</exception>
+    public Message ToMessage() =>
+        CarriesStopLink
+            ? throw new InvalidOperationException($"A {Kind} notice is sent with its stop link.")
+            : Message.Restore(Kind, _values);
+
+    /// <summary>The message of a notice that carries a stop link, with <paramref name="link"/> for this send.</summary>
+    /// <exception cref="InvalidOperationException">The notice carries no stop link.</exception>
+    public Message ToMessage(StopLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        if (!CarriesStopLink)
+            throw new InvalidOperationException($"A {Kind} notice carries no stop link.");
+
+        return Message.Restore(Kind, new Dictionary<string, string>(_values, StringComparer.Ordinal) { [Link] = link.Value });
+    }
 
     /// <inheritdoc />
     public bool Equals(NoticeContent? other) =>
