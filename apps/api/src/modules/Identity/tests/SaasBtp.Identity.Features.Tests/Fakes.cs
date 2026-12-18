@@ -128,3 +128,66 @@ internal sealed class Bench
         }
     }
 }
+
+/// <summary>
+/// The limit on code tries per client address (ADR-ARCH-076), as a list of the places taken: a reservation is
+/// refused once <see cref="Limit"/> places are taken, with <see cref="RetryAt"/>; a freed one leaves the list.
+/// </summary>
+internal sealed class FakeCodeTryLimit : ICodeTryLimit
+{
+    private readonly List<CodeTryReservation.Reserved> _taken = [];
+
+    /// <summary>The places the fake grants; the limit's own by default.</summary>
+    public int Limit { get; set; } = ICodeTryLimit.Limit;
+
+    /// <summary>The moment a refusal names.</summary>
+    public DateTimeOffset RetryAt { get; set; } = new(2026, 12, 18, 11, 0, 0, TimeSpan.Zero);
+
+    /// <summary>The places taken and not freed: the wrong codes counted, and the reservations of tries in progress.</summary>
+    public IReadOnlyList<CodeTryReservation.Reserved> Taken => _taken;
+
+    /// <summary>The places counted as wrong codes, in order.</summary>
+    public List<CodeTryReservation.Reserved> Counted { get; } = [];
+
+    /// <summary>How many reservations were asked for, refused ones included.</summary>
+    public int Asked { get; private set; }
+
+    public CodeTryReservation TryReserve(System.Net.IPAddress? client)
+    {
+        Asked++;
+        if (_taken.Count >= Limit)
+            return new CodeTryReservation.Refused(RetryAt);
+
+        var reserved = new CodeTryReservation.Reserved(client ?? System.Net.IPAddress.IPv6Any);
+        _taken.Add(reserved);
+        return reserved;
+    }
+
+    public void Count(CodeTryReservation.Reserved reservation)
+    {
+        Assert.Contains(_taken, taken => ReferenceEquals(taken, reservation));
+        Assert.DoesNotContain(Counted, counted => ReferenceEquals(counted, reservation));
+        Counted.Add(reservation);
+    }
+
+    public void Free(CodeTryReservation.Reserved reservation)
+    {
+        Assert.DoesNotContain(Counted, counted => ReferenceEquals(counted, reservation));
+        Assert.Equal(1, _taken.RemoveAll(taken => ReferenceEquals(taken, reservation)));
+    }
+
+    /// <summary>Takes every place but <paramref name="left"/>.</summary>
+    public void Fill(int left = 0)
+    {
+        while (_taken.Count < Limit - left)
+            Assert.IsType<CodeTryReservation.Reserved>(TryReserve(null));
+    }
+}
+
+/// <summary>The client address port, a fixed address.</summary>
+internal sealed class FakeClientAddress(System.Net.IPAddress? current) : IClientAddress
+{
+    public static readonly FakeClientAddress Peer = new(System.Net.IPAddress.Parse("203.0.113.7"));
+
+    public System.Net.IPAddress? Current => current;
+}

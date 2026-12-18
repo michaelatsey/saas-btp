@@ -176,9 +176,11 @@ public static class IdentityModule
 
         // The injected clock, the system's unless the host or a test registered one first, and the limits
         // on code requests that need no database: the per-IP limit, in memory (ADR-ARCH-055 decision 4),
-        // and the daily ceilings' settings (decision 5). Nothing else registers any of them.
+        // and the daily ceilings' settings (decision 5); and the limit on code tries per client address, in
+        // memory (ADR-ARCH-076). Nothing else registers any of them.
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IClientAddressLimit, ClientAddressLimit>();
+        services.AddSingleton<ICodeTryLimit, CodeTryLimit>();
         services.AddOptions<CodeCeilingsOptions>()
             .Bind(configuration.GetSection(CodeCeilingsOptions.Section))
             .Validate(options => options.Sms > 0, CodeCeilingsOptions.SmsRule)
@@ -325,6 +327,9 @@ public static class IdentityModule
         services.AddScoped<ICodeHasher, PasswordCodeHasher>();
         services.AddScoped<IssueCodeHandler>();
         services.AddScoped<VerifyCodeHandler>();
+        // The request's try under the limit on code tries per client address (ADR-ARCH-076), freed once its
+        // codes are verified with none wrong, at the latest when its scope ends. Nothing else registers it.
+        services.AddScoped<CodeTries>();
 
         // The stronger factor (ADR-ARCH-048 decision 1, #278): Identity's recovery-code API on a manager and a
         // store of their own types, over the same context and the IPasswordHasher<AccountUser> AddIdentityCore
@@ -346,6 +351,9 @@ public static class IdentityModule
         // request's own unit of work (#274). Nothing else registers either.
         services.AddHttpContextAccessor();
         services.AddScoped<ICaller, TokenCaller>();
+        // The request's client address, as the host's pipeline settled it (ADR-ARCH-055 decision 7). Nothing
+        // else registers it.
+        services.AddScoped<IClientAddress, RequestClientAddress>();
         services.AddScoped<ISessionStore, SessionStore>();
 
         // The notices (#275, ADR-ARCH-066): recorded in a change's unit of work and sent after it commits.

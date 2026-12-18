@@ -54,7 +54,7 @@ internal sealed partial class RemoveContactHandler(
     ISessionStore sessions,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IFactorStore factors,
     FactorProofs proofs,
     INotices notices,
@@ -98,8 +98,17 @@ internal sealed partial class RemoveContactHandler(
         if (_code is null)
             return;
 
+        // Above the limit on code tries per client address, no challenge is held and the code is answered as a
+        // lock, where the codes are answered (ADR-ARCH-076 decision 3).
+        if (verifier.Admit() is { } refusedUntil)
+        {
+            _verified = new VerifyCodeOutcome.Locked(refusedUntil);
+            return;
+        }
+
         _challenge = await challenges.HoldAsync(_contact!, cancellationToken).ConfigureAwait(false);
         _verified = verifier.HandleKeepingReplaced(_challenge, _code);
+        verifier.End();
     }
 
     /// <inheritdoc />

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
@@ -502,6 +503,47 @@ public sealed partial class SignInPagesTests
             Assert.DoesNotContain(run.Logs.Lines, line => line.Message.Contains(secret, StringComparison.Ordinal));
         Assert.DoesNotContain(run.Logs.Lines, line => line.Level >= LogLevel.Error);
     }
+
+    /// <summary>
+    /// The second contact's code above the limit on code tries per client address (ADR-ARCH-076): answered as a lock,
+    /// with the address's time and <c>Retry-After</c>, the code neither verified nor counted, while its request is
+    /// still answered with the code step; the whole page the same, right code or wrong, whether or not another
+    /// account holds the contact.
+    /// </summary>
+    [Fact]
+    public async Task AboveTheAddressLimitTheSecondContactsCodeIsAnsweredAsALockAndNotCounted()
+    {
+        await using var run = await RunAsync(day: 20);
+        var offer = await CreateAsync(run, NewPhone());
+        var second = await run.Browser.PostAsync(offer.Fields("add"));
+        await run.FillCodeTriesAsync();
+        var e1 = Run.NewEmail();
+        var code = await RequestSecondAsync(run, second, e1);
+
+        var refused = await run.Browser.PostAsync(code.Page.Fields("second-verify", ("code", code.Code)));
+
+        Assert.Equal(HttpStatusCode.OK, refused.Status);
+        Assert.Contains("Trop de codes incorrects. Réessayez après le 20/01/2027 à 11:00 GMT.", refused.Text, StringComparison.Ordinal);
+        Assert.Equal("3600", refused.Header("Retry-After"));
+        Assert.Equal(["false|0"], await run.ChallengeAsync(e1));
+        Assert.Equal(0, await run.AccountsHoldingAsync(e1));
+
+        // The whole page is the same once another account holds the contact (contract.md §4): the same step, posted
+        // again, with the right code or a wrong one. Only the step's binding to the account just created differs, as
+        // it differs between two answers to the same post: it is protected afresh for each answer.
+        var again = await run.Browser.PostAsync(code.Page.Fields("second-verify", ("code", code.Code)));
+        Assert.NotEqual(refused.Snapshot(), again.Snapshot());
+        Assert.Equal(Unbound(refused), Unbound(again));
+        await run.SeedAsync(e1);
+        Assert.Equal(Unbound(refused), Unbound(await run.Browser.PostAsync(code.Page.Fields("second-verify", ("code", code.Code)))));
+        Assert.Equal(Unbound(refused), Unbound(await run.Browser.PostAsync(code.Page.Fields("second-verify", ("code", Other(code.Code))))));
+        Assert.Equal(["false|0"], await run.ChallengeAsync(e1));
+
+        static string Unbound(Page page) => CreatedBinding().Replace(page.Snapshot(), "name=\"created\" value=\"\"");
+    }
+
+    [GeneratedRegex("name=\"created\" value=\"[^\"]*\"", RegexOptions.CultureInvariant)]
+    private static partial Regex CreatedBinding();
 
     /// <summary>A creation on the pages with <paramref name="contact"/>: the code, the question, its confirmation; the offer.</summary>
     private static async Task<Page> CreateAsync(Run run, string contact, PagesBrowser? browser = null)

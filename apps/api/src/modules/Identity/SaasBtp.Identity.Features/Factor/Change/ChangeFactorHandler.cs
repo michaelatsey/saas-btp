@@ -50,7 +50,7 @@ internal sealed partial class ChangeFactorHandler(
     ISessionStore sessions,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IFactorStore factors,
     FactorProofs proofs,
     INotices notices,

@@ -321,6 +321,65 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
             Assert.Equal(free[index], held[index]);
     }
 
+    /// <summary>
+    /// Above the limit on code tries per client address (ADR-ARCH-076; contract.md §4), the code step answers a wrong
+    /// code and the right one with the locked contact's page, whose time is the address's, the whole page the same
+    /// whether or not an account holds the contact: compared as BP002-AC-06 compares, one contact free then held, on
+    /// two hosts under the same flow keys. The contact's failures stay at zero; a code request is still answered with
+    /// the code step, since it is not a code try.
+    /// </summary>
+    [Fact]
+    public async Task AboveTheAddressLimitTheCodeStepAnswersTheSameLockedPageWhetherOrNotAnAccountHoldsTheContact()
+    {
+        const string RetryText = "Trop de codes incorrects. Réessayez après le 18/01/2027 à 11:00 GMT.";
+        await using var first = await RunAsync(day: 18);
+        var email = Run.NewEmail();
+
+        async Task<List<string>> AnswersAsync(Run run)
+        {
+            await run.FillCodeTriesAsync();
+            var code = await run.RequestCodeAsync(email);
+            var wrong = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))));
+            var right = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
+            Assert.Contains(RetryText, wrong.Text, StringComparison.Ordinal);
+            Assert.Contains(RetryText, right.Text, StringComparison.Ordinal);
+            Assert.Null(right.Location);
+            Assert.Equal(["false|0"], await run.ChallengeAsync(email));
+            return [wrong.Snapshot(), right.Snapshot()];
+        }
+
+        var free = await AnswersAsync(first);
+        await first.ExecuteAsync($"delete from identity.code_challenges where normalized_value = '{email.ToUpperInvariant()}'");
+        await first.ExecuteAsync("delete from identity.daily_code_counts where day = date '2027-01-18'");
+        await first.SeedAsync(email);
+        await using var second = await RunAsync(day: 18, flowKeysOf: first);
+        var held = await AnswersAsync(second);
+
+        Assert.Equal(free, held);
+    }
+
+    /// <summary>
+    /// Another client address is not affected by an address above the limit (ADR-ARCH-076): the right code refused
+    /// from the filled address was neither verified nor used, and signs in from another address on the same flow.
+    /// </summary>
+    [Fact]
+    public async Task AnAddressAboveTheLimitLeavesAnotherAddressesCodeStepAsItWas()
+    {
+        await using var run = await RunAsync(day: 19);
+        var email = Run.NewEmail();
+        var account = await run.SeedAsync(email);
+        await run.FillCodeTriesAsync();
+        var code = await run.RequestCodeAsync(email);
+
+        var refused = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
+        Assert.Contains("Trop de codes incorrects. Réessayez après le 19/01/2027 à 11:00 GMT.", refused.Text, StringComparison.Ordinal);
+
+        run.Peer = IPAddress.Parse("198.51.100.7");
+        var wrong = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))));
+        Assert.Contains(WrongCode, wrong.Text, StringComparison.Ordinal);
+        Assert.Equal(account.ToString(), await run.ExchangeAsync(Run.AssertRedirect(await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code))))));
+    }
+
     [Fact]
     public async Task AnotherContactsValidCodeUnderAFlowReachesNoAccount()
     {
@@ -871,6 +930,32 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
         /// <summary>The host's container.</summary>
         public IServiceProvider Services => host.Services;
+
+        /// <summary>The peer address of the host's next requests.</summary>
+        public IPAddress Peer
+        {
+            get => host.Peer;
+            set => host.Peer = value;
+        }
+
+        /// <summary>
+        /// Counts 100 wrong codes against the peer's address on the code step (ADR-ARCH-076): nine contacts locked by
+        /// ten each, the tenth counted too, nine for a tenth contact, then a hundredth answered wrong as below the
+        /// limit nothing changes.
+        /// </summary>
+        public async Task FillCodeTriesAsync()
+        {
+            for (var contact = 0; contact < 10; contact++)
+            {
+                var code = await RequestCodeAsync(NewEmail());
+                for (var attempt = 0; attempt < (contact < 9 ? 10 : 9); attempt++)
+                    await Browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))));
+            }
+
+            var last = await RequestCodeAsync(NewEmail());
+            var hundredth = await Browser.PostAsync(last.Page.Fields("verify", ("code", Other(last.Code))));
+            Assert.Contains(WrongCode, hundredth.Text, StringComparison.Ordinal);
+        }
 
         /// <summary>The host's flow keys, the one instance of its flow protection.</summary>
         public object FlowKeys => host.Services.GetRequiredService(PagesHost.FlowProtection);

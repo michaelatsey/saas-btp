@@ -51,7 +51,7 @@ internal sealed partial class AddContactHandler(
     ISessionStore sessions,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IFactorStore factors,
     FactorProofs proofs,
     INotices notices,
@@ -95,8 +95,18 @@ internal sealed partial class AddContactHandler(
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
+        // Above the limit on code tries per client address, no challenge is held and the code is answered as a
+        // lock, where the codes are answered (ADR-ARCH-076 decision 3).
+        _holder = null;
+        if (verifier.Admit() is { } refusedUntil)
+        {
+            _verified = new VerifyCodeOutcome.Locked(refusedUntil);
+            return;
+        }
+
         _challenge = await challenges.HoldAsync(_contact!, cancellationToken).ConfigureAwait(false);
         _verified = verifier.HandleKeepingReplaced(_challenge, _code);
+        verifier.End();
         _holder = null;
         if (_verified is VerifyCodeOutcome.Correct)
             _holder = (await Accounts.FindByContactAsync(_contact!, cancellationToken).ConfigureAwait(false))?.Id;
