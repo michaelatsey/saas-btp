@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
+using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters.Delivery;
 
@@ -16,8 +17,7 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 /// (https://www.twilio.com/docs/messaging/api/message-resource, "Create a Message resource",
 /// dateModified 2026-03-09): <c>POST https://api.twilio.com/2010-04-01/Accounts/{AccountSid}/Messages.json</c>,
 /// <c>application/x-www-form-urlencoded</c>, with <c>To</c> ("in E.164 format"), <c>From</c> (an
-/// "alphanumeric sender ID" is one) and <c>Body</c> ("up to 1,600 characters"); no
-/// <c>StatusCallback</c>, delivery status callbacks being their own sub-issue. Its authentication
+/// "alphanumeric sender ID" is one) and <c>Body</c> ("up to 1,600 characters"). Its authentication
 /// (https://www.twilio.com/docs/usage/requests-to-twilio, dateModified 2026-09-28): HTTP Basic, "Use
 /// your API key SID as the username and your API key secret as the password". Its answer
 /// (https://www.twilio.com/docs/usage/twilios-response, dateModified 2026-07-20): "201 Created", the
@@ -29,8 +29,15 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 /// a failed send (<see cref="ProviderAnswers"/>). Of an error, only the integer <c>code</c> is read,
 /// for the log: its <c>message</c> can quote the number.
 /// </para>
+/// <para>
+/// With the Auth Token that verifies the callbacks set, and the <c>Messages</c> group that gives the identity host's
+/// origin, each request also carries <c>StatusCallback</c>, the host's own endpoint (#265, ADR-ARCH-075): "provide
+/// your status callback URL in the StatusCallback parameter of each message for which you want to track the
+/// MessageStatus" (https://www.twilio.com/docs/messaging/guides/track-outbound-message-status, dateModified
+/// 2026-03-09). Without either, no callback could be verified, and the request carries none.
+/// </para>
 /// </remarks>
-internal sealed partial class TwilioSms(HttpClient client, IOptions<TwilioOptions> options)
+internal sealed partial class TwilioSms(HttpClient client, IOptions<TwilioOptions> options, IOptions<MessagesOptions> messages)
 {
     /// <summary>The name of its <see cref="HttpClient"/>.</summary>
     public const string ClientName = "Delivery.Twilio";
@@ -53,12 +60,15 @@ internal sealed partial class TwilioSms(HttpClient client, IOptions<TwilioOption
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Endpoint, path));
         request.Headers.Authorization = new AuthenticationHeaderValue(
             "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(settings.ApiKeySid + ":" + settings.ApiKeySecret)));
-        request.Content = new FormUrlEncodedContent(
+        List<KeyValuePair<string, string>> fields =
         [
-            new KeyValuePair<string, string>("To", to),
-            new KeyValuePair<string, string>("From", settings.SenderId!),
-            new KeyValuePair<string, string>("Body", body),
-        ]);
+            new("To", to),
+            new("From", settings.SenderId!),
+            new("Body", body),
+        ];
+        if (StatusCallback(settings, messages.Value) is { } statusCallback)
+            fields.Add(new("StatusCallback", statusCallback));
+        request.Content = new FormUrlEncodedContent(fields);
 
         HttpResponseMessage response;
         try
@@ -96,6 +106,15 @@ internal sealed partial class TwilioSms(HttpClient client, IOptions<TwilioOption
                     : ProviderAnswers.WithoutIdentifier(response.StatusCode);
         }
     }
+
+    /// <summary>
+    /// The URL Twilio posts the message's statuses to: the identity origin and the SMS callbacks' path, which
+    /// <see cref="TwilioStatusCallback"/> verifies; or null without the Auth Token or a valid <c>Messages</c> group.
+    /// </summary>
+    internal static string? StatusCallback(TwilioOptions twilio, MessagesOptions messages) =>
+        string.IsNullOrEmpty(twilio.AuthToken) || TwilioStatusCallback.OriginOf(messages) is not { } origin
+            ? null
+            : origin + DeliveryCallbackPaths.Sms;
 
     /// <summary>
     /// The answer's JSON object, or null when it has none: its bytes parsed as UTF-8 JSON (RFC 8259

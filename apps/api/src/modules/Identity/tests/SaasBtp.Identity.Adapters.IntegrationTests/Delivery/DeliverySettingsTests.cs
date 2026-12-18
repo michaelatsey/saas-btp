@@ -133,6 +133,103 @@ public sealed class DeliverySettingsTests
         Assert.Null(StartFailure("Production", settings));
     }
 
+    /// <summary>
+    /// The callbacks' secrets (#265, ADR-ARCH-075) are optional in every environment, Production included, and
+    /// outside their group's completeness: an unset secret only makes its endpoint refuse every callback, so that no
+    /// host that starts today stops (the maintainer's constraint in #265). Staging sets the Resend group and no
+    /// webhook secret.
+    /// </summary>
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Development")]
+    public void EachCallbackSecretUnsetIsAccepted(string environment)
+    {
+        Assert.Null(StartFailure(environment, DeliveryBench.Settings(null)));
+
+        var twilioUnset = DeliveryBench.Settings(null);
+        foreach (var key in DeliveryBench.Groups["Delivery:Twilio"])
+            twilioUnset.Remove(key);
+        if (environment != "Production")
+            Assert.Null(StartFailure(environment, twilioUnset));
+    }
+
+    /// <summary>
+    /// A callback secret set with no other setting of its group is no partly set group: the endpoint verifies
+    /// callbacks whether or not the host sends through that provider.
+    /// </summary>
+    [Theory]
+    [InlineData("Staging")]
+    [InlineData("Development")]
+    public void ACallbackSecretAloneIsNoPartlySetGroup(string environment)
+    {
+        var settings = DeliveryBench.Settings(null);
+        foreach (var key in DeliveryBench.Groups["Delivery:Twilio"].Concat(DeliveryBench.Groups["Delivery:Resend"]))
+            settings.Remove(key);
+        settings["Delivery:Twilio:AuthToken"] = DeliveryBench.AuthToken;
+        settings["Delivery:Resend:WebhookSecret"] = DeliveryBench.WebhookSecret;
+
+        Assert.Null(StartFailure(environment, settings));
+    }
+
+    /// <summary>
+    /// Values of the documented forms are accepted in every environment. Twilio's pages read state no form for the
+    /// Auth Token, so any configured text is one; Svix's manual verification page states the webhook secret's:
+    /// "the base64 portion of your signing secret (this is the part after the <c>whsec_</c> prefix)".
+    /// </summary>
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Development")]
+    public void CallbackSecretsOfTheDocumentedFormsAreAccepted(string environment)
+    {
+        foreach (var (key, value) in new[]
+        {
+            ("Delivery:Twilio:AuthToken", DeliveryBench.AuthToken),
+            ("Delivery:Twilio:AuthToken", "0123456789abcdef0123456789abcdef"),
+            ("Delivery:Resend:WebhookSecret", DeliveryBench.WebhookSecret),
+            ("Delivery:Resend:WebhookSecret", "whsec_" + Convert.ToBase64String([0x01])),
+        })
+        {
+            var settings = DeliveryBench.Settings(null);
+            settings[key] = value;
+
+            Assert.Null(StartFailure(environment, settings));
+        }
+    }
+
+    public static readonly TheoryData<string, string> MalformedCallbackSecrets = new()
+    {
+        { "Delivery:Twilio:AuthToken", " token-with-space " },
+        { "Delivery:Twilio:AuthToken", "token\nsecond-line" },
+        { "Delivery:Resend:WebhookSecret", "c2VjcmV0LWtleQ==" },
+        { "Delivery:Resend:WebhookSecret", "whsec_" },
+        { "Delivery:Resend:WebhookSecret", "whsec_not base64!" },
+        { "Delivery:Resend:WebhookSecret", "WHSEC_c2VjcmV0LWtleQ==" },
+    };
+
+    /// <summary>A callback secret set against its rule refuses the start in every environment, naming it and not its value.</summary>
+    [Theory]
+    [MemberData(nameof(MalformedCallbackSecrets))]
+    public void AMalformedCallbackSecretRefusesTheStartInEveryEnvironment(string key, string value)
+    {
+        foreach (var environment in new[] { "Production", "Staging", "Development" })
+        {
+            var settings = DeliveryBench.Settings(null);
+            settings[key] = value.Replace("\\n", "\n", StringComparison.Ordinal);
+
+            var failure = StartFailure(environment, settings);
+
+            Assert.NotNull(failure);
+            Assert.Contains(key, failure, StringComparison.Ordinal);
+            // The rules name the form (whsec_ then base64): the value is looked for in what is not a rule's own text.
+            var beyondTheRules = failure
+                .Replace(SaasBtp.Identity.Adapters.Delivery.DeliverySettings.AuthTokenRule, "", StringComparison.Ordinal)
+                .Replace(SaasBtp.Identity.Adapters.Delivery.DeliverySettings.WebhookSecretRule, "", StringComparison.Ordinal);
+            Assert.DoesNotContain(value.Trim(), beyondTheRules, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData("Production", "Delivery:Twilio:BaseAddress")]
     [InlineData("Production", "Delivery:Resend:BaseAddress")]

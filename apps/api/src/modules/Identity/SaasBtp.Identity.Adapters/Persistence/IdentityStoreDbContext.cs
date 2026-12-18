@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
@@ -65,6 +66,7 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new FactorCodeConfiguration());
         builder.ApplyConfiguration(new FactorProofConfiguration());
         builder.ApplyConfiguration(new FactorFailureConfiguration());
+        builder.ApplyConfiguration(new DeliveryStatusConfiguration());
 
         StoreNames.Apply(builder);
     }

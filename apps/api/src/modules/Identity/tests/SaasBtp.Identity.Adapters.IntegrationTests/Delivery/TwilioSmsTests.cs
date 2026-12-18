@@ -42,6 +42,60 @@ public sealed class TwilioSmsTests
         Assert.Matches("^SM[0-9a-f]{32}$", result.Value.ProviderMessageId);
     }
 
+    /// <summary>
+    /// With the Auth Token that verifies its callbacks, each message asks Twilio for its delivery statuses at the
+    /// identity host's own endpoint (#265): "provide your status callback URL in the StatusCallback parameter of
+    /// each message" (https://www.twilio.com/docs/messaging/guides/track-outbound-message-status, dateModified
+    /// 2026-03-09).
+    /// </summary>
+    [Fact]
+    public async Task WithTheAuthTokenEachMessageNamesTheHostsStatusCallback()
+    {
+        await using var bench = await DeliveryBench.StartAsync(edit: settings => settings["Delivery:Twilio:AuthToken"] = DeliveryBench.AuthToken);
+
+        var result = await bench.SendAsync(DeliveryBench.Phone, DeliveryBench.MessageOf("code"));
+
+        Assert.True(result.IsSuccess);
+        var form = Assert.Single(bench.Stub.Requests).Form();
+        Assert.Equal(4, form.Count);
+        Assert.Equal($"{DeliveryBench.Origin}/delivery-statuses/sms", form["StatusCallback"]);
+    }
+
+    /// <summary>Without the Auth Token, no callback could be verified: the request asks for none, and is unchanged.</summary>
+    [Fact]
+    public async Task WithoutTheAuthTokenNoMessageNamesAStatusCallback()
+    {
+        await using var bench = await DeliveryBench.StartAsync();
+
+        await bench.SendAsync(DeliveryBench.Phone, DeliveryBench.MessageOf("code"));
+
+        var form = Assert.Single(bench.Stub.Requests).Form();
+        Assert.Equal(["Body", "From", "To"], form.Keys.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The callback's URL needs both the Auth Token and a valid identity origin: without either, none is named. (A send
+    /// without the Messages group fails before any request, so this is checked on the URL itself.)
+    /// </summary>
+    [Fact]
+    public void TheStatusCallbackNeedsTheAuthTokenAndAValidMessagesGroup()
+    {
+        var messages = new MessagesOptions
+        {
+            PlatformName = DeliveryBench.Messages.PlatformName,
+            OperatorPhone = DeliveryBench.Messages.OperatorPhone,
+            OperatorEmail = DeliveryBench.Messages.OperatorEmail,
+            IdentityOrigin = DeliveryBench.Origin,
+        };
+
+        Assert.Equal($"{DeliveryBench.Origin}/delivery-statuses/sms", TwilioSms.StatusCallback(new TwilioOptions { AuthToken = DeliveryBench.AuthToken }, messages));
+        Assert.Null(TwilioSms.StatusCallback(new TwilioOptions(), messages));
+        Assert.Null(TwilioSms.StatusCallback(new TwilioOptions { AuthToken = DeliveryBench.AuthToken }, new MessagesOptions()));
+        Assert.Null(TwilioSms.StatusCallback(
+            new TwilioOptions { AuthToken = DeliveryBench.AuthToken },
+            new MessagesOptions { PlatformName = messages.PlatformName, OperatorPhone = messages.OperatorPhone, OperatorEmail = messages.OperatorEmail, IdentityOrigin = "http://id.saasbtp.ci" }));
+    }
+
     [Fact]
     public async Task TheSidTwilioAnswersIsTheOneReturned()
     {
