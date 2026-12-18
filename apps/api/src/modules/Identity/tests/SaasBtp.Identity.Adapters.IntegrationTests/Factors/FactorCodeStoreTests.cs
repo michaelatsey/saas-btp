@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
+using SaasBtp.Identity.Domain.Factors;
 using static SaasBtp.Identity.Adapters.IntegrationTests.SignIn.SignInRows;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.Factors;
@@ -142,6 +143,144 @@ public sealed class FactorCodeStoreTests(IdentityDatabase database)
             "select c.used_at::text from identity.factor_codes c join identity.factors f on f.id = c.factor_id where f.account_id = @id and c.used_at is not null",
             ("id", account))).Select(text => DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime().ToString("O")));
     }
+
+    /// <summary>
+    /// A replacement (#280) keeps the factor's row and puts ten new unused codes under it, none of the former hashes;
+    /// the account's modification is stamped; the former codes no longer redeem, a new one does.
+    /// </summary>
+    [Fact]
+    public async Task AReplacementPutsTenNewCodesUnderTheSameFactorAndVoidsTheFormer()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var account = await SeedAsync(database, NewEmail());
+        var former = await RegisterAsync(module, account);
+        var factor = await FactorIdsAsync(account);
+        var formerHashes = await HashesAsync(account);
+
+        var issued = await module.InUnitOfWorkAsync(async services =>
+        {
+            var codes = (await Factors(services).ReplaceAsync(new(account), At.AddHours(1), new("replacer"), Token)).ToList();
+            await CommitAsync(services);
+            return codes;
+        });
+
+        Assert.Equal(10, issued.Distinct(StringComparer.Ordinal).Count());
+        Assert.Empty(issued.Intersect(former, StringComparer.Ordinal));
+        Assert.Equal(factor, await FactorIdsAsync(account));
+        Assert.Equal(["10"], await CodeRowsAsync(account));
+        Assert.Empty((await HashesAsync(account)).Intersect(formerHashes, StringComparer.Ordinal));
+        Assert.Equal(10, await RemainingAsync(module, account));
+        Assert.Equal(["replacer"], await database.ReadAsSuperuserAsync("select updated_by from identity.accounts where id = @id", ("id", account)));
+        Assert.False(await RedeemAsync(module, account, former[0]));
+        Assert.True(await RedeemAsync(module, account, issued[0]));
+    }
+
+    /// <summary>A removal (#280) deletes the factor's row and its codes, and stamps the account's modification.</summary>
+    [Fact]
+    public async Task ARemovalDeletesTheFactorAndItsCodes()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var account = await SeedAsync(database, NewEmail());
+        await RegisterAsync(module, account);
+        var factor = Assert.Single(await FactorIdsAsync(account));
+
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            await Factors(services).RemoveAsync(new(account), At.AddHours(1), new("remover"), Token);
+            await CommitAsync(services);
+        });
+
+        Assert.Empty(await FactorIdsAsync(account));
+        Assert.Equal(["0"], await database.ReadAsSuperuserAsync("select count(*)::text from identity.factor_codes where factor_id = @f", ("f", Guid.Parse(factor))));
+        Assert.Null(await RemainingAsync(module, account));
+        Assert.Equal(["remover"], await database.ReadAsSuperuserAsync("select updated_by from identity.accounts where id = @id", ("id", account)));
+    }
+
+    /// <summary>Replacing or removing the factor of an account that has none throws, and nothing is written.</summary>
+    [Fact]
+    public async Task ReplacingOrRemovingWithoutAFactorThrowsAndWritesNothing()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var account = await SeedAsync(database, NewEmail());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => module.InUnitOfWorkAsync(async services =>
+        {
+            await Factors(services).ReplaceAsync(new(account), At, new("someone"), Token);
+            await CommitAsync(services);
+        }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => module.InUnitOfWorkAsync(async services =>
+        {
+            await Factors(services).RemoveAsync(new(account), At, new("someone"), Token);
+            await CommitAsync(services);
+        }));
+
+        Assert.Empty(await FactorIdsAsync(account));
+        Assert.Equal([string.Empty], await database.ReadAsSuperuserAsync("select coalesce(updated_by, '') from identity.accounts where id = @id", ("id", account)));
+    }
+
+    /// <summary>
+    /// Voiding the proofs (#280) deletes the account's unused proofs of every session, keeps its used ones, one marked
+    /// used in the same unit of work included, and another account's.
+    /// </summary>
+    [Fact]
+    public async Task VoidingTheProofsDeletesTheUnusedOnesOfTheAccountOnly()
+    {
+        await using var module = ModuleServices.Start(database.Identity);
+        var (account, other) = (await SeedAsync(database, NewEmail()), await SeedAsync(database, NewEmail()));
+        var unused = Grant(account, Guid.NewGuid(), FactorOperation.AddContact);
+        var otherSession = Grant(account, Guid.NewGuid(), FactorOperation.RemoveFactor);
+        var usedBefore = Grant(account, Guid.NewGuid(), FactorOperation.ReplaceFactor);
+        var usedNow = Grant(account, Guid.NewGuid(), FactorOperation.RemoveFactor);
+        var others = Grant(other, Guid.NewGuid(), FactorOperation.RemoveFactor);
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            foreach (var proof in new[] { unused, otherSession, usedBefore, usedNow, others })
+                await Factors(services).AddProofAsync(proof, Token);
+            await CommitAsync(services);
+        });
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            usedBefore.Use(At.AddMinutes(1));
+            await Factors(services).UsedAsync(usedBefore, Token);
+            await CommitAsync(services);
+        });
+
+        await module.InUnitOfWorkAsync(async services =>
+        {
+            usedNow.Use(At.AddMinutes(2));
+            await Factors(services).UsedAsync(usedNow, Token);
+            await Factors(services).VoidProofsAsync(new(account), Token);
+            await CommitAsync(services);
+        });
+
+        Assert.Equal(
+            new[] { usedBefore.Id.Value.ToString(), usedNow.Id.Value.ToString() }.Order(StringComparer.Ordinal),
+            await database.ReadAsSuperuserAsync("select id::text from identity.factor_proofs where account_id = @id order by 1", ("id", account)));
+        Assert.Equal(
+            [others.Id.Value.ToString()],
+            await database.ReadAsSuperuserAsync("select id::text from identity.factor_proofs where account_id = @id and used_at is null", ("id", other)));
+    }
+
+    private static FactorProof Grant(Guid account, Guid session, FactorOperation operation) =>
+        FactorProof.Grant(new(account), session, operation, null, At);
+
+    private static SaasBtp.Identity.Features.Ports.IFactorStore Factors(IServiceProvider services) =>
+        services.GetRequiredService<SaasBtp.Identity.Features.Ports.IFactorStore>();
+
+    private static Task<bool> RedeemAsync(ModuleServices module, Guid account, string code) =>
+        module.InUnitOfWorkAsync(async services =>
+        {
+            var redeemed = await Factors(services).RedeemAsync(new(account), code, At.AddHours(2), Token);
+            await CommitAsync(services);
+            return redeemed;
+        });
+
+    private Task<List<string>> FactorIdsAsync(Guid account) =>
+        database.ReadAsSuperuserAsync("select id::text from identity.factors where account_id = @id", ("id", account));
+
+    private Task<List<string>> HashesAsync(Guid account) =>
+        database.ReadAsSuperuserAsync(
+            "select c.hash from identity.factor_codes c join identity.factors f on f.id = c.factor_id where f.account_id = @id", ("id", account));
 
     private static Task<List<string>> RegisterAsync(ModuleServices module, Guid account) =>
         module.InUnitOfWorkAsync(async services =>

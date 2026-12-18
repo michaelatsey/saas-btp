@@ -5,6 +5,7 @@ using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
 using SaasBtp.Identity.Features.Factor;
+using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
@@ -56,6 +57,7 @@ internal static class FeatureRegistration
         services.AddScoped<ChangeContactHandler>();
         services.AddScoped<RegisterFactorHandler>();
         services.AddScoped<ProveFactorHandler>();
+        services.AddScoped<ChangeFactorHandler>();
         services.AddScoped<FactorProofs>();
         services.AddScoped<ConsoleHandler>();
         return services;

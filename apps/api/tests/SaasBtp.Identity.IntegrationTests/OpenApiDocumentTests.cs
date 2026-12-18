@@ -87,6 +87,46 @@ public sealed class OpenApiDocumentTests
         Assert.Equal("#/components/schemas/HttpValidationProblemDetails", ProblemSchema(responses, "422"));
     }
 
+    /// <summary>
+    /// <c>PUT</c> and <c>DELETE /api/v1/me/factor</c> (contract.md §3.2, #280): an optional body of <c>codes</c>, since a
+    /// factor proof needs none; 200 with the ten codes or 204; 409 for an account without a factor (the maintainer's
+    /// direction on #280) and 403, 410, 429 as problem details, 422 as validation problem details; 400, 401 and 500
+    /// with no body.
+    /// </summary>
+    [Fact]
+    public void TheDocumentDescribesTheReplacementAndTheRemovalOfTheFactor()
+    {
+        using var document = ReadDocument();
+
+        var factor = document.RootElement.GetProperty("paths").GetProperty("/api/v1/me/factor");
+        foreach (var (method, id, success) in new[] { ("put", "ReplaceFactor", "200"), ("delete", "RemoveFactor", "204") })
+        {
+            var operation = factor.GetProperty(method);
+            Assert.Equal(id, operation.GetProperty("operationId").GetString());
+            var body = operation.GetProperty("requestBody");
+            Assert.False(body.TryGetProperty("required", out var required) && required.GetBoolean(), $"{method} /api/v1/me/factor requires a body.");
+            Assert.Equal(
+                "#/components/schemas/ChangeFactorRequest",
+                body.GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+
+            var responses = operation.GetProperty("responses");
+            Assert.Equal(
+                new[] { success, "400", "401", "403", "409", "410", "422", "429", "500" }.Order(StringComparer.Ordinal),
+                responses.EnumerateObject().Select(response => response.Name).Order(StringComparer.Ordinal));
+            foreach (var status in new[] { "400", "401", "500" })
+                Assert.False(responses.GetProperty(status).TryGetProperty("content", out _), $"The {status} of {method} /api/v1/me/factor describes a body.");
+            foreach (var status in new[] { "403", "409", "410", "429" })
+                Assert.Equal("#/components/schemas/ProblemDetails", ProblemSchema(responses, status));
+            Assert.Equal("#/components/schemas/HttpValidationProblemDetails", ProblemSchema(responses, "422"));
+        }
+
+        Assert.Equal(
+            "#/components/schemas/ReplaceFactorResponse",
+            factor.GetProperty("put").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json")
+                .GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.False(factor.GetProperty("delete").GetProperty("responses").GetProperty("204").TryGetProperty("content", out _));
+    }
+
     /// <summary>The body is the contact and the Turnstile token, both required strings that are never null (contract.md §3.1).</summary>
     [Fact]
     public void TheCodeRequestBodyIsTheContactAndTheTurnstileToken()

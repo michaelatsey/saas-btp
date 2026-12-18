@@ -66,6 +66,61 @@ internal sealed class FactorStore(IdentityStoreDbContext context, FactorCodeMana
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Identity's generation, as <see cref="RegisterAsync"/> runs it, with the store in its replacing mode: the store
+    /// removes the former codes of the account's factor and adds the new ones under the same factor
+    /// (<see cref="FactorCodeStore.ReplaceCodesAsync"/>).
+    /// </remarks>
+    public async Task<IReadOnlyList<string>> ReplaceAsync(AccountId account, DateTimeOffset at, Actor by, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        var user = await StampAsync(account, at, by, cancellationToken).ConfigureAwait(false);
+        store.RegisteringAt = at;
+        store.Replacing = true;
+        try
+        {
+            var codes = await manager.GenerateNewTwoFactorRecoveryCodesAsync(user, FactorCodeStore.CodeCount).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Identity did not generate the factor's codes.");
+            return [.. codes];
+        }
+        finally
+        {
+            store.RegisteringAt = null;
+            store.Replacing = false;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The factor's row is removed from the unit of work; its codes, not loaded, are deleted with it by the database's
+    /// <c>on delete cascade</c> (<c>0014__identity__create_factor.sql</c>) when the unit of work commits.
+    /// </remarks>
+    public async Task RemoveAsync(AccountId account, DateTimeOffset at, Actor by, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+
+        var factor = await context.Set<FactorRecord>().SingleOrDefaultAsync(row => row.AccountId == account.Value, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The account has no factor to remove.");
+        await StampAsync(account, at, by, cancellationToken).ConfigureAwait(false);
+        context.Set<FactorRecord>().Remove(factor);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rows are read tracked, and filtered on their tracked state: a proof this unit of work has just marked used
+    /// (<see cref="UsedAsync"/>) is still unused in the database until the commit, and is kept.
+    /// </remarks>
+    public async Task VoidProofsAsync(AccountId account, CancellationToken cancellationToken)
+    {
+        var unused = await context.Set<FactorProofRecord>()
+            .Where(proof => proof.AccountId == account.Value && proof.UsedAt == null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        context.Set<FactorProofRecord>().RemoveRange(unused.Where(proof => proof.UsedAt is null));
+    }
+
+    /// <inheritdoc />
     public async Task<FactorLockState> LockStateAsync(AccountId account, Guid session, string contact, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var sessionFailures = await Failures(account).CountAsync(failure => failure.SessionId == session, cancellationToken).ConfigureAwait(false);
@@ -182,6 +237,16 @@ internal sealed class FactorStore(IdentityStoreDbContext context, FactorCodeMana
             throw new InvalidOperationException("A factor proof serves one operation: it was already used.");
 
         record.UsedAt = usedAt.ToUniversalTime();
+    }
+
+    /// <summary>The account's record, tracked, its modification stamped: the unit of work's commit writes it.</summary>
+    private async Task<AccountUser> StampAsync(AccountId account, DateTimeOffset at, Actor by, CancellationToken cancellationToken)
+    {
+        var user = await context.Users.SingleOrDefaultAsync(row => row.Id == account.Value, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The account {account.Value} whose factor changes is not stored.");
+        user.UpdatedAt = at.ToUniversalTime();
+        user.UpdatedBy = by.Value;
+        return user;
     }
 
     private IQueryable<FactorFailureRecord> Failures(AccountId account) =>

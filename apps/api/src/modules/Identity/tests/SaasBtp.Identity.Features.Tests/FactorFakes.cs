@@ -43,6 +43,30 @@ internal sealed class FakeFactors : IFactorStore
         return Task.FromResult<IReadOnlyList<string>>([.. Enumerable.Range(0, 10).Select(i => $"{i:D12}")]);
     }
 
+    public Task<IReadOnlyList<string>> ReplaceAsync(AccountId account, DateTimeOffset at, Actor by, CancellationToken cancellationToken)
+    {
+        Calls.Add("replace");
+        if (!Remaining.ContainsKey(account))
+            throw new InvalidOperationException("The account has no factor.");
+        Remaining[account] = 10;
+        return Task.FromResult<IReadOnlyList<string>>([.. Enumerable.Range(10, 10).Select(i => $"{i:D12}")]);
+    }
+
+    public Task RemoveAsync(AccountId account, DateTimeOffset at, Actor by, CancellationToken cancellationToken)
+    {
+        Calls.Add("remove");
+        if (!Remaining.Remove(account))
+            throw new InvalidOperationException("The account has no factor.");
+        return Task.CompletedTask;
+    }
+
+    public Task VoidProofsAsync(AccountId account, CancellationToken cancellationToken)
+    {
+        Calls.Add("void");
+        Proofs.RemoveAll(proof => proof.Account == account && proof.UsedAt is null);
+        return Task.CompletedTask;
+    }
+
     public Task<FactorLockState> LockStateAsync(AccountId account, Guid session, string contact, DateTimeOffset now, CancellationToken cancellationToken)
     {
         Calls.Add("locks");

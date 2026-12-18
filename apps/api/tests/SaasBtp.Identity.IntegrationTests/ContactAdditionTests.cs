@@ -844,12 +844,16 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         public async Task<string> AddSnapshotAsync(Signed person, string contact, string code) =>
             (await AddAsync(person, contact, code)).Snapshot;
 
-        public async Task<Answer> PostAsync(Signed person, string path, HttpContent content, CancellationToken? cancellationToken = null)
+        public Task<Answer> PostAsync(Signed person, string path, HttpContent content, CancellationToken? cancellationToken = null) =>
+            SendAsync(person, HttpMethod.Post, path, content, cancellationToken);
+
+        /// <summary>Sends <paramref name="method"/> to <paramref name="path"/> for <paramref name="person"/>, with <paramref name="content"/> or no body.</summary>
+        public async Task<Answer> SendAsync(Signed person, HttpMethod method, string path, HttpContent? content, CancellationToken? cancellationToken = null)
         {
             using (content)
             {
                 var token = cancellationToken ?? Token;
-                using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
+                using var request = new HttpRequestMessage(method, path) { Content = content };
                 request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {person.Session.IdentityToken}");
                 using var response = await Person.Client.SendAsync(request, token);
                 var body = await response.Content.ReadAsStringAsync(token);

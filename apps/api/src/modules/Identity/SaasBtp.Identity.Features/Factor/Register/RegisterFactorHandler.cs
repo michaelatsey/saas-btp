@@ -1,4 +1,3 @@
-using System.Text;
 using MicroKit.Domain.ValueObjects.Common;
 using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Domain.Accounts;
@@ -18,7 +17,8 @@ namespace SaasBtp.Identity.Features.Factor.Register;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The pairs are read first, up to the first malformed one: a missing pair, an unreadable contact, a malformed
+/// The pairs are read, held and verified by <see cref="EveryContactCodes"/>, shared with the replacement and the
+/// removal (#280): read first, up to the first malformed one: a missing pair, an unreadable contact, a malformed
 /// code or a contact given twice is a malformed field, answered 422 for its position. The first fault in the body
 /// is the one answered, whatever makes it faulty (contract.md §3.2, codes in a body): a malformed first pair is
 /// answered with nothing held or counted, as <see cref="AddContactHandler"/> answers a malformed pair, since
@@ -58,9 +58,7 @@ internal sealed partial class RegisterFactorHandler(
     ILogger<RegisterFactorHandler> logger)
     : SignedInHandler<RegisterFactorOutcome>(caller, accounts, sessions)
 {
-    private List<Pair> _pairs = [];
-    private (int Index, VerifyCodeOutcome Outcome)? _fault;
-    private int? _malformed;
+    private readonly EveryContactCodes _codes = new(contacts, challenges, verifier);
 
     /// <summary>Registers the factor with <paramref name="codes"/>.</summary>
     /// <param name="codes">The pairs as received; null when missing.</param>
@@ -70,31 +68,15 @@ internal sealed partial class RegisterFactorHandler(
     public async Task<RegisterFactorOutcome?> RegisterAsync(
         IReadOnlyList<ReceivedContactCode?>? codes, CancellationToken requestAborted, CancellationToken hostStopped)
     {
-        var pairs = new List<Pair>();
-        var given = new HashSet<string>(StringComparer.Ordinal);
-        int? malformed = null;
-        for (var index = 0; index < (codes?.Count ?? 0); index++)
-        {
-            var pair = codes![index];
-            var reading = contacts.Read(pair?.Contact);
-            if (reading.IsFailure || !SignInCode.TryParse(pair!.Code, out _) || !given.Add(reading.Value.NormalizedValue))
-            {
-                malformed = index;
-                break;
-            }
-
-            pairs.Add(new Pair(index, reading.Value, pair.Code!));
-        }
+        _codes.Read(codes ?? []);
 
         // A malformed first pair: no earlier code can be the first fault, and nothing is held.
-        if (malformed == 0)
+        if (_codes.MalformedFirst)
         {
             Came(logger, nameof(RegisterFactorOutcome.Wrong));
             return new RegisterFactorOutcome.Wrong(0);
         }
 
-        _pairs = pairs;
-        _malformed = malformed;
         var outcome = await HandleAsync(requestAborted).ConfigureAwait(false);
         Came(logger, outcome?.GetType().Name ?? "SessionEnded");
         if (outcome is RegisterFactorOutcome.Registered)
@@ -116,53 +98,23 @@ internal sealed partial class RegisterFactorHandler(
     }
 
     /// <inheritdoc />
-    protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)
-    {
-        foreach (var pair in _pairs.OrderBy(pair => pair.Contact.NormalizedValue, Utf8Order.Instance))
-            pair.Challenge = await challenges.HoldAsync(pair.Contact, cancellationToken).ConfigureAwait(false);
-
-        _fault = null;
-        foreach (var pair in _pairs)
-        {
-            var verified = verifier.HandleKeepingReplaced(pair.Challenge!, pair.Code);
-            if (verified is not VerifyCodeOutcome.Correct correct)
-            {
-                _fault = (pair.Index, verified);
-                return;
-            }
-
-            pair.VerifiedAt = correct.VerifiedAt;
-        }
-    }
+    protected override Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        _codes.HoldAndVerifyAsync(cancellationToken);
 
     /// <inheritdoc />
     protected override async Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken) =>
         await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
-    protected override async Task<RegisterFactorOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
-    {
-        switch (_fault)
+    protected override async Task<RegisterFactorOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        _codes.Fault switch
         {
-            case null when _malformed is { } malformed:
-                return new RegisterFactorOutcome.Wrong(malformed);
-
-            case null:
-                return await RegisterAsync(person, cancellationToken).ConfigureAwait(false);
-
-            case (var index, VerifyCodeOutcome.Wrong):
-                return new RegisterFactorOutcome.Wrong(index);
-
-            case (_, VerifyCodeOutcome.Expired):
-                return new RegisterFactorOutcome.Expired();
-
-            case (_, VerifyCodeOutcome.Locked locked):
-                return new RegisterFactorOutcome.Locked(locked.RetryAt);
-
-            default:
-                throw new InvalidOperationException("A code came to an outcome the registration does not answer.");
-        }
-    }
+            null => await RegisterAsync(person, cancellationToken).ConfigureAwait(false),
+            CodesFault.Wrong wrong => new RegisterFactorOutcome.Wrong(wrong.Index),
+            CodesFault.Expired => new RegisterFactorOutcome.Expired(),
+            CodesFault.Locked locked => new RegisterFactorOutcome.Locked(locked.RetryAt),
+            _ => throw new InvalidOperationException("A code came to an outcome the registration does not answer."),
+        };
 
     private async Task<RegisterFactorOutcome> RegisterAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
@@ -172,23 +124,14 @@ internal sealed partial class RegisterFactorHandler(
         var account = await Accounts.FindAsync(person.Account, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("An account whose row is held has no contact.");
 
-        var proved = new List<Pair>();
-        foreach (var held in account.Contacts)
-        {
-            var pair = _pairs.Find(
-                pair => string.Equals(pair.Contact.NormalizedValue, held.Contact.NormalizedValue, StringComparison.Ordinal));
-            if (pair is null)
-                return new RegisterFactorOutcome.NotEveryContact();
-            proved.Add(pair);
-        }
+        var proved = _codes.ProvingEvery(account.Contacts.Select(held => held.Contact));
+        if (proved is null)
+            return new RegisterFactorOutcome.NotEveryContact();
 
         var at = clock.GetUtcNow();
         var codes = await factors.RegisterAsync(
             account.Id, at, new Actor(person.Account.Value.ToString("D")), cancellationToken).ConfigureAwait(false);
-
-        // At the instant each was verified: waiting for the account's row does not expire it.
-        foreach (var pair in proved)
-            pair.Challenge!.Use(pair.VerifiedAt!.Value);
+        EveryContactCodes.Use(proved);
 
         await notices.RecordAsync(
             account.Id, [.. account.Contacts.Select(held => held.Contact)], Message.FactorRegistered(at), at, null, cancellationToken)
@@ -201,21 +144,4 @@ internal sealed partial class RegisterFactorHandler(
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "The factor's notices were left to the retries: the host is stopping")]
     private static partial void SendLeftToRetries(ILogger logger);
-
-    /// <summary>A pair of the body: its position, its contact, its code, then its challenge and its verification.</summary>
-    private sealed record Pair(int Index, Contact Contact, string Code)
-    {
-        public CodeChallenge? Challenge { get; set; }
-
-        public DateTimeOffset? VerifiedAt { get; set; }
-    }
-
-    /// <summary>The order of <c>collate "C"</c>: by the UTF-8 bytes of the values (ADR-ARCH-057 decision 5 (b)).</summary>
-    private sealed class Utf8Order : IComparer<string>
-    {
-        public static readonly Utf8Order Instance = new();
-
-        public int Compare(string? x, string? y) =>
-            Encoding.UTF8.GetBytes(x ?? string.Empty).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(y ?? string.Empty));
-    }
 }
