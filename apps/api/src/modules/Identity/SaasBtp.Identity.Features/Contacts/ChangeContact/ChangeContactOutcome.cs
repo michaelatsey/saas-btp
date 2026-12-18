@@ -9,6 +9,9 @@ internal abstract record ChangeContactOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : ChangeContactOutcome;
+
     /// <summary>200: the account holds the new contact and no longer the former; the former contacts are notified.</summary>
     /// <param name="Account">The account as changed.</param>
     internal sealed record Changed(Account Account) : ChangeContactOutcome;

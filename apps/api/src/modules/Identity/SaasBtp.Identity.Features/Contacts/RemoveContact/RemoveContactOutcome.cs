@@ -9,6 +9,9 @@ internal abstract record RemoveContactOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : RemoveContactOutcome;
+
     /// <summary>204: the account no longer holds the contact; every contact it held before is notified.</summary>
     /// <param name="Contact">The contact removed.</param>
     internal sealed record Removed(AccountContact Contact) : RemoveContactOutcome;

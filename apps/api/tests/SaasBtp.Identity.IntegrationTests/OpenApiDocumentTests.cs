@@ -195,7 +195,8 @@ public sealed class OpenApiDocumentTests
 
     /// <summary>
     /// The means are the contacts, each with its kind, its value and whether it is confirmed, all required, and the
-    /// factor, null or how many of its codes remain (#278).
+    /// factor, null or how many of its codes remain (#278), and the pending recovery, null or its kind, what it removes
+    /// and when it is due (#281).
     /// </summary>
     [Fact]
     public void TheMeansAreDescribedAsContacts()
@@ -203,9 +204,11 @@ public sealed class OpenApiDocumentTests
         using var document = ReadDocument();
 
         Assert.True(document.RootElement.GetProperty("components").GetProperty("schemas").TryGetProperty("MeansResponse", out var means), "No MeansResponse schema.");
-        Assert.Equal(["contacts", "factor"], means.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(["contacts", "factor", "recovery"], means.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
         var factor = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("FactorResponse");
         Assert.Equal(["codesRemaining"], factor.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        var recovery = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("PendingRecoveryResponse");
+        Assert.Equal(["kind", "removes", "dueAt"], recovery.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
         var contact = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ContactResponse");
         string[] properties = ["kind", "value", "confirmed"];
         Assert.Equal(properties, contact.GetProperty("required").EnumerateArray().Select(name => name.GetString()));

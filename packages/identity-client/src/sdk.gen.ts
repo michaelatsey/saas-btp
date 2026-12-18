@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddContactData, AddContactErrors, AddContactResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ProveFactorData, ProveFactorErrors, ProveFactorResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RemoveFactorData, RemoveFactorErrors, RemoveFactorResponses, ReplaceFactorData, ReplaceFactorErrors, ReplaceFactorResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
+import type { AddContactData, AddContactErrors, AddContactResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ProveFactorData, ProveFactorErrors, ProveFactorResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RemoveFactorData, RemoveFactorErrors, RemoveFactorResponses, ReplaceFactorData, ReplaceFactorErrors, ReplaceFactorResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestRecoveryData, RequestRecoveryErrors, RequestRecoveryResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -100,6 +100,15 @@ export const replaceFactor = <ThrowOnError extends boolean = false>(options?: Op
 
 export const proveFactor = <ThrowOnError extends boolean = false>(options: Options<ProveFactorData, ThrowOnError>): RequestResult<ProveFactorResponses, ProveFactorErrors, ThrowOnError> => (options.client ?? client).post<ProveFactorResponses, ProveFactorErrors, ThrowOnError>({
     url: '/api/v1/me/factor/proofs',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const requestRecovery = <ThrowOnError extends boolean = false>(options: Options<RequestRecoveryData, ThrowOnError>): RequestResult<RequestRecoveryResponses, RequestRecoveryErrors, ThrowOnError> => (options.client ?? client).post<RequestRecoveryResponses, RequestRecoveryErrors, ThrowOnError>({
+    url: '/api/v1/me/recoveries',
     ...options,
     headers: {
         'Content-Type': 'application/json',

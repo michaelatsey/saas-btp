@@ -7,6 +7,9 @@ internal abstract record RegisterFactorOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : RegisterFactorOutcome;
+
     /// <summary>201: the factor is registered; every contact of the account is notified.</summary>
     /// <param name="Codes">The ten codes, to be answered once and never logged (contract.md §6).</param>
     internal sealed record Registered(IReadOnlyList<string> Codes) : RegisterFactorOutcome

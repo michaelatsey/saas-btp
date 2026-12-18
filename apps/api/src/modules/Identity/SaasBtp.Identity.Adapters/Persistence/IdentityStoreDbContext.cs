@@ -7,6 +7,7 @@ using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
+using SaasBtp.Identity.Adapters.Persistence.Recoveries;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
@@ -18,7 +19,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// accounts' contacts (<see cref="ContactRecord"/>), the accepted Turnstile tokens
 /// (<see cref="TurnstileTokenRecord"/>), the daily ceiling counts (<see cref="DailyCodeCountRecord"/>), the
 /// code challenges (<see cref="CodeChallengeRecord"/>), the notices with their sends and daily counts
-/// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>), and the
+/// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>) and their stop
+/// secrets (<see cref="NoticeStopSecretRecord"/>), the recoveries with their removals and waits
+/// (<see cref="RecoveryRecord"/>, <see cref="RecoveryRemovalRecord"/>, <see cref="RecoveryWaitRecord"/>), and the
 /// stronger factor with its codes, proofs and failed proofs (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>,
 /// <see cref="FactorProofRecord"/>, <see cref="FactorFailureRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
@@ -67,6 +70,10 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new FactorProofConfiguration());
         builder.ApplyConfiguration(new FactorFailureConfiguration());
         builder.ApplyConfiguration(new DeliveryStatusConfiguration());
+        builder.ApplyConfiguration(new RecoveryConfiguration());
+        builder.ApplyConfiguration(new RecoveryRemovalConfiguration());
+        builder.ApplyConfiguration(new RecoveryWaitConfiguration());
+        builder.ApplyConfiguration(new NoticeStopSecretConfiguration());
 
         StoreNames.Apply(builder);
     }

@@ -38,11 +38,13 @@ internal sealed class SessionStore(
 {
     /// <inheritdoc />
     public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
-        Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
         where TOutcome : class
     {
         ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(rolledBack);
 
+        TOutcome? refused = null;
         try
         {
             // An exception is what rolls the unit of work back. An outcome flushes what the operation changed
@@ -52,15 +54,25 @@ internal sealed class SessionStore(
                 static async (run, token) =>
                 {
                     var outcome = await run.operation(token).ConfigureAwait(false) ?? throw new SessionEndedException();
+                    if (run.rolledBack(outcome))
+                    {
+                        run.refuse(outcome);
+                        throw new OutcomeRolledBackException();
+                    }
+
                     await run.unitOfWork.CommitAsync(token).ConfigureAwait(false);
                     return outcome;
                 },
-                (operation, unitOfWork),
+                (operation, rolledBack, refuse: (Action<TOutcome>)(outcome => refused = outcome), unitOfWork),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (SessionEndedException)
         {
             return null;
+        }
+        catch (OutcomeRolledBackException)
+        {
+            return refused;
         }
     }
 
@@ -153,5 +165,7 @@ internal sealed class SessionStore(
 
 #pragma warning disable CA1032, CA1064 // Never leaves this class: it only rolls the unit of work back.
     private sealed class SessionEndedException : Exception;
+
+    private sealed class OutcomeRolledBackException : Exception;
 #pragma warning restore CA1032, CA1064
 }

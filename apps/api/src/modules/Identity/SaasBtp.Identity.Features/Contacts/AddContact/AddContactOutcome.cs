@@ -9,6 +9,9 @@ internal abstract record AddContactOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : AddContactOutcome;
+
     /// <summary>201: the account holds the contact from now, confirmed; the former contacts are notified.</summary>
     /// <param name="Contact">The contact added.</param>
     internal sealed record Added(AccountContact Contact) : AddContactOutcome;

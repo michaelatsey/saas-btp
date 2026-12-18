@@ -21,14 +21,16 @@ internal interface ISessionStore
     /// <summary>
     /// Runs <paramref name="operation"/> in one unit of work and commits it, flushing first what the
     /// operation changed through the unit of work; when it returns null, the caller's session has ended,
-    /// and everything it wrote is rolled back.
+    /// and everything it wrote is rolled back. An outcome <paramref name="rolledBack"/> names is returned, but
+    /// everything it wrote is rolled back too: a refusal that writes nothing (BP002-R12, #281).
     /// </summary>
     /// <typeparam name="TOutcome">What the operation comes to.</typeparam>
     /// <param name="operation">The operation; null for an ended session.</param>
+    /// <param name="rolledBack">Whether the outcome is returned with nothing written; asked of every outcome but null.</param>
     /// <param name="cancellationToken">The request's cancellation.</param>
-    /// <returns>The operation's outcome, committed, or null, nothing written.</returns>
+    /// <returns>The operation's outcome, committed or rolled back as said, or null, nothing written.</returns>
     Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
-        Func<CancellationToken, Task<TOutcome?>> operation, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
         where TOutcome : class;
 
     /// <summary>

@@ -829,8 +829,9 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
             return await SignInAsync(account, first);
         }
 
+        /// <summary>The session keeps the contact's normalized value, as the sign-in pages record it.</summary>
         public async Task<Signed> SignInAsync(Guid account, string contact) =>
-            new(account, await Person.SignInAsync(account, contact), contact);
+            new(account, await Person.SignInAsync(account, Normalized(contact)), contact);
 
         public Task<Guid> SeedAsync(string first, params string[] more) =>
             IdentityAccounts.SeedAsync(_database.Migrated.Database.SuperuserConnectionString, DateTimeOffset.UtcNow, Seeded(first), [.. more.Select(Seeded)]);

@@ -37,6 +37,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         [
             PersonRequests.Means, PersonRequests.CurrentSession, PersonRequests.OtherSessions, PersonRequests.ContactCodes, PersonRequests.Contacts,
             PersonRequests.ContactRemovals, PersonRequests.ContactChanges, PersonRequests.Factor, PersonRequests.FactorProofs,
+            PersonRequests.Recoveries,
         ];
 
     /// <summary>The operator console's signed-in endpoints, which name its policy (ADR-ARCH-074 decision 8).</summary>

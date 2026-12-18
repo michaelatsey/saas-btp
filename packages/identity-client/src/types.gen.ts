@@ -55,11 +55,18 @@ export type HttpValidationProblemDetails = {
 export type MeansResponse = {
     contacts: Array<ContactResponse>;
     factor: null | FactorResponse;
+    recovery: null | PendingRecoveryResponse;
 };
 
 export type OperatorResponse = {
     phone: string;
     email: string;
+};
+
+export type PendingRecoveryResponse = {
+    kind: string;
+    removes: RemovedMeansResponse;
+    dueAt: string;
 };
 
 export type ProblemDetails = {
@@ -76,6 +83,10 @@ export type ProveFactorRequest = {
     target?: null | string;
 };
 
+export type RecoveryRequestedResponse = {
+    dueAt: string;
+};
+
 export type RegisterFactorRequest = {
     codes: Array<ContactCode>;
 };
@@ -89,6 +100,11 @@ export type RemoveContactRequest = {
     code?: null | string;
 };
 
+export type RemovedMeansResponse = {
+    contacts: Array<string>;
+    factor: boolean;
+};
+
 export type ReplaceFactorResponse = {
     codes: Array<string>;
 };
@@ -96,6 +112,11 @@ export type ReplaceFactorResponse = {
 export type RequestContactCodeRequest = {
     contact: string;
     turnstileToken?: null | string;
+};
+
+export type RequestRecoveryRequest = {
+    removes: Array<string>;
+    new?: null | ContactCode;
 };
 
 export type RequestSignInCodeRequest = {
@@ -266,6 +287,10 @@ export type RequestContactCodeErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
     /**
      * Unprocessable Entity
      */
@@ -655,3 +680,56 @@ export type ProveFactorResponses = {
 };
 
 export type ProveFactorResponse = ProveFactorResponses[keyof ProveFactorResponses];
+
+export type RequestRecoveryData = {
+    body: RequestRecoveryRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/recoveries';
+};
+
+export type RequestRecoveryErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RequestRecoveryError = RequestRecoveryErrors[keyof RequestRecoveryErrors];
+
+export type RequestRecoveryResponses = {
+    /**
+     * Accepted
+     */
+    202: RecoveryRequestedResponse;
+};
+
+export type RequestRecoveryResponse = RequestRecoveryResponses[keyof RequestRecoveryResponses];

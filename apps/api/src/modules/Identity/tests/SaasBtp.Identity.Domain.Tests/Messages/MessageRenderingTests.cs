@@ -115,6 +115,39 @@ public sealed partial class MessageRenderingTests
         Assert.Equal(expectedBody, email.Body);
     }
 
+    /// <summary>
+    /// The stop-link notice as a send renders it: kept without its link, then given the link of a drawn secret
+    /// (ADR-ARCH-077), every value at the maximum it can reach and the link at its 50 characters.
+    /// </summary>
+    [Fact]
+    public void BP002_Contract7_TheStopLinkNoticeSentAtItsMaximumsIsTheContractsText()
+    {
+        var settings = MessageSettings.Create("Plateforme12", "+498001234567890", "operateurs1@plateforme.ci", "https://id.btp-abc.com").Value;
+        var link = StopLink.Create($"{settings.IdentityOrigin}/stop#{StopSecret.Draw().Text}", settings).Value;
+        var content = NoticeContent.RecoveryRequestedWithStopLink(
+            Inputs.Date,
+            Inputs.Effect,
+            Removals.Of([Contact("carla@chantiers-abidjan.ci"), Contact("dado@chantiers-abidjan.ci")], factorRemoved: true),
+            Contact("bruno@chantiers-abidjan.ci"));
+        var renderer = new MessageRenderer(settings);
+
+        var sms = renderer.Sms(content.ToMessage(link));
+        var email = renderer.Email(content.ToMessage(link));
+
+        var expected = "Plateforme12 : récupération de votre compte demandée le 19/07/2031 à 06:42 GMT, effet le "
+            + "26/07/2031 à 06:42 GMT : retire c***@chantiers-abidjan.ci, d***@chantiers-abidj..., ajoute "
+            + $"b***@chantiers-abidjan.ci. Si ce n'est pas vous, stoppez-la : {link.Value} Aide : +498001234567890, operateurs1@plateforme.ci";
+        Assert.Equal(StopLink.MaxLength, link.Value.Length);
+        Assert.Equal(expected, sms.Text);
+        Assert.Equal((SmsEncoding.Gsm7, 3), (sms.Encoding, sms.Segments));
+        Assert.Equal("Récupération demandée", email.Subject);
+        Assert.Equal(
+            expected
+                + "\n\nLe lien ouvre une page qui envoie un code d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact est bloqué."
+                + "\n\n" + Fill(ContractMessages.NoticeFooter, new() { ["nom"] = "Plateforme12", ["tél"] = "+498001234567890", ["e-mail"] = "operateurs1@plateforme.ci" }),
+            email.Body);
+    }
+
     [Fact]
     public void BP002_Contract7_ALinkWithAnExtensionCharacterIsCountedAsRendered()
     {

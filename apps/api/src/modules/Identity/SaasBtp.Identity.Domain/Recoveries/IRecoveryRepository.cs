@@ -1,0 +1,49 @@
+using SaasBtp.Identity.Domain.Accounts;
+using SaasBtp.Identity.Domain.Contacts;
+
+namespace SaasBtp.Identity.Domain.Recoveries;
+
+/// <summary>The recoveries and the request waits (contract.md §2; ADR-ARCH-034 §1: a repository port of the domain).</summary>
+/// <remarks>
+/// A recovery's row belongs to its account's, class (e) of ADR-ARCH-057 decision 5: it is written only by a unit of
+/// work that holds that account's row <c>for update</c>, so a read under the account's row, held either way, sees
+/// every recovery committed before it. A wait's row is class (c), taken before the account.
+/// </remarks>
+public interface IRecoveryRepository
+{
+    /// <summary>The pending recovery of <paramref name="account"/>, or null; read with no lock of its own.</summary>
+    Task<PendingRecovery?> PendingAsync(AccountId account, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds <paramref name="recovery"/>, pending, in the caller's unit of work, the account's row held <c>for update</c>.</summary>
+    /// <remarks>The unique key of one pending recovery per account (BP002-R12) holds it at the statement.</remarks>
+    Task AddAsync(Recovery recovery, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Holds, class (c), the wait of self-service requests made through <paramref name="requesterContact"/>
+    /// (ADR-ARCH-056 decision 1), its row created when there is none, and returns until when it refuses a request,
+    /// or null when none does now.
+    /// </summary>
+    /// <param name="requesterContact">The normalized value of the contact the requesting session was signed in with.</param>
+    /// <param name="now">The instant asked.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    Task<DateTimeOffset?> HoldSelfServiceWaitAsync(string requesterContact, DateTimeOffset now, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A pending recovery as it is read: what it removes and when it is due.</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Kind">Who asked it.</param>
+/// <param name="RemovedContacts">The contacts it removes, suspended, as the account holds them.</param>
+/// <param name="RemovesFactor">Whether it removes the factor, suspended.</param>
+/// <param name="DueAt">When it takes effect unless stopped.</param>
+public sealed record PendingRecovery(
+    RecoveryId Id, RecoveryKind Kind, IReadOnlyList<Contact> RemovedContacts, bool RemovesFactor, DateTimeOffset DueAt);
+
+/// <summary>Who asked a recovery (ADR-ARCH-049, ADR-ARCH-056).</summary>
+public enum RecoveryKind
+{
+    /// <summary>Asked signed in, through a contact it keeps (TSK-6).</summary>
+    SelfService = 1,
+
+    /// <summary>Asked through the operator (TSK-9), with the assisted-recovery sub-issue (#286).</summary>
+    Assisted = 2,
+}

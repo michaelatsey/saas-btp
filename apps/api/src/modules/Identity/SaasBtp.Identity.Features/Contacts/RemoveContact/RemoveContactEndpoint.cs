@@ -119,6 +119,7 @@ internal static class RemoveContactEndpoint
             RemoveContactOutcome.Expired => Expired(),
             RemoveContactOutcome.Locked locked => Locked(context, locked.RetryAt),
             RemoveContactOutcome.Unreadable => TypedResults.BadRequest(),
+            RemoveContactOutcome.RecoveryPending => SignedInEndpoint.RecoveryPending(),
             _ => throw new InvalidOperationException($"A removal came to an answer the endpoint does not give: {outcome.GetType().Name}."),
         };
 }

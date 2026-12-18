@@ -102,7 +102,8 @@ public sealed class ModuleRuntimeTests
     /// <c>ExecuteSql*</c>, a command's <c>CommandText</c> or the constructor of an Npgsql or
     /// System.Data <c>*Command</c>), the strings it loads and those the fields it loads are
     /// assigned in a constructor; prose elsewhere is not SQL and is not read. SQL a method
-    /// receives already built by another method is not traced.
+    /// receives already built by another method is not traced. One name is admitted, in one module
+    /// (<see cref="WithoutAdmittedCalls"/>).
     /// </summary>
     [Fact]
     public void ModuleSqlNamesOnlyItsSchema()
@@ -128,7 +129,7 @@ public sealed class ModuleRuntimeTests
                         .SelectMany(field => fieldStrings.TryGetValue(field.FullName, out var values) ? values : []));
 
                     breaches.AddRange(strings
-                        .Where(sql => others.Any(schema => schema.IsMatch(sql)))
+                        .Where(sql => others.Any(schema => schema.IsMatch(WithoutAdmittedCalls(module.Context, sql))))
                         .Select(sql => $"{body.Location} passes SQL naming another module's schema: {sql}"));
                 }
             }
@@ -136,6 +137,31 @@ public sealed class ModuleRuntimeTests
 
         Breaches.None(breaches);
     }
+
+    /// <summary>The exception admits the one call, in Identity, and no other name of <c>access</c> (#281).</summary>
+    [Theory]
+    [InlineData("Identity", "select access.account_has_profile(@id)", false)]
+    [InlineData("Identity", "select access.account_has_profile (@id)", false)]
+    [InlineData("Identity", "select user_id from access.profiles", true)]
+    [InlineData("Identity", "select access.account_has_profile(@id) from access.profiles", true)]
+    [InlineData("Identity", "select access.account_has_profile_x(@id)", true)]
+    [InlineData("Identity", "select access.account_has_profile", true)]
+    [InlineData("Identity", "select \"access\".\"account_has_profile\"(@id)", true)]
+    [InlineData("Identity", "select access.may_act_in(@id)", true)]
+    [InlineData("Other", "select access.account_has_profile(@id)", true)]
+    public void OnlyIdentityMayCallAccountHasProfileAndNothingElseOfAccess(string context, string sql, bool refused) =>
+        Assert.Equal(refused, SchemaReference("access").IsMatch(WithoutAdmittedCalls(context, sql)));
+
+    /// <summary>
+    /// <paramref name="sql"/> without the calls another module's schema publishes to <paramref name="context"/>:
+    /// Identity calls <c>access.account_has_profile</c>, an exception to ADR-ARCH-034 §4's rule that
+    /// ADR-ARCH-054 decision 8 accepts. Only the call is removed, so any other name beside it is still refused.
+    /// </summary>
+    private static string WithoutAdmittedCalls(string context, string sql) =>
+        context == "Identity" ? AccountHasProfileCall.Replace(sql, "(") : sql;
+
+    private static readonly Regex AccountHasProfileCall =
+        new(@"(?<![A-Za-z0-9_$"".])access\.account_has_profile\s*\(", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// <c>\b&lt;schema&gt;\.[a-z_][a-z0-9_]*\b</c> (ADR-ARCH-034 §7), as PostgreSQL reads a

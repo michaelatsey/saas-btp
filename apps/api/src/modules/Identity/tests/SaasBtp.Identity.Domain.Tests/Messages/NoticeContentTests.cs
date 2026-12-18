@@ -7,8 +7,8 @@ namespace SaasBtp.Identity.Domain.Tests.Messages;
 /// <summary>
 /// A notice kept until it is sent (#275): its content, taken from a message of section 7 and restored from
 /// what was stored, renders the very text, subject and footer of the message it was taken from, for each
-/// of the twelve notices whose text carries no secret; the two notices with the stop link and the codes
-/// are never kept.
+/// of the twelve notices whose text carries no secret. The self-service recovery's notice with the stop link is kept
+/// without its link, which each send gives (#281, ADR-ARCH-077); the assisted recovery's and the codes are never kept.
 /// </summary>
 public sealed class NoticeContentTests
 {
@@ -26,17 +26,62 @@ public sealed class NoticeContentTests
     public static TheoryData<string> Notices() => new(KeptNotices().Keys);
 
     [Fact]
-    public void TheTwelveNoticesWithoutASecretAreKept()
+    public void TheTwelveNoticesWithoutASecretAndTheStopLinkNoticeAreKept()
     {
         Assert.Equal(
             [
                 MessageKind.ContactAdded, MessageKind.ContactRemoved, MessageKind.ContactChanged,
                 MessageKind.FactorRegistered, MessageKind.FactorReplaced, MessageKind.FactorRemoved,
-                MessageKind.RecoveryRequestedCancelOnly, MessageKind.RecoveryTookEffect, MessageKind.RecoveryStopped,
-                MessageKind.RecoveryCancelled, MessageKind.RecoveryDidNotTakeEffect, MessageKind.AccountEnded,
+                MessageKind.RecoveryRequestedWithStopLink, MessageKind.RecoveryRequestedCancelOnly, MessageKind.RecoveryTookEffect,
+                MessageKind.RecoveryStopped, MessageKind.RecoveryCancelled, MessageKind.RecoveryDidNotTakeEffect, MessageKind.AccountEnded,
             ],
             NoticeContent.Kinds);
-        Assert.Equal(NoticeContent.Kinds.Order(), KeptNotices().Values.Select(message => message.Kind).Distinct().Order());
+        Assert.Equal(
+            NoticeContent.Kinds.Where(kind => !NoticeContent.CarriesStopLinkOf(kind)).Order(),
+            KeptNotices().Values.Select(message => message.Kind).Distinct().Order());
+        Assert.Equal([MessageKind.RecoveryRequestedWithStopLink], NoticeContent.Kinds.Where(NoticeContent.CarriesStopLinkOf));
+    }
+
+    /// <summary>
+    /// ADR-ARCH-077: the stop-link notice is kept without its link, the same whether taken from its message or made
+    /// before any; restored and given a link, it renders the message that carries that link.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADR_ARCH_077_TheStopLinkNoticeIsKeptWithoutItsLink(bool withAddition)
+    {
+        var added = withAddition ? Address : null;
+        var removals = Removals.Of([Phone], factorRemoved: true);
+        var link = StopLink.Create("https://id.btp.ci/stop#" + StopSecret.Draw().Text, Settings).Value;
+        var message = Message.RecoveryRequestedWithStopLink(Requested, Effective, removals, added, link);
+
+        var kept = NoticeContent.RecoveryRequestedWithStopLink(Requested, Effective, removals, added);
+
+        Assert.Equal(NoticeContent.Of(message), kept);
+        Assert.True(kept.CarriesStopLink);
+        string[] names = withAddition ? ["ajouts", "date", "retraits", "échéance"] : ["date", "retraits", "échéance"];
+        Assert.Equal(names, kept.Values.Keys.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(kept.Values.Values, value => value.Contains("/stop", StringComparison.Ordinal));
+
+        var restored = NoticeContent.Restore(kept.Kind, kept.Values.ToDictionary());
+        var renderer = new MessageRenderer(Settings);
+        Assert.Equal(renderer.Sms(message).Text, renderer.Sms(restored.ToMessage(link)).Text);
+        Assert.Equal(renderer.Email(message), renderer.Email(restored.ToMessage(link)));
+    }
+
+    [Fact]
+    public void ADR_ARCH_077_ALinkIsGivenToTheStopLinkNoticeAndToNoOther()
+    {
+        var removals = Removals.Of([Phone], factorRemoved: false);
+        var link = StopLink.Create("https://id.btp.ci/stop#" + StopSecret.Draw().Text, Settings).Value;
+        var withLink = NoticeContent.RecoveryRequestedWithStopLink(Requested, Effective, removals, null);
+        var cancelOnly = NoticeContent.Of(Message.RecoveryRequestedCancelOnly(Requested, Effective, removals, null));
+
+        Assert.Throws<InvalidOperationException>(() => withLink.ToMessage());
+        Assert.Throws<InvalidOperationException>(() => cancelOnly.ToMessage(link));
+        Assert.Throws<InvalidOperationException>(() => NoticeContent.Restore(
+            withLink.Kind, new Dictionary<string, string>(withLink.Values) { ["lien"] = link.Value }));
     }
 
     [Theory]
@@ -64,11 +109,11 @@ public sealed class NoticeContentTests
         Assert.DoesNotContain(kept.Values.Values, value => value.Contains("0747318432", StringComparison.Ordinal));
     }
 
-    public static TheoryData<string> Refused() => new(["code", "stop code", "recovery with the stop link", "assisted recovery", "assisted request code"]);
+    public static TheoryData<string> Refused() => new(["code", "stop code", "assisted recovery", "assisted request code"]);
 
     [Theory]
     [MemberData(nameof(Refused))]
-    public void TheCodesAndTheNoticesWithTheStopLinkAreNeverKept(string name)
+    public void TheCodesAndTheAssistedRecoverysNoticeAreNeverKept(string name)
     {
         var code = SignInCode.TryParse("48151623", out var parsed) ? parsed : throw new InvalidOperationException();
         var link = StopLink.Create("https://id.btp.ci/stop#se~cret", Settings).Value;
@@ -76,7 +121,6 @@ public sealed class NoticeContentTests
         {
             "code" => Message.Code(code),
             "stop code" => Message.StopCode(code),
-            "recovery with the stop link" => Message.RecoveryRequestedWithStopLink(Requested, Effective, Removals.Of([Phone], factorRemoved: false), null, link),
             "assisted recovery" => Message.AssistedRecoveryRequested(Requested, Effective, link),
             "assisted request code" => Message.AssistedRequestCode(code, RequesterPage.Create("https://id.btp.ci/assisted", Settings).Value),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),

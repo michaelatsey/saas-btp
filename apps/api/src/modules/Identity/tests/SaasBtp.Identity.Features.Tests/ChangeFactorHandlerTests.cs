@@ -170,7 +170,7 @@ public sealed class ChangeFactorHandlerTests
     {
         var fakes = new SignedInFakes(_person);
         var handler = new ChangeFactorHandler(
-            fakes, _bench.Accounts, fakes, Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
+            fakes, _bench.Accounts, fakes, new FakeRecoveries(), Reader(), _bench.Challenges, new CodeTries(_bench.Tries, FakeClientAddress.Peer, new VerifyCodeHandler(_bench.Clock, _bench.Hasher)),
             _factors, new FactorProofs(_factors, fakes, _bench.Clock), _notices, _bench.Clock, _bench.Logs.CreateLogger<ChangeFactorHandler>());
         return handler.ChangeAsync(
             change,

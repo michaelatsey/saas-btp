@@ -42,6 +42,7 @@ internal static partial class RequestContactCodeEndpoint
             .Produces(StatusCodes.Status202Accepted)
             .Produces(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesSignedInRefusals();
@@ -124,6 +125,9 @@ internal static partial class RequestContactCodeEndpoint
                 SessionEnded(logger, StatusCodes.Status401Unauthorized);
                 context.Response.Headers.WWWAuthenticate = "Bearer";
                 return TypedResults.StatusCode(StatusCodes.Status401Unauthorized);
+
+            case ContactCodeAnswer.RecoveryPending:
+                return SignedInEndpoint.RecoveryPending();
 
             default:
                 throw new InvalidOperationException($"A code request came to an answer the endpoint does not give: {answer.GetType().Name}.");

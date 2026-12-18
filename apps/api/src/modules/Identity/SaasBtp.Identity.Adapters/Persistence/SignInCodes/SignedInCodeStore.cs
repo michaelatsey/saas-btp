@@ -5,6 +5,7 @@ using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 
@@ -36,7 +37,9 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
                     var (person, contact) = state;
                     await services.GetRequiredService<ICodeChallengeRepository>().HoldAsync(contact, cancellationToken).ConfigureAwait(false);
                     var held = await HeldAsync(services, person, contact, cancellationToken).ConfigureAwait(false);
-                    var check = held is null ? ContactCheck.SessionEnded : held.Value ? ContactCheck.Held : ContactCheck.NotHeld;
+                    var check = held is null ? ContactCheck.SessionEnded
+                        : await RecoveryIsPendingAsync(services, person, cancellationToken).ConfigureAwait(false) ? ContactCheck.RecoveryPending
+                        : held.Value ? ContactCheck.Held : ContactCheck.NotHeld;
 
                     // Always rolled back: the check writes nothing, the row its (b) may have created included.
                     throw new Answered(check);
@@ -87,6 +90,11 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
         // (e), then (g): an ended session outranks every other answer, rolled back.
         var held = await HeldAsync(services, person, contact, cancellationToken).ConfigureAwait(false)
             ?? throw new Answered(null);
+
+        // Read under the account's row (BP002-R12, #281): a recovery's request holds that row, so one committed before
+        // is seen, and one that waits for it sees this code request's end. Nothing is written, no permit taken.
+        if (await RecoveryIsPendingAsync(services, person, cancellationToken).ConfigureAwait(false))
+            throw new Answered(SignedInRecording.RecoveryPending.Instance);
 
         // A creation flow's request proves a new contact only: one the account came to hold since its check is
         // refused as that check would have refused it, before the permit (#319, ADR-ARCH-073).
@@ -147,6 +155,10 @@ internal sealed class SignedInCodeStore(IServiceScopeFactory scopes) : ISignedIn
         return account.Contacts.Any(
             existing => string.Equals(existing.Contact.NormalizedValue, contact.NormalizedValue, StringComparison.Ordinal));
     }
+
+    /// <summary>Whether a recovery of the caller's account is pending, the account's row held.</summary>
+    private static async Task<bool> RecoveryIsPendingAsync(IServiceProvider services, SignedInPerson person, CancellationToken cancellationToken) =>
+        await services.GetRequiredService<IRecoveryRepository>().PendingAsync(person.Account, cancellationToken).ConfigureAwait(false) is not null;
 
     /// <summary>Runs <paramref name="operation"/> in one unit of work of a DI scope of its own, and commits it.</summary>
     private async Task<TResult> InUnitOfWorkAsync<TResult, TState>(

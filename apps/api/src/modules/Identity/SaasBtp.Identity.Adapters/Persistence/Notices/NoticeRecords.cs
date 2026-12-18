@@ -121,3 +121,23 @@ internal enum NoticeRetryRule
     /// <summary>Until a provider accepts it or its recovery has ended.</summary>
     Recovery = 2,
 }
+
+/// <summary>
+/// The secret of one send of a stop-link notice, in <c>identity.notice_stop_secrets</c>, as its SHA-256 only
+/// (ADR-ARCH-077). Mapped so that the mapping test compares it with the script; written by
+/// <see cref="NoticeStore"/>'s SQL only.
+/// </summary>
+internal sealed class NoticeStopSecretRecord
+{
+    /// <summary>The row's UUIDv7.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>The notice whose send carried the secret.</summary>
+    public Guid NoticeId { get; set; }
+
+    /// <summary>The SHA-256 of the secret as written in the link, 32 bytes, unique.</summary>
+    public byte[] SecretSha256 { get; set; } = [];
+
+    /// <summary>When the send was claimed and the secret drawn.</summary>
+    public DateTimeOffset IssuedAt { get; set; }
+}

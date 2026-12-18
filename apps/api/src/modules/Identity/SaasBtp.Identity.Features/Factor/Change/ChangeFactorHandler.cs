@@ -5,6 +5,7 @@ using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Ports;
@@ -48,6 +49,7 @@ internal sealed partial class ChangeFactorHandler(
     ICaller caller,
     IAccountRepository accounts,
     ISessionStore sessions,
+    IRecoveryRepository recoveries,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     CodeTries verifier,
@@ -56,7 +58,7 @@ internal sealed partial class ChangeFactorHandler(
     INotices notices,
     TimeProvider clock,
     ILogger<ChangeFactorHandler> logger)
-    : SignedInHandler<ChangeFactorOutcome>(caller, accounts, sessions)
+    : SignedInHandler<ChangeFactorOutcome>(caller, accounts, sessions, recoveries)
 {
     private readonly EveryContactCodes _codes = new(contacts, challenges, verifier);
     private FactorChange _change;
@@ -105,6 +107,9 @@ internal sealed partial class ChangeFactorHandler(
 
         return outcome;
     }
+
+    /// <inheritdoc />
+    protected override ChangeFactorOutcome WhileRecoveryPending { get; } = new ChangeFactorOutcome.RecoveryPending();
 
     /// <inheritdoc />
     protected override Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken) =>

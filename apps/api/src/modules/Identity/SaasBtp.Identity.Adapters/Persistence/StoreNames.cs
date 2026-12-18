@@ -8,6 +8,7 @@ using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
+using SaasBtp.Identity.Adapters.Persistence.Recoveries;
 using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 
 namespace SaasBtp.Identity.Adapters.Persistence;
@@ -21,8 +22,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// (<c>0012__identity__create_code_challenges.sql</c>), of the notices, their sends and their daily
 /// counts (<c>0013__identity__create_notices.sql</c>), of the stronger factor and its codes
 /// (<c>0014__identity__create_factor.sql</c>), of its proofs and failed proofs
-/// (<c>0015__identity__create_factor_proofs.sql</c>) and of the providers' delivery statuses
-/// (<c>0016__identity__create_delivery_statuses.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
+/// (<c>0015__identity__create_factor_proofs.sql</c>), of the providers' delivery statuses
+/// (<c>0016__identity__create_delivery_statuses.sql</c>) and of the recoveries, their removals, their waits
+/// and their notices' stop secrets (<c>0017__identity__create_recoveries.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
 /// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
 /// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
 /// every column, key, foreign key and index name from it, so that a column the libraries add is
@@ -66,6 +68,10 @@ internal static class StoreNames
         [typeof(FactorProofRecord)] = "factor_proofs",
         [typeof(FactorFailureRecord)] = "factor_failures",
         [typeof(DeliveryStatusRecord)] = "delivery_statuses",
+        [typeof(RecoveryRecord)] = "recoveries",
+        [typeof(RecoveryRemovalRecord)] = "recovery_removals",
+        [typeof(RecoveryWaitRecord)] = "recovery_waits",
+        [typeof(NoticeStopSecretRecord)] = "notice_stop_secrets",
     };
 
     /// <summary>

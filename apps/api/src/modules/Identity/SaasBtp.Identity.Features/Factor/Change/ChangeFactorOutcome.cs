@@ -17,6 +17,9 @@ internal abstract record ChangeFactorOutcome
     {
     }
 
+    /// <summary>409: a recovery of the account is pending (BP002-R12); no code or proof verified or counted, nothing written.</summary>
+    internal sealed record RecoveryPending : ChangeFactorOutcome;
+
     /// <summary>200: the factor is replaced; every contact of the account is notified.</summary>
     /// <param name="Codes">The ten new codes, to be answered once and never logged (contract.md §6).</param>
     internal sealed record Replaced(IReadOnlyList<string> Codes) : ChangeFactorOutcome

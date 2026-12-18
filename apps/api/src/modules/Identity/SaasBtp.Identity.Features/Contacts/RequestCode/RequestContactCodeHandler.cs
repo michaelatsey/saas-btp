@@ -25,6 +25,10 @@ namespace SaasBtp.Identity.Features.Contacts.RequestCode;
 /// throws, keeps it.
 /// </para>
 /// <para>
+/// While a recovery of the account is pending, the request is refused 409, before Siteverify when it carries a token
+/// and in any case by the recording, under the account's row and rolled back (BP002-R12, #281).
+/// </para>
+/// <para>
 /// Every answer is built without reading any account but the caller's, the same for a contact no account holds
 /// and for another account's contact (BP002-AC-24, contract.md §4). Every refusal is logged once by class,
 /// never the contact, the token or the code.
@@ -65,10 +69,19 @@ internal sealed partial class RequestContactCodeHandler(
             return new ContactCodeAcceptance.Answered(ContactCodeAnswer.ContactNotUsable.Instance);
         }
 
+        // Without a token nothing is verified here: the recording reads the pending recovery itself.
+        var check = string.IsNullOrWhiteSpace(turnstileToken)
+            ? (ContactCheck?)null
+            : await store.CheckAsync(person, read.Value, requestAborted).ConfigureAwait(false);
+        if (check == ContactCheck.RecoveryPending)
+        {
+            Refused(logger, 409, "recovery pending");
+            return new ContactCodeAcceptance.Answered(ContactCodeAnswer.RecoveryPending.Instance);
+        }
+
         string? passed = null;
-        if (!string.IsNullOrWhiteSpace(turnstileToken)
-            && await store.CheckAsync(person, read.Value, requestAborted).ConfigureAwait(false) == ContactCheck.NotHeld
-            && await turnstile.VerifyAsync(turnstileToken, NewContactCodeAction, client, requestAborted).ConfigureAwait(false) == TurnstileVerdict.Passed)
+        if (check == ContactCheck.NotHeld
+            && await turnstile.VerifyAsync(turnstileToken!, NewContactCodeAction, client, requestAborted).ConfigureAwait(false) == TurnstileVerdict.Passed)
         {
             passed = turnstileToken;
         }
@@ -93,6 +106,10 @@ internal sealed partial class RequestContactCodeHandler(
             case SignedInRecording.CheckFailed:
                 Refused(logger, 403, "check failed");
                 return ContactCodeAnswer.CheckFailed.Instance;
+
+            case SignedInRecording.RecoveryPending:
+                Refused(logger, 409, "recovery pending");
+                return ContactCodeAnswer.RecoveryPending.Instance;
 
             case SignedInRecording.Refused refused:
                 Refused(logger, 429, "limit");
@@ -187,6 +204,16 @@ internal abstract record ContactCodeAnswer
         public static readonly CheckFailed Instance = new();
 
         private CheckFailed()
+        {
+        }
+    }
+
+    /// <summary>409: a recovery of the account is pending (BP002-R12); nothing verified, counted, recorded or sent.</summary>
+    internal sealed record RecoveryPending : ContactCodeAnswer
+    {
+        public static readonly RecoveryPending Instance = new();
+
+        private RecoveryPending()
         {
         }
     }

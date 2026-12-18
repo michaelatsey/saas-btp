@@ -19,7 +19,8 @@ namespace SaasBtp.Identity.Features.Ports;
 /// <see cref="RecordAsync"/> is the operation's one unit of work, which takes every decision of the request
 /// under its locks and is the only authority: (b) the token's row when Siteverify passed one, then the
 /// contact's challenge; (e) the caller's account <c>for share</c> and its contacts; (g) the session
-/// <c>for share</c> (ADR-ARCH-057 decisions 4 and 5). An ended session, then a contact the account does not
+/// <c>for share</c> (ADR-ARCH-057 decisions 4 and 5). An ended session, then a pending recovery of the account, read
+/// under its row (BP002-R12, #281), then a contact the account does not
 /// hold without an accepted token, are refused rolled back, nothing written and no permit taken; otherwise the
 /// token of a contact not held is accepted in this unit of work, a held contact's token is not read (its row
 /// created here deleted), and the per-IP permit is taken. From the permit on every path commits: a refusal of
@@ -73,6 +74,9 @@ internal enum ContactCheck
 
     /// <summary>The caller's account does not hold the contact.</summary>
     NotHeld = 2,
+
+    /// <summary>A recovery of the caller's account is pending, whether or not it holds the contact (BP002-R12).</summary>
+    RecoveryPending = 3,
 }
 
 /// <summary>What <see cref="ISignedInCodeStore.RecordAsync"/> comes to.</summary>
@@ -88,6 +92,16 @@ internal abstract record SignedInRecording
         public static readonly CheckFailed Instance = new();
 
         private CheckFailed()
+        {
+        }
+    }
+
+    /// <summary>409: a recovery of the caller's account is pending (BP002-R12); nothing written.</summary>
+    internal sealed record RecoveryPending : SignedInRecording
+    {
+        public static readonly RecoveryPending Instance = new();
+
+        private RecoveryPending()
         {
         }
     }

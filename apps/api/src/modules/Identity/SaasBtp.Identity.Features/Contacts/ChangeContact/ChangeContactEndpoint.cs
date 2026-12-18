@@ -79,6 +79,7 @@ internal static class ChangeContactEndpoint
             ChangeContactOutcome.Expired => RemoveContactEndpoint.Expired(),
             ChangeContactOutcome.Locked locked => RemoveContactEndpoint.Locked(context, locked.RetryAt),
             ChangeContactOutcome.Unreadable => TypedResults.BadRequest(),
+            ChangeContactOutcome.RecoveryPending => SignedInEndpoint.RecoveryPending(),
             _ => throw new InvalidOperationException($"A change came to an answer the endpoint does not give: {outcome.GetType().Name}."),
         };
 }

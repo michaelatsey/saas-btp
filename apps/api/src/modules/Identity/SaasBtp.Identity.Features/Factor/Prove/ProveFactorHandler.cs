@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignedIn;
 
@@ -38,11 +39,12 @@ internal sealed partial class ProveFactorHandler(
     ICaller caller,
     IAccountRepository accounts,
     ISessionStore sessions,
+    IRecoveryRepository recoveries,
     ContactReader contacts,
     IFactorStore factors,
     TimeProvider clock,
     ILogger<ProveFactorHandler> logger)
-    : SignedInHandler<ProveFactorOutcome>(caller, accounts, sessions)
+    : SignedInHandler<ProveFactorOutcome>(caller, accounts, sessions, recoveries)
 {
     /// <summary>The operation's field, as the body names it.</summary>
     public const string OperationField = "operation";
@@ -103,6 +105,9 @@ internal sealed partial class ProveFactorHandler(
         Came(logger, outcome?.GetType().Name ?? "SessionEnded");
         return outcome;
     }
+
+    /// <inheritdoc />
+    protected override ProveFactorOutcome WhileRecoveryPending { get; } = new ProveFactorOutcome.RecoveryPending();
 
     /// <inheritdoc />
     protected override async Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken) =>

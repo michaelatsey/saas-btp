@@ -5,6 +5,7 @@ using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Codes.Verify;
 using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Ports;
@@ -46,12 +47,17 @@ namespace SaasBtp.Identity.Features.Contacts.RemoveContact;
 /// not serve). With one, the answers are those of a correct code, the proof used only when the contact is removed. A
 /// request with a code uses no proof.
 /// </para>
+/// <para>
+/// While a recovery of the account is pending, 409, before the code or the proof is read, a request without a code
+/// included (BP002-R12, contract.md §3.2's order): the base refuses it (<see cref="SignedInHandler{TOutcome}"/>).
+/// </para>
 /// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class RemoveContactHandler(
     ICaller caller,
     IAccountRepository accounts,
     ISessionStore sessions,
+    IRecoveryRepository recoveries,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
     CodeTries verifier,
@@ -60,7 +66,7 @@ internal sealed partial class RemoveContactHandler(
     INotices notices,
     TimeProvider clock,
     ILogger<RemoveContactHandler> logger)
-    : SignedInHandler<RemoveContactOutcome>(caller, accounts, sessions)
+    : SignedInHandler<RemoveContactOutcome>(caller, accounts, sessions, recoveries)
 {
     private Contact? _contact;
     private string? _code;
@@ -89,6 +95,9 @@ internal sealed partial class RemoveContactHandler(
 
         return outcome;
     }
+
+    /// <inheritdoc />
+    protected override RemoveContactOutcome WhileRecoveryPending { get; } = new RemoveContactOutcome.RecoveryPending();
 
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)

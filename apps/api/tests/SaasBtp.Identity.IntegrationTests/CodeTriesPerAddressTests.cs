@@ -108,6 +108,86 @@ public sealed class CodeTriesPerAddressTests(ReadinessDatabase database) : IClas
     }
 
     /// <summary>
+    /// Above the limit, a recovery that adds a contact is refused 429 with the address's time, its right code neither
+    /// verified nor used and nothing recorded; from another address the same request is accepted. One that adds no
+    /// contact takes no code, so the limit does not refuse it (#281).
+    /// </summary>
+    [Fact]
+    public async Task AboveTheLimitARecoveryThatAddsAContactIsRefusedAndOneThatAddsNoneIsNot()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 20);
+        var (p1, e1, p3) = (Phone(), Email(), Phone());
+        var awa = await bench.SignInAsync(e1, p1);
+        var koffi = await bench.SignInAsync(Phone(), Email());
+        Assert.Equal(HttpStatusCode.Accepted, (await bench.RequestCodeAsync(awa, p3, Pass())).Status);
+        var code = bench.LastCodeTo(p3);
+        await FillAsync(bench, awa, Limit);
+
+        Task<Answer> Recover() => bench.PostAsync(
+            awa, PersonRequests.Recoveries, JsonContent.Create(new { removes = new[] { p1 }, @new = new { contact = p3, code } }));
+        var before = await bench.ChallengeAsync(p3);
+        var refused = await Recover();
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.Status);
+        Assert.Equal("3600", refused.RetryAfter);
+        Assert.Contains("Too many attempts.", refused.Body, StringComparison.Ordinal);
+        Assert.Equal(before, await bench.ChallengeAsync(p3));
+        Assert.Equal(["0"], await bench.ReadAsync("select count(*)::text from identity.recoveries where account_id = @id", ("id", awa.Account)));
+
+        var withoutACode = await bench.PostAsync(
+            koffi, PersonRequests.Recoveries, JsonContent.Create(new { removes = (await bench.ContactsOfAsync(koffi.Account)).Where(contact => contact != koffi.Contact) }));
+        Assert.Equal(HttpStatusCode.Accepted, withoutACode.Status);
+
+        bench.From = Elsewhere;
+        Assert.Equal(HttpStatusCode.Accepted, (await Recover()).Status);
+    }
+
+    /// <summary>
+    /// contract.md §3.2's order, the body, the pending recovery, then the codes: while a recovery is pending, every route
+    /// that takes a contact code answers its 409 before the address's limit, and takes no place there. With one place
+    /// left, each is sent a wrong code; the place is still free after them, for one wrong code of another person and
+    /// no more; with none left, each is still 409, never 429 (BP002-R12, #281).
+    /// </summary>
+    [Fact]
+    public async Task APendingRecoverysRefusalTakesNoPlaceAtTheAddressAndIsAnsweredBeforeItsLimit()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 21);
+        var (p1, e1) = (Phone(), Email());
+        var awa = await bench.SignInAsync(p1, e1);
+        var koffi = await bench.SignInAsync(Phone());
+        await FillAsync(bench, koffi, Limit - 1);
+        await PendingRecoveries.InsertAsync(bench, awa, e1);
+
+        const string wrong = "12345678";
+        var everyContact = new { codes = new[] { new { contact = p1, code = wrong }, new { contact = e1, code = wrong } } };
+        (HttpMethod Method, string Path, object Body)[] routes =
+        [
+            (HttpMethod.Post, PersonRequests.Recoveries, new { removes = new[] { e1 }, @new = new { contact = Phone(), code = wrong } }),
+            (HttpMethod.Post, PersonRequests.Contacts, new { code = new { contact = Email(), code = wrong } }),
+            (HttpMethod.Post, PersonRequests.ContactRemovals, new { contact = e1, code = wrong }),
+            (HttpMethod.Post, PersonRequests.ContactChanges, new { former = new { contact = e1, code = wrong }, @new = new { contact = Email(), code = wrong } }),
+            (HttpMethod.Post, PersonRequests.Factor, everyContact),
+            (HttpMethod.Put, PersonRequests.Factor, everyContact),
+            (HttpMethod.Delete, PersonRequests.Factor, everyContact),
+        ];
+
+        async Task EachIsThePendingRecoverys409Async()
+        {
+            foreach (var (method, path, body) in routes)
+            {
+                var refused = await bench.SendAsync(awa, method, path, JsonContent.Create(body));
+                Assert.True(refused.Status == HttpStatusCode.Conflict, $"{method} {path}: {(int)refused.Status} {refused.Body}");
+                Assert.Contains("A recovery of this account is pending.", refused.Body, StringComparison.Ordinal);
+            }
+        }
+
+        await EachIsThePendingRecoverys409Async();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await bench.AddAsync(koffi, Email(), wrong)).Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await bench.AddAsync(koffi, Email(), wrong)).Status);
+        await EachIsThePendingRecoverys409Async();
+    }
+
+    /// <summary>
     /// Above the limit, a removal by code, a change and a factor registration each answer one whole 429, the same
     /// whatever their contacts (contract.md §4): the account's own contact with its right code or a wrong one, a
     /// contact another account holds, one no account holds, with or without its right code. Nothing is verified,
