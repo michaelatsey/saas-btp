@@ -13,6 +13,10 @@ export type ChangeContactRequest = {
     new: ContactCode;
 };
 
+export type ChangeFactorRequest = {
+    codes?: null | Array<ContactCode>;
+};
+
 export type ContactCode = {
     contact: string;
     code: string;
@@ -83,6 +87,10 @@ export type RegisterFactorResponse = {
 export type RemoveContactRequest = {
     contact: string;
     code?: null | string;
+};
+
+export type ReplaceFactorResponse = {
+    codes: Array<string>;
 };
 
 export type RequestContactCodeRequest = {
@@ -440,6 +448,59 @@ export type ChangeContactResponses = {
 
 export type ChangeContactResponse = ChangeContactResponses[keyof ChangeContactResponses];
 
+export type RemoveFactorData = {
+    body?: ChangeFactorRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/factor';
+};
+
+export type RemoveFactorErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type RemoveFactorError = RemoveFactorErrors[keyof RemoveFactorErrors];
+
+export type RemoveFactorResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveFactorResponse = RemoveFactorResponses[keyof RemoveFactorResponses];
+
 export type RegisterFactorData = {
     body: RegisterFactorRequest;
     path?: never;
@@ -492,6 +553,59 @@ export type RegisterFactorResponses = {
 };
 
 export type RegisterFactorResponse2 = RegisterFactorResponses[keyof RegisterFactorResponses];
+
+export type ReplaceFactorData = {
+    body?: ChangeFactorRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/factor';
+};
+
+export type ReplaceFactorErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type ReplaceFactorError = ReplaceFactorErrors[keyof ReplaceFactorErrors];
+
+export type ReplaceFactorResponses = {
+    /**
+     * OK
+     */
+    200: ReplaceFactorResponse;
+};
+
+export type ReplaceFactorResponse2 = ReplaceFactorResponses[keyof ReplaceFactorResponses];
 
 export type ProveFactorData = {
     body: ProveFactorRequest;

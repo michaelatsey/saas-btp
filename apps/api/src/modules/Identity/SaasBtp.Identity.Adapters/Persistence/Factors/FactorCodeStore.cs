@@ -29,7 +29,8 @@ namespace SaasBtp.Identity.Adapters.Persistence.Factors;
 /// </para>
 /// <para>
 /// Proving the factor (<see cref="RedeemCodeAsync"/>, #279) compares the candidate with the hash of each code not used
-/// yet, and marks the matching one used. Replacing a set is its own sub-issue: refused here until it comes.
+/// yet, and marks the matching one used. Replacing a set (#280) runs the same generation in the replacing mode
+/// (<see cref="Replacing"/>), which voids the former codes.
 /// </para>
 /// </remarks>
 internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStoreDbContext, Guid>
@@ -54,12 +55,20 @@ internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStore
     public DateTimeOffset? RedeemingAt { get; set; }
 
     /// <summary>
+    /// Whether the next set replaces the account's factor's codes (#280) rather than registering a factor, which the
+    /// caller sets before the generation.
+    /// </summary>
+    public bool Replacing { get; set; }
+
+    /// <summary>
     /// Registers <paramref name="recoveryCodes"/> as the account's factor: one <c>identity.factors</c> row and one
-    /// hash a code, added to the unit of work.
+    /// hash a code, added to the unit of work. In the replacing mode (<see cref="Replacing"/>), the codes of the
+    /// account's factor are removed from the unit of work, voided (ADR-ARCH-048 decision 1), and the new hashes added
+    /// under the same factor, whose row and registration instant are kept.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The instant is not set; the set is not ten distinct codes; or the account already has a factor. Nothing is
-    /// added.
+    /// The instant is not set; the set is not ten distinct codes; the account already has a factor, when registering;
+    /// or it has none, when replacing. Nothing is added or removed.
     /// </exception>
     public override async Task ReplaceCodesAsync(AccountUser user, IEnumerable<string> recoveryCodes, CancellationToken cancellationToken)
     {
@@ -71,11 +80,24 @@ internal sealed class FactorCodeStore : UserOnlyStore<AccountUser, IdentityStore
         var codes = recoveryCodes.ToList();
         if (codes.Count != CodeCount || codes.Distinct(StringComparer.Ordinal).Count() != CodeCount)
             throw new InvalidOperationException($"A factor is a set of {CodeCount} distinct codes.");
-        if (await Context.Set<FactorRecord>().AnyAsync(factor => factor.AccountId == user.Id, cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException("The account already has a factor: replacing it is its own operation.");
 
-        var factor = new FactorRecord { Id = Guid.CreateVersion7(at), AccountId = user.Id, RegisteredAt = at.ToUniversalTime() };
-        Context.Set<FactorRecord>().Add(factor);
+        var existing = await Context.Set<FactorRecord>().SingleOrDefaultAsync(factor => factor.AccountId == user.Id, cancellationToken).ConfigureAwait(false);
+        FactorRecord factor;
+        if (Replacing)
+        {
+            factor = existing ?? throw new InvalidOperationException("The account has no factor to replace.");
+            var former = await Context.Set<FactorCodeRecord>().Where(code => code.FactorId == factor.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+            Context.Set<FactorCodeRecord>().RemoveRange(former);
+        }
+        else
+        {
+            if (existing is not null)
+                throw new InvalidOperationException("The account already has a factor: replacing it is its own operation.");
+
+            factor = new FactorRecord { Id = Guid.CreateVersion7(at), AccountId = user.Id, RegisteredAt = at.ToUniversalTime() };
+            Context.Set<FactorRecord>().Add(factor);
+        }
+
         foreach (var code in codes)
         {
             Context.Set<FactorCodeRecord>().Add(new FactorCodeRecord
