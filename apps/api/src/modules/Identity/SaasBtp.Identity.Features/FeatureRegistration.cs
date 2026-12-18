@@ -4,6 +4,7 @@ using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
+using SaasBtp.Identity.Features.DeliveryStatuses.Record;
 using SaasBtp.Identity.Features.Factor;
 using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
@@ -60,6 +61,7 @@ internal static class FeatureRegistration
         services.AddScoped<ChangeFactorHandler>();
         services.AddScoped<FactorProofs>();
         services.AddScoped<ConsoleHandler>();
+        services.AddScoped<RecordDeliveryStatusHandler>();
         return services;
     }
 }

@@ -26,6 +26,7 @@ using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Persistence.Sessions;
@@ -86,8 +87,9 @@ public static class IdentityModule
     /// exchange and of a refresh, the end of the session 30 days after its sign-in, and the ending of the session of a redeemed token or code presented again, handlers added to the
     /// OpenIddict server the host registers (#272, #273, #357), with the <see cref="IExceptionHandler"/> that
     /// ends that session when the request's unit of work did not commit, called by the host's unit of work
-    /// middleware (ADR-ARCH-061 decision 8), and the notices' store
-    /// and port, each scoped (#275, ADR-ARCH-066).
+    /// middleware (ADR-ARCH-061 decision 8), the notices' store
+    /// and port, each scoped (#275, ADR-ARCH-066), and the providers' delivery status callbacks: their two readers and
+    /// their port, singletons that read only settings, and the store that records a status, scoped (#265, ADR-ARCH-075).
     /// None of these opens a connection when it is registered or resolved.
     /// </para>
     /// <para>
@@ -242,6 +244,7 @@ public static class IdentityModule
         endpoints.MapGroup("/api/v1").WithGroupName("v1").MapFeatures();
         endpoints.MapCheckPage();
         endpoints.MapOperatorConsole();
+        endpoints.MapDeliveryStatuses();
         return endpoints.MapPassThrough();
     }
 
@@ -349,6 +352,14 @@ public static class IdentityModule
         // Nothing else registers it.
         services.AddScoped<NoticeStore>();
         services.AddScoped<INotices, Notices.Notices>();
+
+        // The providers' delivery status callbacks (#265, ADR-ARCH-075): each verified by its provider's reader, which
+        // reads only settings, and recorded by the store, which reads nothing. Registered with the persistence only,
+        // with the handler that uses them (FeatureRegistration.AddPersistedFeatures). Nothing else registers them.
+        services.AddSingleton<TwilioStatusCallback>();
+        services.AddSingleton<ResendStatusCallback>();
+        services.AddSingleton<IDeliveryCallbacks, DeliveryCallbacks>();
+        services.AddScoped<IDeliveryStatusStore, DeliveryStatusStore>();
 
         // The sign-in of an authorization request, the checks of its code's exchange and of each refresh
         // (ADR-ARCH-059 decision 4, ADR-ARCH-057 decision 5), the session's deadline (ADR-ARCH-044

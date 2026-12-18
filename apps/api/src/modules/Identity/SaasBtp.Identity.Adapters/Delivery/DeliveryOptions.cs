@@ -26,7 +26,9 @@ internal sealed class MessagesOptions
 /// <c>saas-btp-identity</c>: <c>Delivery__Twilio__AccountSid</c>, <c>Delivery__Twilio__ApiKeySid</c>,
 /// <c>Delivery__Twilio__ApiKeySecret</c> (a secret) and <c>Delivery__Twilio__SenderId</c>, the
 /// pre-registered alphanumeric sender ID. <c>Delivery__Twilio__BaseAddress</c> is for tests only,
-/// honoured in Development on a loopback host.
+/// honoured in Development on a loopback host. <c>Delivery__Twilio__AuthToken</c>, a secret, the account's primary
+/// Auth Token, verifies the delivery status callbacks and serves nothing else (#265, ADR-ARCH-075); it is optional and
+/// no part of the group's completeness.
 /// </summary>
 internal sealed class TwilioOptions
 {
@@ -42,7 +44,9 @@ internal sealed class TwilioOptions
 
     public string? BaseAddress { get; set; }
 
-    /// <summary>Whether none of the four values of the provider is set (the base address is not one).</summary>
+    public string? AuthToken { get; set; }
+
+    /// <summary>Whether none of the four values of the provider is set (neither the base address nor the Auth Token is one).</summary>
     public bool IsUnset => DeliverySettings.AllUnset(AccountSid, ApiKeySid, ApiKeySecret, SenderId);
 }
 
@@ -50,7 +54,9 @@ internal sealed class TwilioOptions
 /// Resend (ADR-ARCH-045 decision 3), from the identity host's Doppler config <c>saas-btp-identity</c>:
 /// <c>Delivery__Resend__ApiKey</c> (a secret) and <c>Delivery__Resend__From</c>, an address of the
 /// verified sending domain, with or without a display name. <c>Delivery__Resend__BaseAddress</c> is
-/// for tests only, honoured in Development on a loopback host.
+/// for tests only, honoured in Development on a loopback host. <c>Delivery__Resend__WebhookSecret</c>, a secret, the
+/// signing secret of the webhook that reports the delivery statuses, verifies them and serves nothing else (#265,
+/// ADR-ARCH-075); it is optional and no part of the group's completeness.
 /// </summary>
 internal sealed class ResendOptions
 {
@@ -62,6 +68,8 @@ internal sealed class ResendOptions
 
     public string? BaseAddress { get; set; }
 
-    /// <summary>Whether none of the two values of the provider is set (the base address is not one).</summary>
+    public string? WebhookSecret { get; set; }
+
+    /// <summary>Whether none of the two values of the provider is set (neither the base address nor the webhook secret is one).</summary>
     public bool IsUnset => DeliverySettings.AllUnset(ApiKey, From);
 }

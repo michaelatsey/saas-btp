@@ -27,6 +27,8 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/console/passkey.js",
         "/console/sign-in",
         "/console/sign-in/options",
+        "/delivery-statuses/email",
+        "/delivery-statuses/sms",
         "/health/live",
         "/health/ready",
     ];
@@ -123,6 +125,9 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             (HttpMethod.Post, "/check", HttpStatusCode.BadRequest),
             (HttpMethod.Get, Authorization(), HttpStatusCode.OK),
             (HttpMethod.Post, "/connect/token", HttpStatusCode.BadRequest),
+            // The providers' callbacks, with no callback secret on this host: refused, never challenged (#265).
+            (HttpMethod.Post, "/delivery-statuses/sms", HttpStatusCode.Forbidden),
+            (HttpMethod.Post, "/delivery-statuses/email", HttpStatusCode.Forbidden),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
         ];

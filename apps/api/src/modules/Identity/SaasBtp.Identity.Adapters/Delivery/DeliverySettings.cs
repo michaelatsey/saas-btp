@@ -34,6 +34,16 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 /// (https://www.twilio.com/docs/trust-hub/registrations/alphanumeric-sender-id, dateModified
 /// 2026-09-25); Resend's <c>from</c>, an address or <c>Name &lt;email@example.com&gt;</c>
 /// (https://resend.com/docs/api-reference/emails/send-email).
+/// <para>
+/// The callbacks' two secrets (#265, ADR-ARCH-075) are optional in every environment and no part of their group: an
+/// unset one only makes its endpoint refuse every callback. Their forms, read on 2026-12-18: Twilio's pages read
+/// (https://www.twilio.com/docs/usage/security, dateModified 2026-10-14;
+/// https://www.twilio.com/docs/usage/webhooks/webhooks-security, dateModified 2026-11-18) state none for the Auth
+/// Token, so a configured text is accepted and nothing more is asked; Svix's, which signs Resend's webhooks
+/// (https://docs.svix.com/receiving/verifying-payloads/how-manual), states the webhook secret's: "use the base64
+/// portion of your signing secret (this is the part after the <c>whsec_</c> prefix) as the key", so the secret is
+/// <c>whsec_</c> then base64 of at least one byte, with no bound on its length.
+/// </para>
 /// </remarks>
 internal static partial class DeliverySettings
 {
@@ -45,6 +55,15 @@ internal static partial class DeliverySettings
 
     public const string ResendRule =
         "Delivery:Resend:ApiKey and Delivery:Resend:From (an address of the sending domain, with or without a display name) must be set, or, outside Production, both left unset.";
+
+    public const string AuthTokenRule =
+        "Delivery:Twilio:AuthToken, when set, must be the account's Auth Token as Twilio gives it, without white space around and with no control character; it may be left unset.";
+
+    public const string WebhookSecretRule =
+        "Delivery:Resend:WebhookSecret, when set, must be the webhook's signing secret as Resend gives it, whsec_ then base64; it may be left unset.";
+
+    /// <summary>The prefix of a webhook signing secret, before its base64 key (Svix, manual verification).</summary>
+    public const string WebhookSecretPrefix = "whsec_";
 
     public const int MaxSenderIdLength = 11;
 
@@ -72,6 +91,25 @@ internal static partial class DeliverySettings
         options.IsUnset
             ? !IsProduction(environment)
             : IsConfiguredText(options.ApiKey) && IsFrom(options.From);
+
+    /// <summary>Whether the Auth Token is unset, or a configured text: Twilio's pages read state no form for it.</summary>
+    public static bool IsValidAuthToken(string? authToken) =>
+        string.IsNullOrEmpty(authToken) || IsConfiguredText(authToken);
+
+    /// <summary>Whether the webhook secret is unset, or <c>whsec_</c> then base64 of at least one byte.</summary>
+    public static bool IsValidWebhookSecret(string? secret) =>
+        string.IsNullOrEmpty(secret) || WebhookKeyOf(secret) is not null;
+
+    /// <summary>The key of a webhook secret: the bytes its base64 part decodes to, or null when it is not of that form.</summary>
+    public static byte[]? WebhookKeyOf(string? secret)
+    {
+        if (!IsConfiguredText(secret) || !secret!.StartsWith(WebhookSecretPrefix, StringComparison.Ordinal))
+            return null;
+
+        var encoded = secret[WebhookSecretPrefix.Length..];
+        var key = new byte[(encoded.Length * 3 / 4) + 3];
+        return Convert.TryFromBase64String(encoded, key, out var written) && written > 0 ? key[..written] : null;
+    }
 
     /// <summary>
     /// Whether <paramref name="baseAddress"/> may be used: absent, or, in Development only, an

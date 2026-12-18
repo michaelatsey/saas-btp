@@ -28,6 +28,15 @@ internal sealed class DeliveryBench : IAsyncDisposable
     public const string StopSecret = "StopSecret0123456789";
     public const string CodeDigits = "48151623";
 
+    /// <summary>A fake Twilio Auth Token, which verifies the callbacks (#265).</summary>
+    public const string AuthToken = "fake-twilio-auth-token-4Kp9";
+
+    /// <summary>
+    /// A fake Resend webhook signing secret, <c>whsec_</c> then a base64 key (#265), built at run time so that no
+    /// such value is written in a source file.
+    /// </summary>
+    public static string WebhookSecret => "whsec_" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("fake-resend-webhook-key-2Vn6!!"));
+
     public static readonly Contact Phone = Reader.Read("+2250747318432").Value;
     public static readonly Contact France = Reader.Read("+33612345678").Value;
     public static readonly Contact Address = Reader.Read("Awa.Kone@exemple.ci").Value;

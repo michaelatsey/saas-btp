@@ -4,6 +4,7 @@ using SaasBtp.Identity.Features.Contacts.AddContact;
 using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Contacts.RemoveContact;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
+using SaasBtp.Identity.Features.DeliveryStatuses.Record;
 using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
@@ -54,4 +55,10 @@ internal static class FeatureEndpoint
     /// the OpenAPI document (ADR-ARCH-050 decision 2, ADR-ARCH-074).
     /// </summary>
     public static IEndpointRouteBuilder MapOperatorConsole(this IEndpointRouteBuilder endpoints) => endpoints.MapConsole();
+
+    /// <summary>
+    /// Maps the providers' delivery status callbacks, unversioned, anonymous and absent from the OpenAPI document, on
+    /// the host's root route builder (#265, ADR-ARCH-075).
+    /// </summary>
+    public static IEndpointRouteBuilder MapDeliveryStatuses(this IEndpointRouteBuilder endpoints) => endpoints.MapRecordDeliveryStatus();
 }

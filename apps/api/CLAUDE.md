@@ -246,6 +246,18 @@ project in a deployment:
     registered alphanumeric sender ID (1 to 11 ASCII letters, digits and spaces, at least one letter).
   - `Delivery__Resend__ApiKey`, a secret, and `Delivery__Resend__From`, an address of the verified
     domain, with or without a display name (`SaaS BTP <codes@...>`).
+  - Optional, in every environment, and no part of their group (ADR-ARCH-075, #265): the secrets that
+    verify the providers' delivery status callbacks, `POST /delivery-statuses/sms` and
+    `POST /delivery-statuses/email`, anonymous and absent from the OpenAPI document.
+    `Delivery__Twilio__AuthToken` is the Twilio account's primary Auth Token, used for nothing else; with
+    it and the `Messages` group set, each SMS names `<Messages__IdentityOrigin>/delivery-statuses/sms` as
+    its `StatusCallback`. `Delivery__Resend__WebhookSecret` is the signing secret (`whsec_...`) of the
+    Resend webhook the maintainer creates on `<origin>/delivery-statuses/email` with the `email.` events,
+    never the API key. Unset, an endpoint refuses every callback (403), records nothing and logs a Warning
+    naming the setting; the host still starts. A value of the wrong form refuses the start, naming the
+    setting. Promoting a secondary Auth Token in Twilio's Console needs the setting updated and the host
+    restarted, and the callbacks between are refused. Both values are the maintainer's to set, in the
+    `saas-btp-identity` Doppler project and in Bitwarden.
 
   In Production each group is required: the host refuses to start without it. Elsewhere a group is
   all or nothing: partly set, or with a value of the wrong form, it refuses the start; entirely unset,

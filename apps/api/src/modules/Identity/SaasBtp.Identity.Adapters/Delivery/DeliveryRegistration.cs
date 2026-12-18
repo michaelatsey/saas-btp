@@ -44,6 +44,7 @@ internal static class DeliveryRegistration
             .Validate(
                 options => DeliverySettings.IsValidBaseAddress(options.BaseAddress, environment),
                 DeliverySettings.BaseAddressRule($"{TwilioOptions.Section}:BaseAddress"))
+            .Validate(options => DeliverySettings.IsValidAuthToken(options.AuthToken), DeliverySettings.AuthTokenRule)
             .ValidateOnStart();
 
         services.AddOptions<ResendOptions>()
@@ -52,6 +53,7 @@ internal static class DeliveryRegistration
             .Validate(
                 options => DeliverySettings.IsValidBaseAddress(options.BaseAddress, environment),
                 DeliverySettings.BaseAddressRule($"{ResendOptions.Section}:BaseAddress"))
+            .Validate(options => DeliverySettings.IsValidWebhookSecret(options.WebhookSecret), DeliverySettings.WebhookSecretRule)
             .ValidateOnStart();
 
         // A redirect is never followed (it comes back as an unavailable send), and the factory's own
