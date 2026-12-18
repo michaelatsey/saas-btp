@@ -51,7 +51,7 @@ internal sealed partial class RegisterFactorHandler(
     ISessionStore sessions,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IFactorStore factors,
     INotices notices,
     TimeProvider clock,

@@ -29,8 +29,13 @@ namespace SaasBtp.Identity.Features.Factor;
 /// before any account but the caller's is read, so it is the same whether another account holds the contact or none
 /// does (contract.md §4).
 /// </para>
+/// <para>
+/// Above the limit on code tries per client address, no challenge is held and no code is verified: the fault is the
+/// lock's, with the address's time, the same whatever the pairs (ADR-ARCH-076 decision 3). With no pair read there
+/// is nothing to verify, and no try is reserved.
+/// </para>
 /// </remarks>
-internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRepository challenges, VerifyCodeHandler verifier)
+internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRepository challenges, CodeTries verifier)
 {
     private List<Pair> _pairs = [];
     private int? _malformed;
@@ -67,14 +72,29 @@ internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRe
         _malformed = malformed;
     }
 
-    /// <summary>Holds the challenge of every pair read, then verifies their codes in the body's order, setting <see cref="Fault"/>.</summary>
+    /// <summary>
+    /// Holds the challenge of every pair read, then verifies their codes in the body's order, setting
+    /// <see cref="Fault"/>; above the limit on code tries per client address, holds nothing.
+    /// </summary>
     /// <param name="cancellationToken">The unit of work's cancellation.</param>
     public async Task HoldAndVerifyAsync(CancellationToken cancellationToken)
     {
+        if (_pairs.Count > 0 && verifier.Admit() is { } refusedUntil)
+        {
+            Fault = new CodesFault.Locked(refusedUntil);
+            return;
+        }
+
         foreach (var pair in _pairs.OrderBy(pair => pair.Contact.NormalizedValue, Utf8Order.Instance))
             pair.Challenge = await challenges.HoldAsync(pair.Contact, cancellationToken).ConfigureAwait(false);
 
-        Fault = null;
+        Fault = Verify();
+        verifier.End();
+    }
+
+    /// <summary>The first fault of the pairs read, their codes verified in the body's order, or the malformed pair's.</summary>
+    private CodesFault? Verify()
+    {
         foreach (var pair in _pairs)
         {
             var verified = verifier.HandleKeepingReplaced(pair.Challenge!, pair.Code);
@@ -84,21 +104,17 @@ internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRe
                     pair.VerifiedAt = correct.VerifiedAt;
                     continue;
                 case VerifyCodeOutcome.Wrong:
-                    Fault = new CodesFault.Wrong(pair.Index);
-                    return;
+                    return new CodesFault.Wrong(pair.Index);
                 case VerifyCodeOutcome.Expired:
-                    Fault = new CodesFault.Expired();
-                    return;
+                    return new CodesFault.Expired();
                 case VerifyCodeOutcome.Locked locked:
-                    Fault = new CodesFault.Locked(locked.RetryAt);
-                    return;
+                    return new CodesFault.Locked(locked.RetryAt);
                 default:
                     throw new InvalidOperationException("A code came to an outcome a code for every contact does not answer.");
             }
         }
 
-        if (_malformed is { } malformed)
-            Fault = new CodesFault.Wrong(malformed);
+        return _malformed is { } malformed ? new CodesFault.Wrong(malformed) : null;
     }
 
     /// <summary>
@@ -165,6 +181,9 @@ internal abstract record CodesFault
     /// <summary>410: the first faulty pair's code is expired, used or replaced.</summary>
     internal sealed record Expired : CodesFault;
 
-    /// <summary>429: the first faulty pair's contact is locked until <paramref name="RetryAt"/>.</summary>
+    /// <summary>
+    /// 429: the first faulty pair's contact is locked until <paramref name="RetryAt"/>, or the client address is above
+    /// its limit on code tries until then (ADR-ARCH-076).
+    /// </summary>
     internal sealed record Locked(DateTimeOffset RetryAt) : CodesFault;
 }

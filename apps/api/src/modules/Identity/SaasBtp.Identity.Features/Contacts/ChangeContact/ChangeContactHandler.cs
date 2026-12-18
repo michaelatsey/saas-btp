@@ -63,7 +63,7 @@ internal sealed partial class ChangeContactHandler(
     ISessionStore sessions,
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IFactorStore factors,
     FactorProofs proofs,
     INotices notices,
@@ -136,6 +136,16 @@ internal sealed partial class ChangeContactHandler(
         if (_unproved)
             return;
 
+        // Above the limit on code tries per client address, neither challenge is held and the first code is answered
+        // as a lock, where the codes are answered (ADR-ARCH-076 decision 3).
+        _holder = null;
+        if (verifier.Admit() is { } refusedUntil)
+        {
+            _formerVerified = _formerCode is null ? null : new VerifyCodeOutcome.Locked(refusedUntil);
+            _newVerified = new VerifyCodeOutcome.Locked(refusedUntil);
+            return;
+        }
+
         Dictionary<string, CodeChallenge> held = new(StringComparer.Ordinal);
         Contact[] proved = _formerCode is null ? [_new!] : [_former!, _new!];
         foreach (var contact in ChallengeOrder.Of(proved))
@@ -154,6 +164,7 @@ internal sealed partial class ChangeContactHandler(
             : ReferenceEquals(_formerChallenge, _newChallenge) && string.Equals(_formerCode, _newCode, StringComparison.Ordinal)
                 ? _formerVerified
                 : verifier.HandleKeepingReplaced(_newChallenge, _newCode);
+        verifier.End();
 
         _holder = null;
         if (_formerVerified is null or VerifyCodeOutcome.Correct && _newVerified is VerifyCodeOutcome.Correct)

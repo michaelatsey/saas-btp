@@ -794,6 +794,9 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
 
         public SignInCodeRequestTests.SettableClock Clock => Person.Clock;
 
+        /// <summary>The peer address the bench's requests come from; null for the default, <c>203.0.113.9</c>.</summary>
+        public IPAddress? From { get; set; }
+
         public static async Task<Bench> StartAsync(ReadinessDatabase database, int day, (string Route, string Ceiling)? ceilings = null, string? application = null)
         {
             var stub = await ProviderStub.StartAsync(Token);
@@ -855,6 +858,8 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
                 var token = cancellationToken ?? Token;
                 using var request = new HttpRequestMessage(method, path) { Content = content };
                 request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {person.Session.IdentityToken}");
+                if (From is { } from)
+                    request.Headers.TryAddWithoutValidation(Peer.Header, from.ToString());
                 using var response = await Person.Client.SendAsync(request, token);
                 var body = await response.Content.ReadAsStringAsync(token);
 
@@ -1015,14 +1020,22 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
                 : new SeededContact("phone", contact, contact);
     }
 
-    /// <summary>Gives every request the same peer address, before the host's pipeline.</summary>
+    /// <summary>
+    /// Gives every request the same peer address, before the host's pipeline, unless the test names another in
+    /// <see cref="Header"/> (<see cref="Bench.From"/>), which is removed before the host reads the request.
+    /// </summary>
     private sealed class Peer : IStartupFilter
     {
+        /// <summary>The test's own header naming the peer address of a request.</summary>
+        public const string Header = "X-Test-Peer";
+
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Use((context, following) =>
             {
-                context.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.9");
+                var named = context.Request.Headers[Header].ToString();
+                context.Request.Headers.Remove(Header);
+                context.Connection.RemoteIpAddress = IPAddress.Parse(named.Length > 0 ? named : "203.0.113.9");
                 return following(context);
             });
             next(app);

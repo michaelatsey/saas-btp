@@ -30,10 +30,13 @@ internal sealed class SignInWithCodeBench
     {
         Issuer = new IssueCodeHandler(Clock, Hasher);
         Handler = new SignInWithCodeHandler(
-            _reader, Challenges, new VerifyCodeHandler(Clock, Hasher), Accounts, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
+            _reader, Challenges, new CodeTries(Tries, FakeClientAddress.Peer, new VerifyCodeHandler(Clock, Hasher)), Accounts, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
     }
 
     public FakeTimeProvider Clock { get; } = new(Start);
+
+    /// <summary>The limit on code tries per client address the sign-in counts against (ADR-ARCH-076).</summary>
+    public FakeCodeTryLimit Tries { get; } = new();
 
     public FakeCodeHasher Hasher { get; } = new();
 

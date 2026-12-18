@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -157,7 +157,7 @@ answers to a code:
 |---|---|---|
 | Wrong code | "The code is wrong.", the code asked again | Failure counted |
 | Expired or replaced code | "The code has expired." | — |
-| The contact locked | "Too many attempts.", with when to try again | Not verified |
+| The contact locked, or the client address above its limit on wrong codes (ADR-ARCH-076) | "Too many attempts.", with when to try again | Not verified; above the address's limit, not counted against the contact and no challenge held |
 | Correct; an account holds the contact; not suspended | Signed in: the authorization code sent to the redirect URI | Used |
 | Correct; no account holds it | The creation question of §7, with its alternatives | Not used yet |
 | The creation confirmed | The account created with that contact, confirmed; then the creation flow below; then the authorization code | Used |
@@ -207,7 +207,7 @@ Body: `contact`, `code`, the correct code the sign-in pages answered with the «
 | Status | When |
 |---|---|
 | 204 | The recovery that suspends the contact is stopped; the code used; the stop notified (BP002-R15) |
-| 422, 410, 429 | Wrong, expired or replaced code, lock: as ADR-ARCH-057 decision 6, the same for every contact |
+| 422, 410, 429 | Wrong, expired or replaced code, lock, the client address's limit on wrong codes (ADR-ARCH-076): as ADR-ARCH-057 decision 6, the same for every contact |
 | 409 | Correct code, and the recovery that suspended the contact has taken effect meanwhile: "The recovery has already taken effect."; the sign-in pages show « Récupération déjà effectuée » of §7 (TSK-7 Errors) |
 | 409 | Correct code, and no pending recovery suspends the contact otherwise: "There is no recovery to stop." |
 
@@ -231,8 +231,9 @@ means is refused while a recovery of the account is pending (BP002-R12): 409, "A
 account is pending.". So are a code request and a factor proof, which serve only changes; reading
 the means, cancelling and ending sessions are not. Every change that
 takes effect is notified at once, as §7 states (BP002-R15). Codes in a body are `{ "contact", "code" }`
-pairs; each is checked as at sign-in (422, 410, 429 for the first faulty one, the others not used)
-and used by the operation when it succeeds.
+pairs; each is checked as at sign-in (422, 410, 429 for the first faulty one, the others not used;
+429 also for every code when the client address is above its limit on wrong codes, ADR-ARCH-076
+decision 3, no challenge held) and used by the operation when it succeeds.
 
 | Operation | Endpoint | Body | Success | Refusals of its own |
 |---|---|---|---|---|
@@ -253,6 +254,8 @@ and used by the operation when it succeeds.
 A refusal writes nothing of the operation. It writes only what the ADRs count: a wrong code's
 failure (ADR-ARCH-047 decision 1), a failed factor proof's counts (ADR-ARCH-047 decision 3) and a
 code request's time (ADR-ARCH-046 decision 4), in the same unit of work, committed with the refusal.
+A wrong code is also counted against the client address (ADR-ARCH-076), in the identity host's
+memory, outside the unit of work: that count stands when the unit of work rolls back.
 The order of checks: authentication and session
 (401), the body (400, 422 for a malformed field), the pending recovery (409), then the codes and
 proofs, then the operation's own refusals. A code for a contact no account holds, and a code for
@@ -326,7 +329,8 @@ answers are otherwise unchanged.
 BP002-R2 compares a contact that another account holds with one that no account holds; signed out,
 every contact is in that comparison, since the caller has no account. For those two, the whole
 response (status, headers other than date and tracing, body) is the same for: a code request (202, 403, 429); a wrong code, an
-expired or replaced code and a lock, on the sign-in pages and in every signed-in operation; a stop
+expired or replaced code, a lock and the client address's limit on wrong codes (ADR-ARCH-076), on
+the sign-in pages and in every signed-in operation; a stop
 code request on the stop page; the console's outcome of an assisted request; and the requester's
 page's answer after a correct code, whether or not an account holds the former contact, a recovery
 is pending on it, or the assisted limit is reached (TSK-9). A contact suspended
@@ -778,6 +782,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-061: `.claude-context/context/decisions/architecture/ADR-ARCH-061-openiddict-bulk-statements-in-the-lock-order.md`
 - ADR-ARCH-064: `.claude-context/context/decisions/architecture/ADR-ARCH-064-bff-session-store-sqlite-on-the-web-hosts-volume.md`
 - ADR-ARCH-072: `.claude-context/context/decisions/architecture/ADR-ARCH-072-a-redeemed-refresh-token-kept-until-it-expires.md`
+- ADR-ARCH-076: `.claude-context/context/decisions/architecture/ADR-ARCH-076-code-tries-per-client-address.md`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`

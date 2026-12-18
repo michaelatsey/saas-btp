@@ -33,7 +33,7 @@ namespace SaasBtp.Identity.Features.SignIn.WithCode;
 internal sealed partial class SignInWithCodeHandler(
     ContactReader contacts,
     ICodeChallengeRepository challenges,
-    VerifyCodeHandler verifier,
+    CodeTries verifier,
     IAccountRepository accounts,
     TimeProvider clock,
     ILogger<SignInWithCodeHandler> logger)
@@ -85,17 +85,26 @@ internal sealed partial class SignInWithCodeHandler(
         if (!SignInCode.TryParse(code, out _))
             return new SignInWithCodeOutcome.Wrong();
 
+        // Above the limit on code tries per client address, nothing is held, verified or counted, and the answer
+        // is the lock's, the same for every contact (ADR-ARCH-076 decision 3).
+        if (verifier.Admit() is { } refusedUntil)
+            return new SignInWithCodeOutcome.Locked(refusedUntil);
+
         var contact = reading.Value;
         var challenge = await challenges.HoldAsync(contact, cancellationToken).ConfigureAwait(false);
         if (issuedAt is { } issued && !IsIssuance(challenge.Live, issued))
         {
+            // No code is verified: the place goes back to the address at once.
+            verifier.End();
             var now = clock.GetUtcNow();
             return challenge.LockedUntil is { } until && now < until
                 ? new SignInWithCodeOutcome.Locked(until)
                 : new SignInWithCodeOutcome.Expired();
         }
 
-        switch (verifier.Handle(challenge, code))
+        var verified = verifier.Handle(challenge, code);
+        verifier.End();
+        switch (verified)
         {
             case VerifyCodeOutcome.Wrong:
                 return new SignInWithCodeOutcome.Wrong();
