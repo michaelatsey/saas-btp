@@ -17,8 +17,16 @@ internal sealed class RecoveryRepository(
     IUnitOfWorkSqlQuery<IdentityStoreDbContext> sql,
     ContactReader reader) : IRecoveryRepository
 {
-    /// <summary>How long after the last stop or cancellation the wait is none again (ADR-ARCH-056 decision 1).</summary>
-    internal static readonly TimeSpan WaitReset = TimeSpan.FromDays(30);
+    /// <summary>Each outcome as <c>ck_recoveries__outcome</c> admits it.</summary>
+    private static readonly Dictionary<RecoveryOutcome, string> Tokens = new()
+    {
+        [RecoveryOutcome.TookEffect] = TookEffect,
+        [RecoveryOutcome.DidNotTakeEffect] = "did_not_take_effect",
+        [RecoveryOutcome.Stopped] = "stopped",
+        [RecoveryOutcome.Cancelled] = "cancelled",
+    };
+
+    private const string TookEffect = "took_effect";
 
     /// <inheritdoc />
     public async Task<PendingRecovery?> PendingAsync(AccountId account, CancellationToken cancellationToken = default)
@@ -86,15 +94,40 @@ internal sealed class RecoveryRepository(
         var record = await context.Set<RecoveryRecord>()
             .SingleOrDefaultAsync(row => row.Id == recovery.Id.Value && row.Outcome == null, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"The recovery {recovery.Id.Value} to end is not pending.");
-        record.Outcome = outcome switch
-        {
-            RecoveryOutcome.TookEffect => "took_effect",
-            RecoveryOutcome.DidNotTakeEffect => "did_not_take_effect",
-            _ => throw new InvalidOperationException($"The recovery outcome {outcome} has no stored token."),
-        };
+        record.Outcome = Tokens.TryGetValue(outcome, out var token)
+            ? token
+            : throw new InvalidOperationException($"The recovery outcome {outcome} has no stored token.");
         record.EndedAt = recovery.EndedAt?.ToUniversalTime();
         record.UpdatedAt = recovery.UpdatedAt?.ToUniversalTime();
         record.UpdatedBy = recovery.UpdatedBy?.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<EndedRecovery?> LastEndedAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        // One recovery at most is pending per account (BP002-R12), so the last asked is the last ended.
+        var ended = await context.Set<RecoveryRecord>().AsNoTracking()
+            .Where(recovery => recovery.AccountId == account.Value && recovery.Outcome != null)
+            .OrderByDescending(recovery => recovery.RequestedAt).ThenByDescending(recovery => recovery.Id)
+            .Select(recovery => new { recovery.Id, recovery.Outcome, recovery.RequesterContactNormalizedValue })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return ended is null
+            ? null
+            : new EndedRecovery(
+                new RecoveryId(ended.Id), Tokens.Single(token => token.Value == ended.Outcome).Key, ended.RequesterContactNormalizedValue);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> TookEffectSinceAsync(Contact contact, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+
+        var (removed, from) = (contact.NormalizedValue, since.ToUniversalTime());
+        return context.Set<RecoveryRecord>().AsNoTracking()
+            .AnyAsync(
+                recovery => recovery.Outcome == TookEffect && recovery.EndedAt >= from
+                    && recovery.Removals.Any(removal => removal.NormalizedValue == removed),
+                cancellationToken);
     }
 
     /// <inheritdoc />
@@ -171,7 +204,7 @@ internal sealed class RecoveryRepository(
                 ?? throw new InvalidOperationException("The recovery wait just locked could not be read.");
         }
 
-        return wait is { WaitsUntil: { } until, LastEndedAt: { } ended } && until > now && ended + WaitReset > now
+        return wait is { WaitsUntil: { } until, LastEndedAt: { } ended } && until > now && ended + RecoveryWait.Reset > now
             ? until
             : null;
     }
@@ -181,12 +214,30 @@ internal sealed class RecoveryRepository(
     {
         var rows = await sql.SqlQueryAsync<WaitRow>(
             $"""
-            select waits_until as "WaitsUntil", last_ended_at as "LastEndedAt" from identity.recovery_waits
+            select stops as "Stops", waits_until as "WaitsUntil", last_ended_at as "LastEndedAt" from identity.recovery_waits
             where normalized_value = {requesterContact}
             for update
             """,
             cancellationToken).ConfigureAwait(false);
         return rows.SingleOrDefault();
+    }
+
+    /// <inheritdoc />
+    public async Task CountStopAsync(string requesterContact, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requesterContact);
+        EnsureInUnitOfWork();
+
+        var held = await LockedWaitAsync(requesterContact, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("A stop is counted on the wait its unit of work holds.");
+        var wait = RecoveryWait.After(held.Stops, held.LastEndedAt, endedAt);
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            update identity.recovery_waits
+            set stops = {wait.Stops}, waits_until = {wait.Until.ToUniversalTime()}, last_ended_at = {endedAt.ToUniversalTime()}
+            where normalized_value = {requesterContact}
+            """,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -218,6 +269,8 @@ internal sealed class RecoveryRepository(
 
     private sealed class WaitRow
     {
+        public int Stops { get; set; }
+
         public DateTimeOffset? WaitsUntil { get; set; }
 
         public DateTimeOffset? LastEndedAt { get; set; }

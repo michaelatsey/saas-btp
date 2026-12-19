@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Codes.Verify;
 
 namespace SaasBtp.Identity.Features.SignIn.WithCode;
@@ -28,6 +29,10 @@ namespace SaasBtp.Identity.Features.SignIn.WithCode;
 /// have left the account since. Two creations confirmed at once serialize on the challenge, so the second
 /// finds the code used (contract.md §5, INV-ACCESS-10).
 /// </para>
+/// <para>
+/// A contact a pending recovery suspends signs nobody in (BP002-R10). The recovery is read only then, under the account's
+/// row, which a request, a stop, a cancel and an effect hold <c>for update</c>: no sign-in passes one it did not see.
+/// </para>
 /// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class SignInWithCodeHandler(
@@ -35,6 +40,7 @@ internal sealed partial class SignInWithCodeHandler(
     ICodeChallengeRepository challenges,
     CodeTries verifier,
     IAccountRepository accounts,
+    IRecoveryRepository recoveries,
     TimeProvider clock,
     ILogger<SignInWithCodeHandler> logger)
 {
@@ -130,6 +136,10 @@ internal sealed partial class SignInWithCodeHandler(
                     account = Account.Create(contact, Actor.Anonymous, clock);
                     await accounts.AddAsync(account, cancellationToken).ConfigureAwait(false);
                 }
+                else if (await IsSuspendedAsync(account, contact, cancellationToken).ConfigureAwait(false))
+                {
+                    return new SignInWithCodeOutcome.Suspended();
+                }
 
                 // At the instant it was verified: waiting for the account's row does not expire it.
                 challenge.Use(correct.VerifiedAt);
@@ -145,6 +155,10 @@ internal sealed partial class SignInWithCodeHandler(
         live is not null && Microseconds(live.SentAt) == Microseconds(issuedAt);
 
     private static long Microseconds(DateTimeOffset instant) => instant.UtcTicks / TimeSpan.TicksPerMicrosecond;
+
+    private async Task<bool> IsSuspendedAsync(Account account, Contact contact, CancellationToken cancellationToken) =>
+        await recoveries.PendingAsync(account.Id, cancellationToken).ConfigureAwait(false) is { } pending
+        && pending.RemovedContacts.Contains(contact);
 
     /// <summary>The account that holds the contact, its row held, or null when none does.</summary>
     private async Task<Account?> HolderAsync(Contact contact, CancellationToken cancellationToken)

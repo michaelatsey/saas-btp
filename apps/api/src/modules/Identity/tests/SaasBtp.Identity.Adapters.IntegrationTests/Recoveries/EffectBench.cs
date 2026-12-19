@@ -55,10 +55,15 @@ internal sealed class EffectBench : IAsyncDisposable
     }
 
     /// <summary>Runs the effect job once, as a run of the scheduler runs it.</summary>
-    public Task RunAsync(TimeSpan? patience = null)
+    public Task RunAsync(TimeSpan? patience = null) => RunAsync(Job, patience);
+
+    /// <summary>Runs the scheduler's notice retries once (ADR-ARCH-066).</summary>
+    public Task RetryNoticesAsync() => RunAsync("NoticeRetries", null);
+
+    private Task RunAsync(string name, TimeSpan? patience)
     {
         var scheduler = SchedulerOf(Notices.Module);
-        return scheduler.RunJobAsync(Assert.Single(scheduler.Jobs, job => job.Name == Job), Token).WaitAsync(patience ?? Patience, Token);
+        return scheduler.RunJobAsync(Assert.Single(scheduler.Jobs, job => job.Name == name), Token).WaitAsync(patience ?? Patience, Token);
     }
 
     /// <summary>Runs the effect job once the recoveries asked until now are due.</summary>
@@ -197,8 +202,8 @@ internal sealed class EffectBench : IAsyncDisposable
             """,
             ("id", account.Value));
 
-    /// <summary>Returns once a session of the module's role waits on a lock of <paramref name="kind"/>.</summary>
-    public async Task WaitingOnALockAsync(string kind)
+    /// <summary>Returns once <paramref name="count"/> sessions of the module's role wait on a lock of <paramref name="kind"/>.</summary>
+    public async Task WaitingOnALockAsync(string kind, int count = 1)
     {
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(Token);
         patience.CancelAfter(Patience);
@@ -207,7 +212,7 @@ internal sealed class EffectBench : IAsyncDisposable
             select pid::text from pg_stat_activity
             where usename = 'saasbtp_identity' and wait_event_type = 'Lock' and wait_event = @kind
             """,
-            ("kind", kind))).Count == 0)
+            ("kind", kind))).Count < count)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(20), patience.Token);
         }

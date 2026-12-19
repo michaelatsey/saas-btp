@@ -178,6 +178,9 @@ internal sealed class FakeRecoveries : IRecoveryRepository
     /// <summary>The read of <see cref="PendingAsync"/> a pending recovery is found from, counted from 1; null for none.</summary>
     public int? PendingFrom { get; set; }
 
+    /// <summary>The contacts the pending recovery removes; none by default, only the factor.</summary>
+    public IReadOnlyList<Contact> Removed { get; set; } = [];
+
     /// <summary>How many times the pending recovery was read.</summary>
     public int Reads { get; private set; }
 
@@ -186,7 +189,7 @@ internal sealed class FakeRecoveries : IRecoveryRepository
         Reads++;
         return Task.FromResult(
             PendingFrom is { } from && Reads >= from
-                ? new PendingRecovery(RecoveryId.New(SignInWithCodeBench.Start), RecoveryKind.SelfService, [], true, SignInWithCodeBench.Start.AddDays(7))
+                ? new PendingRecovery(RecoveryId.New(SignInWithCodeBench.Start), RecoveryKind.SelfService, Removed, Removed.Count == 0, SignInWithCodeBench.Start.AddDays(7))
                 : null);
     }
 
@@ -201,6 +204,14 @@ internal sealed class FakeRecoveries : IRecoveryRepository
     public Task<Recovery?> FindPendingAsync(RecoveryId recovery, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     public Task EndAsync(Recovery recovery, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task CountStopAsync(string requesterContact, DateTimeOffset endedAt, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<EndedRecovery?> LastEndedAsync(AccountId account, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<bool> TookEffectSinceAsync(Contact contact, DateTimeOffset since, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 
     public Task ResetSelfServiceWaitAsync(string requesterContact, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

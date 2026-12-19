@@ -88,6 +88,52 @@ public sealed class OpenApiDocumentTests
     }
 
     /// <summary>
+    /// <c>POST /api/v1/sign-in/stops</c> (contract.md §3.1, #283): anonymous, a contact and its code, both required; 204,
+    /// 400 and 500 with no body, 409, 410 and 429 as problem details, 422 as validation problem details.
+    /// </summary>
+    [Fact]
+    public void TheDocumentDescribesTheStopAtSignIn()
+    {
+        using var document = ReadDocument();
+
+        Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/api/v1/sign-in/stops", out var stops), "No /api/v1/sign-in/stops path in identity-v1.json.");
+        Assert.Equal(["post"], stops.EnumerateObject().Select(operation => operation.Name));
+        var post = stops.GetProperty("post");
+        Assert.Equal("StopRecoveryAtSignIn", post.GetProperty("operationId").GetString());
+        Assert.False(post.TryGetProperty("security", out _), "POST /api/v1/sign-in/stops describes a security requirement.");
+        var body = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("StopRecoveryRequest");
+        Assert.Equal(["contact", "code"], body.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        AssertResponses(post.GetProperty("responses"), bare: ["204", "400", "500"], problems: ["409", "410", "429"], validation: ["422"]);
+    }
+
+    /// <summary>
+    /// <c>DELETE /api/v1/me/recoveries/pending</c> (contract.md §3.2, #283): no request body; 204, 401 and 500 with no body,
+    /// 403, 404 and 409 as problem details.
+    /// </summary>
+    [Fact]
+    public void TheDocumentDescribesTheCancelOfARecovery()
+    {
+        using var document = ReadDocument();
+
+        Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/api/v1/me/recoveries/pending", out var pending), "No /api/v1/me/recoveries/pending path in identity-v1.json.");
+        Assert.Equal(["delete"], pending.EnumerateObject().Select(operation => operation.Name));
+        var delete = pending.GetProperty("delete");
+        Assert.Equal("CancelRecovery", delete.GetProperty("operationId").GetString());
+        Assert.False(delete.TryGetProperty("requestBody", out _), "DELETE /api/v1/me/recoveries/pending describes a request body.");
+        AssertResponses(delete.GetProperty("responses"), bare: ["204", "401", "500"], problems: ["403", "404", "409"], validation: []);
+    }
+
+    private static void AssertResponses(JsonElement responses, string[] bare, string[] problems, string[] validation)
+    {
+        Assert.Equal(
+            bare.Concat(problems).Concat(validation).Order(StringComparer.Ordinal),
+            responses.EnumerateObject().Select(response => response.Name).Order(StringComparer.Ordinal));
+        Assert.All(bare, status => Assert.False(responses.GetProperty(status).TryGetProperty("content", out _), $"The {status} describes a body."));
+        Assert.All(problems, status => Assert.Equal("#/components/schemas/ProblemDetails", ProblemSchema(responses, status)));
+        Assert.All(validation, status => Assert.Equal("#/components/schemas/HttpValidationProblemDetails", ProblemSchema(responses, status)));
+    }
+
+    /// <summary>
     /// <c>PUT</c> and <c>DELETE /api/v1/me/factor</c> (contract.md §3.2, #280): an optional body of <c>codes</c>, since a
     /// factor proof needs none; 200 with the ten codes or 204; 409 for an account without a factor (the maintainer's
     /// direction on #280) and 403, 410, 429 as problem details, 422 as validation problem details; 400, 401 and 500

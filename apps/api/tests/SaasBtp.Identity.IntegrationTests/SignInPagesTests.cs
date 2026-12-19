@@ -198,6 +198,74 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.Equal(account.ToString(), await run.ExchangeAsync(Run.AssertRedirect(await other.PostAsync(later.Page.Fields("verify", ("code", later.Code))))));
     }
 
+    /// <summary>
+    /// BP002-AC-37 on the pages: during a recovery that removes P1, asked by someone signed in with E1, P1's correct code
+    /// signs nobody in: no redirect, so no authorization code, no authorization created, the code not used. A wrong code is
+    /// answered as any wrong code. The same code then stops the recovery, and P1 signs in again with a new one. The text and
+    /// the offer to stop are #331's.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_37_ASuspendedContactsCodeSignsNobodyInAndThenStopsTheRecovery()
+    {
+        await using var run = await RunAsync(day: 30);
+        var (p1, e1) = (NewPhone(), Run.NewEmail());
+        var account = await run.SeedAsync(e1, p1);
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync(run, await run.IdentityTokenAsync(e1), HttpMethod.Post, PersonRequests.Recoveries, new { removes = new[] { p1 } }));
+
+        var code = await run.RequestCodeAsync(p1);
+        var authorizations = await run.CountAsync("select count(*) from identity.authorizations");
+        var tokens = await run.CountAsync("select count(*) from identity.tokens");
+        Assert.Contains(WrongCode, (await run.Browser.PostAsync(code.Page.Fields("verify", ("code", Other(code.Code))))).Text, StringComparison.Ordinal);
+
+        var suspended = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
+
+        Assert.Equal(HttpStatusCode.OK, suspended.Status);
+        Assert.Null(suspended.Location);
+        Assert.Contains("data-action=\"sign_in_code\"", suspended.Body, StringComparison.Ordinal);
+        Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
+        Assert.Equal(tokens, await run.CountAsync("select count(*) from identity.tokens"));
+        Assert.Equal(["false|0"], await run.ChallengeAsync(p1));
+
+        using (var stopped = await run.Client.PostAsync(new Uri(PersonRequests.SignInStops, UriKind.Relative), JsonContent.Create(new { contact = p1, code = code.Code }), Token))
+            Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+
+        Assert.Equal(["true|0"], await run.ChallengeAsync(p1));
+        run.Clock.Advance(TimeSpan.FromMinutes(2));
+        var fresh = await run.RequestCodeAsync(p1);
+        Assert.Equal(account.ToString(), await run.ExchangeAsync(Run.AssertRedirect(await run.Browser.PostAsync(fresh.Page.Fields("verify", ("code", fresh.Code))))));
+    }
+
+    /// <summary>
+    /// BP002-AC-45 to its end: the recovery that suspends P1 is cancelled by the E1 session that asked it, and P1, whose
+    /// code signed nobody in until then, signs in again, to the same account.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_45_AfterTheCancelP1SignsInAgainToTheSameAccount()
+    {
+        await using var run = await RunAsync(day: 31);
+        var (p1, e1) = (NewPhone(), Run.NewEmail());
+        var account = await run.SeedAsync(e1, p1);
+        var awa = await run.IdentityTokenAsync(e1);
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync(run, awa, HttpMethod.Post, PersonRequests.Recoveries, new { removes = new[] { p1 } }));
+        var during = await run.RequestCodeAsync(p1);
+        Assert.Null((await run.Browser.PostAsync(during.Page.Fields("verify", ("code", during.Code)))).Location);
+
+        Assert.Equal(HttpStatusCode.NoContent, await SendAsync(run, awa, HttpMethod.Delete, PersonRequests.PendingRecovery, null));
+
+        run.Clock.Advance(TimeSpan.FromMinutes(2));
+        var after = await run.RequestCodeAsync(p1);
+        Assert.Equal(account.ToString(), await run.ExchangeAsync(Run.AssertRedirect(await run.Browser.PostAsync(after.Page.Fields("verify", ("code", after.Code))))));
+    }
+
+    /// <summary>Sends a signed-in operation with <paramref name="token"/>, and returns its status.</summary>
+    private static async Task<HttpStatusCode> SendAsync(Run run, string token, HttpMethod method, string path, object? body)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await run.Client.SendAsync(request, Token);
+        return response.StatusCode;
+    }
+
     [Fact]
     public async Task BP002_AC_12_AWrongCodeAsksTheCodeAgain()
     {

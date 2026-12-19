@@ -35,7 +35,8 @@ namespace SaasBtp.Identity.Features.Recoveries.Request;
 /// </para>
 /// <para>
 /// A recovery asked suspends what it removes: the pending recovery refuses every change of the means
-/// (<see cref="SignedInHandler{TOutcome}.WhileRecoveryPending"/>); the sign-in with a suspended contact is #283's.
+/// (<see cref="SignedInHandler{TOutcome}.WhileRecoveryPending"/>); a suspended contact signs nobody in
+/// (<see cref="SignIn.WithCode.SignInWithCodeHandler"/>).
 /// Each contact it removes, and every contact when it removes the factor, is sent the notice with a stop link; any
 /// other the one that says how to cancel (ADR-ARCH-049 decision 2, ADR-ARCH-077), once the unit of work has
 /// committed, on the host's stop.

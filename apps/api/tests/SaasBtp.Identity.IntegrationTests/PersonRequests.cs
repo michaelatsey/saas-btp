@@ -39,6 +39,11 @@ internal sealed class PersonRequests : IAsyncDisposable
 
     public const string Recoveries = "/api/v1/me/recoveries";
 
+    public const string PendingRecovery = "/api/v1/me/recoveries/pending";
+
+    /// <summary>The stop of a recovery at sign-in: anonymous.</summary>
+    public const string SignInStops = "/api/v1/sign-in/stops";
+
     /// <summary>The operations of contract.md §3.2 the host serves.</summary>
     public static readonly (HttpMethod Method, string Path)[] Operations =
         [(HttpMethod.Get, Means), (HttpMethod.Delete, CurrentSession), (HttpMethod.Delete, OtherSessions)];

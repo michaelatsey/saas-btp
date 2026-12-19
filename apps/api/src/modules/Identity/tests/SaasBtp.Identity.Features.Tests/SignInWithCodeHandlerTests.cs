@@ -8,7 +8,7 @@ using static SaasBtp.Identity.Features.Tests.SignInWithCodeBench;
 namespace SaasBtp.Identity.Features.Tests;
 
 /// <summary>
-/// The sign-in with a code (TSK-2; contract.md §3.1's table of answers, except the suspended contact):
+/// The sign-in with a code (TSK-2; contract.md §3.1's table of answers):
 /// the code checked first, the account read only after a correct one, a creation only on the person's
 /// confirmation, and the code used once by the sign-in it performs.
 /// </summary>
@@ -54,6 +54,58 @@ public sealed class SignInWithCodeHandlerTests
         }
 
         Assert.Empty(bench.Accounts.Added);
+    }
+
+    /// <summary>
+    /// BP002-R10: a correct code of a contact a pending recovery removes signs nobody in and is not used, read again as
+    /// often as it is entered; the recovery is read once the account's row is held. A contact it keeps signs in.
+    /// </summary>
+    [Fact]
+    public async Task BP002_R10_BP002_AC_37_ASuspendedContactsCodeSignsNobodyInAndIsNotUsed()
+    {
+        var bench = new SignInWithCodeBench();
+        var account = bench.Seed(P1, E1);
+        bench.Recoveries.Removed = [bench.Read(P1)];
+        bench.Accounts.Holding = () => bench.Recoveries.PendingFrom = 1;
+        var code = bench.Send(P1);
+
+        Assert.IsType<SignInWithCodeOutcome.Suspended>(await bench.EnterAsync(P1, code));
+        Assert.IsType<SignInWithCodeOutcome.Suspended>(await bench.EnterAsync(P1, code));
+
+        Assert.False(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+        Assert.Equal(account.Id, Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterAsync(E1, bench.Send(E1))).Account);
+    }
+
+    /// <summary>contract.md §4: before a correct code, the recovery is not read, so nothing differs for a suspended contact.</summary>
+    [Fact]
+    public async Task BP002_R10_TheSuspensionIsReadOnlyAfterACorrectCode()
+    {
+        var bench = new SignInWithCodeBench();
+        bench.Seed(P1, E1);
+        (bench.Recoveries.Removed, bench.Recoveries.PendingFrom) = ([bench.Read(P1)], 1);
+        var (suspended, free) = (bench.Send(P1), bench.Send(P2));
+
+        Assert.Equal(await bench.EnterAsync(P2, Bench.Other(free)), await bench.EnterAsync(P1, Bench.Other(suspended)));
+        bench.Clock.Advance(CodeChallenge.Lifetime);
+        Assert.Equal(await bench.EnterAsync(P2, free), await bench.EnterAsync(P1, suspended));
+
+        Assert.Equal(0, bench.Recoveries.Reads);
+    }
+
+    /// <summary>A creation confirmed for a contact an account took meanwhile, and lost again to a recovery, creates nothing.</summary>
+    [Fact]
+    public async Task BP002_R10_AConfirmedCreationDoesNotPassTheSuspension()
+    {
+        var bench = new SignInWithCodeBench();
+        var code = bench.Send(P1);
+        Assert.IsType<SignInWithCodeOutcome.CreationRequired>(await bench.EnterAsync(P1, code));
+        bench.Seed(P1, E1);
+        (bench.Recoveries.Removed, bench.Recoveries.PendingFrom) = ([bench.Read(P1)], 1);
+
+        Assert.IsType<SignInWithCodeOutcome.Suspended>(await bench.EnterAsync(P1, code, CreationAnswer.Confirm));
+
+        Assert.Empty(bench.Accounts.Added);
+        Assert.False(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
     }
 
     [Fact]

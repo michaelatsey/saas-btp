@@ -22,7 +22,7 @@ public sealed class RecoveryPendingTests(ReadinessDatabase database) : IClassFix
     /// "A recovery of this account is pending.", with a correct code, a wrong one or none, and write nothing; the means
     /// are read and the sessions ended as without a recovery.
     /// </summary>
-    /// <remarks>The cancel, the last operation BP002-R12 allows, has no endpoint before #283.</remarks>
+    /// <remarks>The cancel, the last operation BP002-R12 allows, is in <see cref="RecoveryCancelTests"/>.</remarks>
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, true)]

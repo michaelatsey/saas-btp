@@ -56,10 +56,16 @@ internal abstract class SignedInHandler<TOutcome>(
     /// </summary>
     protected virtual TOutcome? WhileRecoveryPending => null;
 
+    /// <summary>
+    /// Whether <paramref name="outcome"/> rolls the unit of work back, for an operation that writes before it knows its
+    /// refusal (the cancel, #283); never by default, so that a refusal keeps the failures it counted (contract.md §3.2).
+    /// </summary>
+    protected virtual bool WritesNothing(TOutcome outcome) => false;
+
     /// <summary>Runs the operation for the caller.</summary>
     /// <param name="cancellationToken">The request's cancellation.</param>
     /// <returns>
-    /// The operation's outcome, committed, or null when the caller has no active session any more: nothing
+    /// The operation's outcome, committed unless it writes nothing, or null when the caller has no active session any more: nothing
     /// is written then.
     /// </returns>
     public async Task<TOutcome?> HandleAsync(CancellationToken cancellationToken = default)
@@ -85,7 +91,7 @@ internal abstract class SignedInHandler<TOutcome>(
 
                 return await ConfirmSessionAsync(person, token).ConfigureAwait(false) ? outcome : null;
             },
-            _ => _refused,
+            outcome => _refused || WritesNothing(outcome),
             cancellationToken).ConfigureAwait(false);
     }
 

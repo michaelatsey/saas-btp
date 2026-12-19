@@ -10,7 +10,8 @@ namespace SaasBtp.Identity.Domain.Tests;
 /// <summary>
 /// Asking a self-service recovery (TSK-6; contract.md §3.2, "Ask for a self-service recovery"; BP002-R8 to BP002-R10):
 /// what it keeps of the request, when it is due, and each request it refuses, in the order the contract answers them.
-/// Then its effect (#282; BP002-R13, BP002-R14): once, from its due instant on, and what it changes of the account.
+/// Then its effect (#282; BP002-R13, BP002-R14): once, from its due instant on, and what it changes of the account. Then its
+/// stop and its cancellation (#283; BP002-R11): once, at any time while it is pending.
 /// </summary>
 public sealed class RecoveryTests
 {
@@ -132,6 +133,96 @@ public sealed class RecoveryTests
         Assert.Equal((outcome, recovery.DueAt), (recovery.Outcome, recovery.EndedAt));
     }
 
+    /// <summary>ADR-ARCH-049 decision 6: it is stopped or cancelled while pending, its delay passed or not.</summary>
+    [Theory]
+    [InlineData(RecoveryOutcome.Stopped, 0)]
+    [InlineData(RecoveryOutcome.Stopped, 8)]
+    [InlineData(RecoveryOutcome.Cancelled, 0)]
+    [InlineData(RecoveryOutcome.Cancelled, 8)]
+    public void ADR_ARCH_049_Decision6_ItIsStoppedOrCancelledBeforeAndAfterItsDueInstant(RecoveryOutcome outcome, int days)
+    {
+        var account = Holding(Phone, Address);
+        var recovery = Ask(account, [Phone], false, Other, Address.NormalizedValue);
+        var at = RequestedAt.AddDays(days);
+
+        EndByAPerson(recovery, account, outcome, at);
+
+        Assert.Equal((outcome, at), (recovery.Outcome, recovery.EndedAt));
+        Assert.Equal((at, outcome == RecoveryOutcome.Stopped ? Actor.Anonymous : Person), (recovery.UpdatedAt, recovery.UpdatedBy));
+        Assert.Equal([Phone, Address], account.Contacts.Select(held => held.Contact));
+        Assert.Throws<ArgumentException>(() => account.Recover(recovery));
+    }
+
+    /// <summary>Whichever end comes first, none other follows it.</summary>
+    [Fact]
+    public void ADR_ARCH_049_Decision6_NoEndFollowsAnother()
+    {
+        RecoveryOutcome[] ends = [RecoveryOutcome.TookEffect, RecoveryOutcome.DidNotTakeEffect, RecoveryOutcome.Stopped, RecoveryOutcome.Cancelled];
+        foreach (var (first, second) in ends.SelectMany(_ => ends, (first, second) => (first, second)))
+        {
+            var account = Holding(Phone, Address);
+            var recovery = Ask(account, [Phone], false, null, Address.NormalizedValue);
+            EndAny(first, recovery.DueAt);
+
+            Assert.Equal(
+                "IDENTITY.RECOVERY.NOT_PENDING",
+                Assert.Throws<BusinessRuleViolationException>(() => EndAny(second, recovery.DueAt.AddDays(1))).Code);
+            Assert.Equal((first, recovery.DueAt), (recovery.Outcome!.Value, recovery.EndedAt));
+
+            void EndAny(RecoveryOutcome outcome, DateTimeOffset at)
+            {
+                if (outcome is RecoveryOutcome.TookEffect or RecoveryOutcome.DidNotTakeEffect)
+                    End(recovery, outcome == RecoveryOutcome.TookEffect, at);
+                else
+                    EndByAPerson(recovery, account, outcome, at);
+            }
+        }
+    }
+
+    /// <summary>ADR-ARCH-049 decision 2: with any contact it keeps, not the requester's alone; never with another.</summary>
+    [Theory]
+    [InlineData("the requester's", true)]
+    [InlineData("another kept", true)]
+    [InlineData("removed", false)]
+    [InlineData("not held", false)]
+    [InlineData("unknown", false)]
+    public void ADR_ARCH_049_Decision2_ItIsCancelledOnlyWithAContactItKeeps(string contact, bool kept)
+    {
+        var third = Read("awa@example.org");
+        var account = Holding(Phone, Address, third);
+        var recovery = Ask(account, [Phone], false, Other, Address.NormalizedValue);
+        var signedInWith = contact switch
+        {
+            "the requester's" => Address.NormalizedValue,
+            "another kept" => third.NormalizedValue,
+            "removed" => Phone.NormalizedValue,
+            "not held" => Other.NormalizedValue,
+            _ => null,
+        };
+
+        Assert.Equal(kept, recovery.Keeps(account, signedInWith));
+        var clock = new FakeTimeProvider(RequestedAt.AddDays(1));
+        if (kept)
+        {
+            recovery.Cancel(account, signedInWith, Person, clock);
+            Assert.Equal(RecoveryOutcome.Cancelled, recovery.Outcome);
+            return;
+        }
+
+        Assert.Equal(
+            "IDENTITY.RECOVERY.CANCELLER_CONTACT_NOT_KEPT",
+            Assert.Throws<BusinessRuleViolationException>(() => recovery.Cancel(account, signedInWith, Person, clock)).Code);
+        Assert.Equal((null, null, null), (recovery.Outcome, recovery.EndedAt, recovery.UpdatedAt));
+    }
+
+    [Fact]
+    public void AnotherAccountsContactsAreNotCompared()
+    {
+        var recovery = Ask(Holding(Phone, Address), [Phone], false, null, Address.NormalizedValue);
+
+        Assert.Throws<ArgumentException>(() => recovery.Keeps(Holding(Phone, Address), Address.NormalizedValue));
+    }
+
     /// <summary>Rebuilt from storage, it is what was asked, still pending.</summary>
     [Fact]
     public void AStoredRecoveryIsRebuiltAsAsked()
@@ -219,6 +310,15 @@ public sealed class RecoveryTests
             recovery.TakeEffect(Actor.System, clock);
         else
             recovery.DoNotTakeEffect(Actor.System, clock);
+    }
+
+    private static void EndByAPerson(Recovery recovery, Account account, RecoveryOutcome outcome, DateTimeOffset at)
+    {
+        var clock = new FakeTimeProvider(at);
+        if (outcome == RecoveryOutcome.Stopped)
+            recovery.Stop(Actor.Anonymous, clock);
+        else
+            recovery.Cancel(account, Address.NormalizedValue, Person, clock);
     }
 
     private static string EndRefused(Recovery recovery, bool takesEffect, DateTimeOffset at) =>

@@ -30,7 +30,7 @@ internal sealed class SignInWithCodeBench
     {
         Issuer = new IssueCodeHandler(Clock, Hasher);
         Handler = new SignInWithCodeHandler(
-            _reader, Challenges, new CodeTries(Tries, FakeClientAddress.Peer, new VerifyCodeHandler(Clock, Hasher)), Accounts, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
+            _reader, Challenges, new CodeTries(Tries, FakeClientAddress.Peer, new VerifyCodeHandler(Clock, Hasher)), Accounts, Recoveries, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
     }
 
     public FakeTimeProvider Clock { get; } = new(Start);
@@ -45,6 +45,8 @@ internal sealed class SignInWithCodeBench
     public FakeChallenges Challenges { get; } = new();
 
     public FakeAccounts Accounts { get; } = new();
+
+    public FakeRecoveries Recoveries { get; } = new();
 
     public SignInWithCodeHandler Handler { get; }
 
