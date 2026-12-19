@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -86,7 +86,10 @@ to take, never routed around.
   (ADR-ARCH-045); Cloudflare Turnstile (ADR-ARCH-055 decision 1). None of them is a guarantor of a
   rule: each rule is held by the identity service (ADR-ARCH-042 decision 3).
 - **Transactions.** Each operation of §3 and each scheduled effect of §5 is one unit of work of
-  Identity; TSK-9 takes two (the console's request, then the requester's page), and a recovery's
+  Identity, with two exceptions: TSK-9 takes two (the console's request, then the requester's page),
+  and the signed-in code request of §3.2 has steps outside its recording, its one unit of work that
+  writes: before it, a check always rolled back and Siteverify in no unit of work; after its commit,
+  the send and, when the provider definitely refuses the code, its withdrawal. A recovery's
   effect is the scheduler's, apart from its request. No transaction spans
   two modules (ADR-ARCH-031 §3); a recovery's effect is one transaction of Identity that reads one
   Access function (ADR-ARCH-054, Consequences).
@@ -250,9 +253,9 @@ that changes nothing.
 | Add a contact | `POST /api/v1/me/contacts` | `code` for the new contact | 201: the contact; also when the account already holds it, nothing added (#276) | 403 "Stronger authentication is required." (the account has a factor and no proof); 409 "The contact belongs to another account." (after a correct code only; INV-ACCESS-10) |
 | Remove a contact | `POST /api/v1/me/contacts/removals` | `contact`; its `code`, or a factor proof | 204; also when the account does not hold the contact, nothing removed (#277) | 409 "The last contact cannot be removed." (BP002-R4); 403 "The contact must be proved." (neither its code nor a proof) |
 | Change a contact | `POST /api/v1/me/contacts/changes` | `former`: the contact removed, and its code unless a proof is given; `new`: the new contact's code; with a factor, one `changeContact` proof whose target is the new contact, which serves both the addition and the removal | 200: the contacts; also when the account holds `former` and `new` is already held or equal to `former`, nothing changed (#277) | As adding and removing; 403 "The contact must be proved." also when the account does not hold `former` (#277); one operation (TSK-4) |
-| Register the factor | `POST /api/v1/me/factor` | `codes`: one for every contact of the account | 201: the ten codes, shown once (ADR-ARCH-048 decision 1) | 409 "The account already has a stronger factor."; 403 "Every contact must be proved." |
-| Replace the factor | `PUT /api/v1/me/factor` | a factor proof, or `codes` for every contact | 200: ten new codes; the former voided, and every other unused factor proof of the account, of every session (#280) | 403 "Stronger authentication or every contact is required."; then 409 "The account has no stronger factor.", with a code for every contact or a proof that serves (#280) |
-| Remove the factor | `DELETE /api/v1/me/factor` | as replacing | 204; the proofs voided as replacing (#280) | as replacing |
+| Register the factor | `POST /api/v1/me/factor` | `codes`: one for every contact of the account, at most 10 pairs (ADR-ARCH-078) | 201: the ten codes, shown once (ADR-ARCH-048 decision 1) | 422 for `codes`, "At most 10 codes are accepted.", above 10 pairs, none of them read (ADR-ARCH-078); 409 "The account already has a stronger factor."; 403 "Every contact must be proved." |
+| Replace the factor | `PUT /api/v1/me/factor` | a factor proof, or `codes` for every contact, at most 10 pairs (ADR-ARCH-078) | 200: ten new codes; the former voided, and every other unused factor proof of the account, of every session (#280) | 422 for `codes` above 10 pairs, as registering (ADR-ARCH-078); 403 "Stronger authentication or every contact is required."; then 409 "The account has no stronger factor.", with a code for every contact or a proof that serves (#280) |
+| Remove the factor | `DELETE /api/v1/me/factor` | as replacing, at most 10 pairs included | 204; the proofs voided as replacing (#280) | as replacing, the 422 for `codes` included |
 | Ask for a self-service recovery | `POST /api/v1/me/recoveries` | `removes`: contacts and/or `factor`; optionally `new`: a contact and its code | 202: when due (ADR-ARCH-049 decision 1) | 409 "A recovery of this account is pending." (with how to stop it, §7 screen texts); 409 "The recovery would leave no contact."; 403 "The recovery must be asked with a contact it keeps." (BP002-R9); 403 "Stronger authentication is required." (it adds a contact and the account keeps its factor, BP002-R8); 409 "The new contact cannot be used." (its account has a profile, BP002-R14, ADR-ARCH-054 decision 2); 429 the wait of ADR-ARCH-056 decision 1 |
 | Cancel one's recovery | `DELETE /api/v1/me/recoveries/pending` | — | 204: stopped, notified | 409 "The recovery has already taken effect." when the requester's recovery took effect meanwhile, the application showing « Récupération déjà effectuée » of §7 (TSK-7 Errors); 404 "There is no recovery to cancel." otherwise; 403 "The recovery must be cancelled with a contact it keeps." (ADR-ARCH-049 decision 2) |
 | Sign out of this device | `DELETE /api/v1/me/sessions/current` | — | 204 | — |
@@ -262,7 +265,9 @@ A refusal writes nothing of the operation. It writes only what the ADRs count: a
 failure (ADR-ARCH-047 decision 1), a failed factor proof's counts (ADR-ARCH-047 decision 3) and a
 code request's time (ADR-ARCH-046 decision 4), in the same unit of work, committed with the refusal.
 A wrong code is also counted against the client address (ADR-ARCH-076), in the identity host's
-memory, outside the unit of work: that count stands when the unit of work rolls back.
+memory, outside the unit of work: that count stands when the unit of work rolls back. A refused
+registration, replacement or removal of the factor leaves no challenge row it created, except the one
+its wrong code is counted on (ADR-ARCH-078).
 Adding a contact already held, removing one not held, and changing a `former` not held or to a `new`
 already held are answered after the codes and proofs are checked; each such answer uses no code and no
 proof, sends no notice, and writes only the return to zero of the failure count of each contact whose
@@ -797,6 +802,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-072: `.claude-context/context/decisions/architecture/ADR-ARCH-072-a-redeemed-refresh-token-kept-until-it-expires.md`
 - ADR-ARCH-076: `.claude-context/context/decisions/architecture/ADR-ARCH-076-code-tries-per-client-address.md`
 - ADR-ARCH-077: `.claude-context/context/decisions/architecture/ADR-ARCH-077-notices-with-a-stop-link.md`
+- ADR-ARCH-078: `.claude-context/context/decisions/architecture/ADR-ARCH-078-code-pairs-per-factor-request.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

@@ -92,6 +92,24 @@ public sealed class RecoveryPendingTests
         Assert.Equal(0, _notices.Sends);
     }
 
+    /// <summary>
+    /// Too many pairs on the factor's routes are a fault of the body, answered before the pending recovery is read
+    /// (contract.md §3.2, the order of checks; ADR-ARCH-078).
+    /// </summary>
+    [Fact]
+    public async Task TooManyPairsAreAnsweredBeforeThePendingRecovery()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _recoveries.PendingFrom = 1;
+        ReceivedContactCode[] pairs = [.. Enumerable.Range(0, 11).Select(index => new ReceivedContactCode($"awa.{index}@example.ci", WrongCode))];
+
+        Assert.IsType<RegisterFactorOutcome.TooManyCodes>(await Registration().RegisterAsync(pairs, token, token));
+        Assert.IsType<ChangeFactorOutcome.TooManyCodes>(await FactorChanges().ChangeAsync(FactorChange.Replace, pairs, token, token));
+        Assert.IsType<ChangeFactorOutcome.TooManyCodes>(await FactorChanges().ChangeAsync(FactorChange.Remove, pairs, token, token));
+
+        Assert.Equal(0, _recoveries.Reads);
+    }
+
     /// <summary>A session that ended outranks the pending recovery: no outcome, so 401.</summary>
     [Theory]
     [InlineData(1)]

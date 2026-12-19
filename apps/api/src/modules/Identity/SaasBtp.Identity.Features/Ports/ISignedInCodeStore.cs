@@ -12,8 +12,11 @@ namespace SaasBtp.Identity.Features.Ports;
 /// <see cref="CheckAsync"/> runs before Siteverify, only for a request that carries a token: (b) the contact's
 /// challenge, (e) the caller's account <c>for share</c> and its contacts, (g) the caller's session
 /// <c>for share</c> (ADR-ARCH-057 decision 5: "a signed-in code request locks (b) before it reads the
-/// account"), and it is always rolled back. It writes nothing and decides nothing but whether Siteverify is
-/// called (the maintainer's direction of 2026-12-14 at 19:50 on #276).
+/// account"), and it is always rolled back. It writes nothing. For the code request, it answers the 409 of a
+/// pending recovery of the account (BP002-R12, #281), and otherwise decides only whether Siteverify is called, for a
+/// contact the account does not hold (the maintainer's direction of 2026-12-14 at 19:50 on #276). The sign-in pages'
+/// creation flow reads it too, before it adds the second contact, to end when the session has ended or the account
+/// already holds the contact (#319).
 /// </para>
 /// <para>
 /// <see cref="RecordAsync"/> is the operation's one unit of work, which takes every decision of the request
@@ -43,7 +46,11 @@ internal interface ISignedInCodeStore
     /// <param name="person">The caller.</param>
     /// <param name="contact">The contact, read by <see cref="ContactReader.Read"/>.</param>
     /// <param name="cancellationToken">The request's cancellation.</param>
-    /// <returns>What the check read; it decides only whether Siteverify is called.</returns>
+    /// <returns>
+    /// What the check read. For the code request, <see cref="ContactCheck.RecoveryPending"/> is answered 409 and any
+    /// other value decides only whether Siteverify is called; the creation flow ends on
+    /// <see cref="ContactCheck.SessionEnded"/> and on <see cref="ContactCheck.Held"/> (#319).
+    /// </returns>
     Task<ContactCheck> CheckAsync(SignedInPerson person, Contact contact, CancellationToken cancellationToken = default);
 
     /// <summary>The recording of a code for <paramref name="contact"/>, the request's one unit of work.</summary>

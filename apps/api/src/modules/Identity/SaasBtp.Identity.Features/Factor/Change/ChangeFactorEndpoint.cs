@@ -17,7 +17,7 @@ namespace SaasBtp.Identity.Features.Factor.Change;
 /// a proof of the factor for that operation or a code for every contact (contract.md §3.2; #280): 200 with the ten new
 /// codes, <c>Cache-Control: no-store</c> and no <c>Location</c>, or 204; 403 without a proof that serves and without a
 /// code for every contact; 409 when the account has no factor and every contact is proved, or a proof serves (the
-/// maintainer's direction on #280); 422 naming the first
+/// maintainer's direction on #280); 422 naming <c>codes</c> above the maximum of pairs (ADR-ARCH-078), or the first
 /// faulty pair's code by its position, 410 for an expired or replaced code, 429 with <c>Retry-After</c> for a lock, each
 /// as at sign-in; 400 for a body it cannot read; the answers of every signed-in operation (<see cref="SignedInEndpoint"/>).
 /// </summary>
@@ -135,6 +135,13 @@ internal static class ChangeFactorEndpoint
                     {
                         [string.Create(CultureInfo.InvariantCulture, $"codes[{wrong.Index}].code")] = [AddContactEndpoint.WrongCodeMessage],
                     })
+                {
+                    Status = StatusCodes.Status422UnprocessableEntity,
+                });
+
+            case ChangeFactorOutcome.TooManyCodes:
+                return TypedResults.Problem(new HttpValidationProblemDetails(
+                    new Dictionary<string, string[]>(StringComparer.Ordinal) { ["codes"] = [EveryContactCodes.TooManyMessage] })
                 {
                     Status = StatusCodes.Status422UnprocessableEntity,
                 });
