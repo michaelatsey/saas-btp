@@ -14,7 +14,7 @@ expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); 
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 
 P="$W/dv2"; L="$W/runs"; G="$W/gh"; mkdir -p "$P" "$L" "$G/posts" "$W/bin"
-printf '{"attempts_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}\n' > "$W/bounds.json"
+printf '{"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}\n' > "$W/bounds.json"
 echo '[]' > "$G/timeline.json"; echo '[]' > "$G/comments.json"
 # The stub answers the calls run-record.sh and attempts.sh make, from files in $G.
 cat > "$W/bin/gh" <<STUB

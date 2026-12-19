@@ -6,7 +6,11 @@
 #     (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved #<issue>);
 #   - a declared stop on the issue (declare-stop.sh), whatever its reason except "attempts"
 #     and "reviewer-unavailable": a reviewer that could not run is a fault of the tooling,
-#     not of the run (issue #445).
+#     not of the run (issue #445);
+#   - a declared stop with reason "main-moved", beyond the first
+#     main_moved_free_stops_per_issue of them: a rebase conflict at step 9 comes from merges
+#     by others, not from the run, but an issue must not be relaunched without end on it
+#     (issue #465).
 #
 # The limit is attempts_per_issue plus the attempts the maintainer granted on the issue
 # (issue #388): a comment whose first line is exactly "Run attempts granted: <n>", n a
@@ -49,6 +53,8 @@ case "$issue" in ''|*[!0-9]*) die "issue must be a number: $issue" ;; esac
 
 limit="$(jq -er '.attempts_per_issue | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
   || die "cannot read a positive attempts_per_issue from $BOUNDS"
+free_moved="$(jq -er '.main_moved_free_stops_per_issue | select(type == "number" and . >= 0 and . == floor)' "$BOUNDS" 2>/dev/null)" \
+  || die "cannot read a non-negative integer main_moved_free_stops_per_issue from $BOUNDS"
 
 closed_prs="$(jq -r --arg repo "$repo" --arg n "$issue" '
   [ .[] | select(.event == "cross-referenced")
@@ -62,6 +68,12 @@ stops="$(jq -r '
   [ .[] | (.body // "") | split("\n")[0] | sub("\r$"; "")
         | select(test("^Run stopped: (duration|codex-review|review|decision|failure)$")) ] | length' <<<"$comments")" \
   || die "unreadable comments"
+moved="$(jq -r '
+  [ .[] | (.body // "") | split("\n")[0] | sub("\r$"; "")
+        | select(. == "Run stopped: main-moved") ] | length' <<<"$comments")" \
+  || die "unreadable comments"
+free=$(( moved < free_moved ? moved : free_moved ))
+stops=$(( stops + moved - free ))
 
 grants="$(jq -r '
   [ .[] | { line: ((.body // "") | split("\n")[0] | sub("\r$"; "")), who: (.author_association // "") }
@@ -75,5 +87,5 @@ prs=0; [ -n "$closed_prs" ] && prs=$(wc -w <<<"$closed_prs")
 total=$(( prs + stops ))
 base="$limit"; limit=$(( base + granted ))
 note=""; [ "$ignored" -eq 0 ] || note="; ignored grants: $ignored (not posted by the repository's owner, or malformed)"
-echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops); limit $limit (attempts_per_issue $base in .claude/run-bounds.json, granted by the maintainer: $granted)$note"
+echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops; main-moved stops: $moved, not counted: $free (main_moved_free_stops_per_issue $free_moved in .claude/run-bounds.json)); limit $limit (attempts_per_issue $base in .claude/run-bounds.json, granted by the maintainer: $granted)$note"
 [ "$total" -lt "$limit" ] || exit 9
