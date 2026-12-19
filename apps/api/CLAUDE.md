@@ -224,6 +224,13 @@ project in a deployment:
   relying party is `Messages__IdentityOrigin`'s host; with the `Messages` group unset, every anonymous console
   endpoint answers 500 with no body and logs a Warning naming it, and `GET /console` and `POST /console/sign-out`
   answer 401, since no sign-in can start.
+- The stop page (ADR-ARCH-049 decisions 3 and 4, ADR-ARCH-080, #284) is served at `GET /stop`, with its one script
+  `GET /stop/page.js` and its JSON posts `POST /stop/notice`, `POST /stop/code` and `POST /stop`: anonymous,
+  unversioned and absent from the OpenAPI document. A stop link carries its secret in the fragment, and the script
+  posts it in a body of at most 4 KB: never put it in a path, a query or a log. Neither Turnstile, the daily ceilings,
+  a contact's lock nor the client address's limits apply to it. An accepted stop code counts in the day's SMS notices;
+  one whose count cannot be written logs an Error naming the notice and the provider's message. With the `Messages`
+  group unset, each of them answers 500 with no body and logs a Warning naming it.
 - The maintainer creates an operator account with the host's own binary, which serves nothing then:
   `dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- create-operator "<display name>"` locally, or
   `docker exec <container> dotnet SaasBtp.Identity.dll create-operator "<display name>"` in a running
@@ -235,7 +242,8 @@ project in a deployment:
   in a deployment, and checks them when the host starts, naming the setting and never its value:
   - `Messages__PlatformName`, `Messages__OperatorPhone`, `Messages__OperatorEmail` and
     `Messages__IdentityOrigin`: the placeholders of contract.md section 7 (`{nom}` at most 12
-    characters, `{tél}` in E.164, `{e-mail}`) and the identity host's `https` origin. Not secrets.
+    characters, `{tél}` in E.164, `{e-mail}`) and the identity host's `https` origin, at most 22
+    characters with its scheme, so that a stop link holds in an SMS (ADR-ARCH-080). Not secrets.
     `Messages__OperatorPhone` and `Messages__OperatorEmail` are the operator's contact information
     (ADR-ARCH-050 decision 1), the one source for the notices and for the sign-in pages:
     `GET /api/v1/operator` answers them anonymously as `phone` and `email` (#393). With the group

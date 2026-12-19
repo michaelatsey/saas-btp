@@ -229,14 +229,7 @@ internal sealed class NoticeStore(
             }
 
             var acceptedAt = accepted.AcceptedAt.ToUniversalTime();
-            var channel = CodeRouteConverter.ToToken(claim.RecipientKind);
-            var inserted = await context.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                insert into identity.notice_sends (id, notice_id, channel, provider_message_id, accepted_at)
-                values ({Guid.CreateVersion7(clock.GetUtcNow())}, {claim.Id}, {channel}, {accepted.Sent.ProviderMessageId}, {acceptedAt})
-                on conflict (provider_message_id) do nothing
-                """,
-                cancellationToken).ConfigureAwait(false);
+            var counts = await InsertSendAsync(claim.Id, claim.RecipientKind, accepted.Sent, acceptedAt, cancellationToken).ConfigureAwait(false);
             await context.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                 update identity.notices set
@@ -246,7 +239,7 @@ internal sealed class NoticeStore(
                 """,
                 cancellationToken).ConfigureAwait(false);
 
-            if (inserted == 1 && claim.RecipientKind == ContactKind.Phone)
+            if (counts)
             {
                 var day = DailyCeilingStore.DayOf(acceptedAt);
                 smsByDay[day] = smsByDay.GetValueOrDefault(day) + 1;
@@ -254,23 +247,26 @@ internal sealed class NoticeStore(
         }
 
         foreach (var (day, count) in smsByDay)
-        {
-            await context.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                insert into identity.daily_notice_counts (id, day, sms_count) values ({Guid.CreateVersion7(clock.GetUtcNow())}, {day}, 0)
-                on conflict (day) do nothing
-                """,
-                cancellationToken).ConfigureAwait(false);
-            await context.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                update identity.daily_notice_counts set
-                  sms_count = sms_count + {count},
-                  reached_at = case when reached_at is null and sms_count + {count} > {DailySmsThreshold} then {now} else reached_at end,
-                  threshold = case when reached_at is null and sms_count + {count} > {DailySmsThreshold} then {DailySmsThreshold} else threshold end
-                where day = {day}
-                """,
-                cancellationToken).ConfigureAwait(false);
-        }
+            await CountSmsAsync(day, count, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records, as <see cref="RecordAsync(IReadOnlyList{ValueTuple{ClaimedNotice, AcceptedSend}}, CancellationToken)"/>
+    /// records a notice's, the acceptance of a stop code of the notice <paramref name="noticeId"/> (#284, ADR-ARCH-080):
+    /// the notice locked, its send inserted once per provider identifier, and an SMS inserted counted on the UTC day of its
+    /// acceptance, the day's count taken last. The notice itself is left as it is: a code accepted says nothing of the
+    /// notice's own send, which is still retried when it has none.
+    /// </summary>
+    public async Task RecordStopCodeAsync(
+        Guid noticeId, ContactKind channel, Features.Ports.SentMessage sent, DateTimeOffset acceptedAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sent);
+        await sql.SqlQueryAsync<Guid>(
+            $"""select id as "Value" from identity.notices where id = {noticeId} for update""",
+            cancellationToken).ConfigureAwait(false);
+        var at = acceptedAt.ToUniversalTime();
+        if (await InsertSendAsync(noticeId, channel, sent, at, cancellationToken).ConfigureAwait(false))
+            await CountSmsAsync(DailyCeilingStore.DayOf(at), 1, DailyCeilingStore.Now(clock), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Whether any operator alert is due, claimed or not; read without a lock.</summary>
@@ -468,6 +464,43 @@ internal sealed class NoticeStore(
         return secret;
     }
 
+    /// <summary>
+    /// Inserts a send of the notice, once per provider identifier, and returns whether the day's count takes it: an SMS
+    /// whose row this call inserted.
+    /// </summary>
+    private async Task<bool> InsertSendAsync(
+        Guid noticeId, ContactKind channel, Features.Ports.SentMessage sent, DateTimeOffset acceptedAt, CancellationToken cancellationToken)
+    {
+        var inserted = await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            insert into identity.notice_sends (id, notice_id, channel, provider_message_id, accepted_at)
+            values ({Guid.CreateVersion7(clock.GetUtcNow())}, {noticeId}, {CodeRouteConverter.ToToken(channel)}, {sent.ProviderMessageId}, {acceptedAt})
+            on conflict (provider_message_id) do nothing
+            """,
+            cancellationToken).ConfigureAwait(false);
+        return inserted == 1 && channel == ContactKind.Phone;
+    }
+
+    /// <summary>Adds <paramref name="count"/> SMS to the count of <paramref name="day"/>, the last lock of its unit of work.</summary>
+    private async Task CountSmsAsync(DateOnly day, int count, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            insert into identity.daily_notice_counts (id, day, sms_count) values ({Guid.CreateVersion7(clock.GetUtcNow())}, {day}, 0)
+            on conflict (day) do nothing
+            """,
+            cancellationToken).ConfigureAwait(false);
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            update identity.daily_notice_counts set
+              sms_count = sms_count + {count},
+              reached_at = case when reached_at is null and sms_count + {count} > {DailySmsThreshold} then {now} else reached_at end,
+              threshold = case when reached_at is null and sms_count + {count} > {DailySmsThreshold} then {DailySmsThreshold} else threshold end
+            where day = {day}
+            """,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The recipient's kind as <c>identity.contacts</c> stores it (<see cref="ContactKindConverter"/>'s tokens).</summary>
     private static string RecipientToken(ContactKind kind) => kind switch
     {
@@ -476,7 +509,8 @@ internal sealed class NoticeStore(
         _ => throw new InvalidOperationException($"The contact kind {kind} has no stored token."),
     };
 
-    private static ContactKind RecipientKindOf(string token) => token switch
+    /// <summary>The recipient's kind of a stored token.</summary>
+    internal static ContactKind RecipientKindOf(string token) => token switch
     {
         "phone" => ContactKind.Phone,
         "email" => ContactKind.Email,

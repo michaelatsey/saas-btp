@@ -36,6 +36,7 @@ using SaasBtp.Identity.Adapters.Persistence.TurnstileTokens;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Identity.Adapters.SignIn;
 using SaasBtp.Identity.Adapters.SignIn.Pages;
+using SaasBtp.Identity.Adapters.StopPage;
 using SaasBtp.Identity.Adapters.Turnstile;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
@@ -204,10 +205,11 @@ public static class IdentityModule
         services.AddFeatures();
 
         // The check page's ports (#317): its return URIs and the widget's site key, each read from the configuration
-        // at each use, so that the host starts without them, and its rendering (ADR-ARCH-071). The sign-in pages read
-        // the same site key. Nothing else registers any of them.
+        // at each use, so that the host starts without them, and its rendering (ADR-ARCH-071); the stop page's rendering
+        // (#284) needs neither. The sign-in pages read the same site key. Nothing else registers any of them.
         services.AddSingleton<ICheckReturnUris>(new ConfiguredCheckReturnUris(configuration));
         services.AddSingleton<ICheckPageRenderer, RazorCheckPageRenderer>();
+        services.AddSingleton<IStopPageRenderer, RazorStopPageRenderer>();
         services.AddSingleton<ITurnstileWidget>(new TurnstileWidget(configuration));
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
@@ -239,8 +241,8 @@ public static class IdentityModule
     /// Maps the routes of the Identity module's slices, each explicitly: under <c>/api/v1</c>, the group of
     /// the OpenAPI document <c>v1</c>, the anonymous ones of contract.md §3.1, each declared so, and the
     /// signed-in ones of its §3.2, which the host's fallback policy protects (ADR-ARCH-057 decision 3); and,
-    /// unversioned, anonymous and absent from the document, the Turnstile check page (#317) and the sign-in pages in
-    /// the pass-through of OpenIddict's authorization endpoint (#318). The host maps them in every run, the generation of its
+    /// unversioned, anonymous and absent from the document, the Turnstile check page (#317), the stop page of a pending
+    /// recovery's notice (#284) and the sign-in pages in the pass-through of OpenIddict's authorization endpoint (#318). The host maps them in every run, the generation of its
     /// OpenAPI document included, where the module is not registered.
     /// </summary>
     /// <param name="endpoints">The identity host's root route builder.</param>
@@ -253,6 +255,7 @@ public static class IdentityModule
         endpoints.MapCheckPage();
         endpoints.MapOperatorConsole();
         endpoints.MapDeliveryStatuses();
+        endpoints.MapStopPage();
         return endpoints.MapPassThrough();
     }
 
@@ -326,7 +329,7 @@ public static class IdentityModule
         // A recovery's effect: its bounded unit of work, its advisory lock and the sessions it ends (#282). Nothing
         // else registers it.
         services.AddScoped<IRecoveryEffectStore, RecoveryEffectStore>();
-        // The unit of work of a stop by someone who is not signed in (#283). Nothing else registers it.
+        // The unit of work of a stop by someone who is not signed in, at sign-in (#283) or from a notice (#284). Nothing else registers it.
         services.AddScoped<IRecoveryStopStore, RecoveryStopStore>();
 
         // The accepted Turnstile tokens (ADR-ARCH-055 decision 1) and the daily ceiling counts (decision
@@ -376,6 +379,8 @@ public static class IdentityModule
         // Nothing else registers it.
         services.AddScoped<NoticeStore>();
         services.AddScoped<INotices, Notices.Notices>();
+        // The stop page's view of the notices with a stop link, and its tries (#284, ADR-ARCH-080). Nothing else registers it.
+        services.AddScoped<INoticeStopStore, NoticeStopStore>();
 
         // The providers' delivery status callbacks (#265, ADR-ARCH-075): each verified by its provider's reader, which
         // reads only settings, and recorded by the store, which reads nothing. Registered with the persistence only,

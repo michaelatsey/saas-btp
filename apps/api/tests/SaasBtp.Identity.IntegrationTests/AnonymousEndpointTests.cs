@@ -32,6 +32,10 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/delivery-statuses/sms",
         "/health/live",
         "/health/ready",
+        "/stop",
+        "/stop/code",
+        "/stop/notice",
+        "/stop/page.js",
     ];
 
     private static readonly string[] Person =
@@ -131,6 +135,12 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             // The providers' callbacks, with no callback secret on this host: refused, never challenged (#265).
             (HttpMethod.Post, "/delivery-statuses/sms", HttpStatusCode.Forbidden),
             (HttpMethod.Post, "/delivery-statuses/email", HttpStatusCode.Forbidden),
+            // The stop page, its script, and its posts with no body: never challenged (#284).
+            (HttpMethod.Get, "/stop", HttpStatusCode.OK),
+            (HttpMethod.Get, "/stop/page.js", HttpStatusCode.OK),
+            (HttpMethod.Post, "/stop/notice", HttpStatusCode.BadRequest),
+            (HttpMethod.Post, "/stop/code", HttpStatusCode.BadRequest),
+            (HttpMethod.Post, "/stop", HttpStatusCode.BadRequest),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
         ];

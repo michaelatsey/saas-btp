@@ -145,14 +145,20 @@ public sealed partial class StopLinkNoticeTests(IdentityDatabase database)
     }
 
     /// <summary>
-    /// A host whose origin leaves no room for the secret in the 50 characters: the send fails before any provider, is
-    /// counted and retried, and its log holds no secret.
+    /// A host without the <c>Messages</c> settings, and so with no origin to make the link from (an origin with no room for
+    /// the secret is refused at start, ADR-ARCH-080): the send fails before any provider, is counted and retried, and its
+    /// log holds no secret.
     /// </summary>
     [Fact]
     public async Task ADR_ARCH_077_ALinkThatCannotBeBuiltIsAFailedSendLoggedWithoutItsSecret()
     {
         await using var bench = await StartAsync(
-            database, edit: settings => settings["Messages:IdentityOrigin"] = "https://identite.plateforme1.ci");
+            database,
+            edit: settings =>
+            {
+                foreach (var setting in settings.Keys.Where(key => key.StartsWith("Messages:", StringComparison.Ordinal)).ToList())
+                    settings.Remove(setting);
+            });
         var account = await bench.SeedAccountAsync(Phone);
 
         await using (var recorded = await bench.RecordAsync(account, [Phone], Notice, Recovery))

@@ -99,7 +99,7 @@ public sealed class MessageSettingsTests
 
     [Theory]
     [InlineData("https://id.saasbtp.ci")]
-    [InlineData("https://id.saasbtp.ci:8443")]
+    [InlineData("https://id.btp.ci:8443")]
     [InlineData("https://localhost:5081")]
     public void BP002_Contract3_TheIdentityOriginIsAnHttpsOriginInItsCanonicalForm(string origin)
     {
@@ -128,6 +128,24 @@ public sealed class MessageSettingsTests
 
         Assert.True(settings.IsFailure, $"'{origin}' was accepted.");
         Assert.Same(MessageErrors.InvalidSettings, settings.Error);
+    }
+
+    /// <summary>
+    /// The stop link holds 50 characters, <c>/stop#</c> and the 22 of its secret included, so the origin at most 22
+    /// (contract.md section 7; ADR-ARCH-077 decision 4; #284): on the longest accepted, every secret's link is built.
+    /// </summary>
+    [Fact]
+    public void ADR_ARCH_077_Decision4_AnOriginTooLongForAStopLinkIsRefused()
+    {
+        const string Longest = "https://sso.saasbtp.ci";
+        Assert.Equal((22, 22), (StopLink.MaxOriginLength, Longest.Length));
+
+        var settings = MessageSettings.Create(Name, Phone, Email, Longest);
+        Assert.Equal(StopLink.MaxLength, StopLink.Create($"{Longest}/stop#{StopSecret.Draw().Text}", settings.Value).Value.Value.Length);
+
+        var refused = MessageSettings.Create(Name, Phone, Email, "https://sso2.saasbtp.ci");
+        Assert.True(refused.IsFailure);
+        Assert.Same(MessageErrors.InvalidSettings, refused.Error);
     }
 
     [Theory]

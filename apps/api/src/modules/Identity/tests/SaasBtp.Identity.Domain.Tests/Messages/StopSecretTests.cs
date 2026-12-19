@@ -38,5 +38,29 @@ public sealed class StopSecretTests
     }
 
     [Fact]
+    public void ADR_ARCH_077_Decision4_ADrawnSecretIsReadBack()
+    {
+        var secret = StopSecret.Draw();
+
+        Assert.True(StopSecret.TryRead(secret.Text, out var read));
+        Assert.Equal(secret, read);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Vh3kR9qLx2Pm7TzW4nBc8")]
+    [InlineData("Vh3kR9qLx2Pm7TzW4nBc8AA")]
+    [InlineData("Vh3kR9qLx2Pm7TzW4nBc8=")]
+    [InlineData("Vh3kR9qLx2Pm7TzW4nBc+/")]
+    [InlineData("Vh3kR9qLx2Pm7TzW4nBc8\u00e9")]
+    [InlineData(" Vh3kR9qLx2Pm7TzW4nBc8")]
+    public void ADR_ARCH_077_Decision4_AnythingElseIsNoSecret(string? text)
+    {
+        Assert.False(StopSecret.TryRead(text, out var read));
+        Assert.Null(read);
+    }
+
+    [Fact]
     public void ADR_ARCH_057_Decision10_ItIsNeverPrinted() => Assert.Equal("***", StopSecret.Draw().ToString());
 }

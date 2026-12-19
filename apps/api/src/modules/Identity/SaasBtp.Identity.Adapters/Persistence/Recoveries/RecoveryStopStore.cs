@@ -3,13 +3,13 @@ using SaasBtp.Identity.Features.Ports;
 
 namespace SaasBtp.Identity.Adapters.Persistence.Recoveries;
 
-/// <summary><see cref="IRecoveryStopStore"/> on the scope's unit of work (#283).</summary>
+/// <summary><see cref="IRecoveryStopStore"/> on the scope's unit of work (#283, #284).</summary>
 internal sealed class RecoveryStopStore(ITransactionalUnitOfWork unitOfWork) : IRecoveryStopStore
 {
     /// <inheritdoc />
     public Task<TOutcome> InUnitOfWorkAsync<TOutcome>(
         Func<CancellationToken, Task<TOutcome>> operation, CancellationToken cancellationToken = default)
-        where TOutcome : class
+        where TOutcome : class?
     {
         ArgumentNullException.ThrowIfNull(operation);
 

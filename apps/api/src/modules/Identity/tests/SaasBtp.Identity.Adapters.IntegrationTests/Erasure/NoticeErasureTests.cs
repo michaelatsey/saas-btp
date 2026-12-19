@@ -51,7 +51,7 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
 
         await RunAsync();
 
-        Assert.Equal(["notice", "secret", "send", "status"], await HeldAsync(notice));
+        Assert.Equal(["notice", "secret", "send", "status", "stop"], await HeldAsync(notice));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
         {
             await holder.IdsAsync("select id from identity.notices where id = @id for update", ("id", notice.Id));
             await RunAsync();
-            Assert.Equal(4, (await HeldAsync(notice)).Count);
+            Assert.Equal(5, (await HeldAsync(notice)).Count);
         }
 
         await RunAsync();
@@ -172,7 +172,7 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
         await RunJobAsync(module, nameof(DeliveryStatusErasureJob));
     }
 
-    /// <summary>Writes the notice with one send, one stop secret and one status of its message, received long ago unless said.</summary>
+    /// <summary>Writes the notice with one send, one stop secret, its stop page's tries and one status of its message, received long ago unless said.</summary>
     private async Task<Inserted> InsertAsync(Row row, DateTimeOffset? statusReceivedAt = null)
     {
         var inserted = new Inserted(Guid.CreateVersion7(), NewMessage());
@@ -188,6 +188,8 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
             values (@send, @id, 'sms', @message, @recorded);
             insert into identity.notice_stop_secrets (id, notice_id, secret_sha256, issued_at)
             values (@secret, @id, sha256(convert_to(@message, 'UTF8')), @recorded);
+            insert into identity.notice_stops (id, notice_id, codes_sent, replaced_codes, factor_failures)
+            values (@stop, @id, 0, '[]'::jsonb, 0);
             """,
             ("id", inserted.Id),
             ("account", Guid.CreateVersion7()),
@@ -203,7 +205,8 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
             ("alertClaimed", row.AlertClaimedUntil),
             ("send", Guid.CreateVersion7()),
             ("message", inserted.Message),
-            ("secret", Guid.CreateVersion7()));
+            ("secret", Guid.CreateVersion7()),
+            ("stop", Guid.CreateVersion7()));
         await InsertStatusAsync("sms", inserted.Message, statusReceivedAt ?? Earlier);
         return inserted;
     }
@@ -221,7 +224,7 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
             ("event", channel == "email" ? Guid.NewGuid().ToString("N") : null),
             ("received", receivedAt));
 
-    /// <summary>What the store still holds of the notice, sorted: the notice, its send, its secret, its message's status.</summary>
+    /// <summary>What the store still holds of the notice, sorted: the notice, its send, its secret, its message's status, its stop page's tries.</summary>
     private Task<List<string>> HeldAsync(Inserted notice) =>
         database.ReadAsSuperuserAsync(
             """
@@ -229,6 +232,7 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
             union all select 'secret' from identity.notice_stop_secrets where notice_id = @id
             union all select 'send' from identity.notice_sends where notice_id = @id
             union all select 'status' from identity.delivery_statuses where provider_message_id = @message
+            union all select 'stop' from identity.notice_stops where notice_id = @id
             order by 1
             """,
             ("id", notice.Id), ("message", notice.Message));

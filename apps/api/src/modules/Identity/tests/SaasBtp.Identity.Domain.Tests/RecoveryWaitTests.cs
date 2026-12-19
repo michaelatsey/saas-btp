@@ -19,6 +19,22 @@ public sealed class RecoveryWaitTests
     public void ADR_ARCH_056_Decision1_EachStopDoublesTheWaitUpToADay(int stops, int hours) =>
         Assert.Equal(new RecoveryWait(stops + 1, At.AddHours(hours)), RecoveryWait.After(stops, stops == 0 ? null : At.AddDays(-1), At));
 
+    /// <summary>100 stops in a row, each under 30 days after the previous one: 24 hours exactly from the sixth on.</summary>
+    [Fact]
+    public void ADR_ARCH_056_Decision1_TheWaitStaysTwentyFourHoursOverManyStops()
+    {
+        var (wait, at) = (RecoveryWait.After(0, null, At), At);
+        for (var stops = 2; stops <= 100; stops++)
+        {
+            var last = at;
+            at = at.AddDays(30).AddTicks(-1);
+            wait = RecoveryWait.After(wait.Stops, last, at);
+            Assert.Equal(stops, wait.Stops);
+            if (stops >= 6)
+                Assert.Equal(at.AddHours(24), wait.Until);
+        }
+    }
+
     [Fact]
     public void ADR_ARCH_056_Decision1_TheCountStartsAgainThirtyDaysAfterTheLastStop()
     {

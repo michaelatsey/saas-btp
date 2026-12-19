@@ -52,7 +52,7 @@ public sealed partial class MessageRenderingTests
     /// <summary>
     /// The same count through the factories and the renderer, at the maximum a message can reach:
     /// a 25-character masked contact, <c>{ajouts}</c> one masked contact (25, so never cut),
-    /// <c>{retraits}</c> cut to 50, a 50-character link, a 40-character page, settings at their bounds.
+    /// <c>{retraits}</c> cut to 50, a 50-character link, the page on the longest origin, settings at their bounds.
     /// </summary>
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -344,9 +344,9 @@ public sealed partial class MessageRenderingTests
         public static readonly MessageSettings Settings =
             MessageSettings.Create("Plateforme", "+2252722204000", "operateur@sentinel.ci", "https://id.btp.ci").Value;
 
-        /// <summary>Every configured value at its bound, the identity origin leaving room for a 40-character page.</summary>
+        /// <summary>Every configured value at its bound, the identity origin at the 22 characters a stop link leaves it.</summary>
         public static readonly MessageSettings AtMaximumSettings =
-            MessageSettings.Create("Plateforme12", "+498001234567890", "operateurs1@plateforme.ci", "https://identite.plateforme1.ci").Value;
+            MessageSettings.Create("Plateforme12", "+498001234567890", "operateurs1@plateforme.ci", "https://id.btp-abc.com").Value;
 
         public static readonly DateTimeOffset Date = new(2031, 7, 19, 8, 42, 0, TimeSpan.FromHours(2));
 
@@ -390,8 +390,8 @@ public sealed partial class MessageRenderingTests
                 ContactOf("alice@chantiers-abidjan.ci"),
                 Removals.Of([ContactOf("carla@chantiers-abidjan.ci"), ContactOf("dado@chantiers-abidjan.ci")], factorRemoved: true),
                 ContactOf("bruno@chantiers-abidjan.ci"),
-                StopLink.Create("https://identite.plateforme1.ci/stop#" + new string('s', 13), AtMaximumSettings).Value,
-                RequesterPage.Create("https://identite.plateforme1.ci/assisted", AtMaximumSettings).Value);
+                StopLink.Create("https://id.btp-abc.com/stop#" + new string('s', StopSecret.Length), AtMaximumSettings).Value,
+                RequesterPage.Create("https://id.btp-abc.com/assisted", AtMaximumSettings).Value);
         }
 
         public static Inputs Sentinels()

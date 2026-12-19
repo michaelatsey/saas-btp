@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using MicroKit.Domain.ValueObjects;
 
@@ -29,6 +30,18 @@ public sealed class StopSecret : IValueObject, IEquatable<StopSecret>
 
     /// <summary>A new secret, drawn from the system's generator.</summary>
     public static StopSecret Draw() => new(Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(Bytes)));
+
+    /// <summary>
+    /// Reads <paramref name="text"/> as a secret: exactly <see cref="Length"/> characters of the base64url alphabet,
+    /// nothing else (ADR-ARCH-077 decision 4). Whether a notice carries it is not read here.
+    /// </summary>
+    /// <param name="text">The secret as received; null is none.</param>
+    /// <param name="secret">The secret, when <paramref name="text"/> is written as one.</param>
+    public static bool TryRead(string? text, [NotNullWhen(true)] out StopSecret? secret)
+    {
+        secret = text is { Length: Length } && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? new StopSecret(text) : null;
+        return secret is not null;
+    }
 
     /// <inheritdoc />
     public bool Equals(StopSecret? other) => other is not null && string.Equals(_text, other._text, StringComparison.Ordinal);

@@ -27,9 +27,6 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// </remarks>
 internal static partial class ConsoleEndpoint
 {
-    private const string ContentSecurityPolicy =
-        "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-
     /// <summary>The largest body read: a credential is a few kilobytes.</summary>
     private const int MaxBody = 64 * 1024;
 
@@ -132,21 +129,8 @@ internal static partial class ConsoleEndpoint
             result = Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
 
-        Harden(context.Response);
+        HardenedEndpoint.Harden(context.Response);
         await result.ExecuteAsync(context).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The headers every console answer carries (ADR-ARCH-074 decision 7), its refusals by the console's cookie
-    /// schemes before an endpoint runs included.
-    /// </summary>
-    internal static void Harden(HttpResponse response)
-    {
-        var headers = response.Headers;
-        headers.CacheControl = "no-store";
-        headers.ContentSecurityPolicy = ContentSecurityPolicy;
-        headers["Referrer-Policy"] = "no-referrer";
-        headers.XContentTypeOptions = "nosniff";
     }
 
     /// <summary>The body as text, or null past <see cref="MaxBody"/> bytes.</summary>

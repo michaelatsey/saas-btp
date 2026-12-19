@@ -48,7 +48,7 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 internal static partial class DeliverySettings
 {
     public const string MessagesRule =
-        "Messages:PlatformName, Messages:OperatorPhone, Messages:OperatorEmail and Messages:IdentityOrigin must be set, each as contract.md section 7 bounds it (the platform's name, at most 12 characters; the operator's phone number in E.164 and e-mail address; the identity host's https origin), or, outside Production, all left unset.";
+        "Messages:PlatformName, Messages:OperatorPhone, Messages:OperatorEmail and Messages:IdentityOrigin must be set, each as contract.md section 7 bounds it (the platform's name, at most 12 characters; the operator's phone number in E.164 and e-mail address; the identity host's https origin, at most 22, so that a stop link holds in 50), or, outside Production, all left unset.";
 
     public const string TwilioRule =
         "Delivery:Twilio:AccountSid (AC then 32 hexadecimal digits), Delivery:Twilio:ApiKeySid (SK then 32 hexadecimal digits), Delivery:Twilio:ApiKeySecret and Delivery:Twilio:SenderId (1 to 11 ASCII letters, digits and spaces, at least one letter) must be set, or, outside Production, all left unset.";

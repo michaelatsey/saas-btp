@@ -833,7 +833,8 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         /// <summary>The peer address the bench's requests come from; null for the default, <c>203.0.113.9</c>.</summary>
         public IPAddress? From { get; set; }
 
-        public static async Task<Bench> StartAsync(ReadinessDatabase database, int day, (string Route, string Ceiling)? ceilings = null, string? application = null)
+        public static async Task<Bench> StartAsync(ReadinessDatabase database, int day, (string Route, string Ceiling)? ceilings = null, string? application = null,
+            Action<IWebHostBuilder>? configure = null)
         {
             var stub = await ProviderStub.StartAsync(Token);
             var siteverify = new FakeSiteverify();
@@ -847,6 +848,7 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
                     builder.UseSetting("Turnstile:Hostname", Hostname);
                     if (ceilings is { } set)
                         builder.UseSetting($"CodeCeilings:{set.Route}", set.Ceiling);
+                    configure?.Invoke(builder);
                     builder.ConfigureTestServices(services =>
                     {
                         services.AddTransient<IStartupFilter, Peer>();
