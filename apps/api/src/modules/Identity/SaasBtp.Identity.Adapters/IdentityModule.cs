@@ -101,9 +101,11 @@ public static class IdentityModule
     /// never exchanged (ADR-ARCH-059 decision 4), then, unless it failed in that run, OpenIddict's pruning
     /// (ADR-ARCH-053 decision 6, in batches that skip the rows another transaction holds, ADR-ARCH-061
     /// decision 4), then the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
-    /// (ADR-ARCH-062), the notices' retries and their operator alerts (#275, ADR-ARCH-066), and the
+    /// (ADR-ARCH-062), the effects of the recoveries whose delay has passed (#282), the notices' retries and
+    /// their operator alerts (#275, ADR-ARCH-066), and the
     /// pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
-    /// <c>AddScheduledJob</c>, or <c>AddScheduledCall</c> for one that calls a service outside the database. The scheduler is not registered while the host generates its OpenAPI
+    /// <c>AddScheduledJob</c>, <c>AddScheduledCall</c> for one that calls a service outside the database, or
+    /// <c>AddScheduledBatch</c> for one whose items are each a unit of work of their own. The scheduler is not registered while the host generates its OpenAPI
     /// document, since the host does not call this method then.
     /// </para>
     /// <para>
@@ -319,6 +321,9 @@ public static class IdentityModule
         // through its one published function (#281). Nothing else registers either.
         services.AddScoped<IRecoveryRepository, RecoveryRepository>();
         services.AddScoped<IAccountProfileQueries, AccountProfileQueries>();
+        // A recovery's effect: its bounded unit of work, its advisory lock and the sessions it ends (#282). Nothing
+        // else registers it.
+        services.AddScoped<IRecoveryEffectStore, RecoveryEffectStore>();
 
         // The accepted Turnstile tokens (ADR-ARCH-055 decision 1) and the daily ceiling counts (decision
         // 5), on the injected clock registered above. Nothing else registers either.
@@ -443,7 +448,8 @@ public static class IdentityModule
         // decision 4); OpenIddict's pruning (ADR-ARCH-053 decision 6, through the host's stores,
         // ADR-ARCH-061 decision 4), which does not run when that revocation failed, so that no such
         // authorization is deleted without being revoked; then the expired Turnstile tokens
-        // (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts (ADR-ARCH-062), the notices'
+        // (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts (ADR-ARCH-062), the recoveries'
+        // effects (#282), before the notices' so that a due recovery's own are not sent again, the notices'
         // retries, which first give up the notices unsent after 24 hours, and their alerts (#275,
         // ADR-ARCH-066), then the past days' counts.
         // Nothing else registers any of them.
@@ -452,6 +458,7 @@ public static class IdentityModule
             .AddScheduledJobHeldBackBy<OpenIddictPruning, UnredeemedAuthorizationRevocation>()
             .AddScheduledJob<TurnstileTokenPruning>()
             .AddScheduledCall<DailyCeilingAlerts, DueAlert, SentMessage>()
+            .AddScheduledBatch<RecoveryEffects>()
             .AddScheduledCall<NoticeRetries, ClaimedNotice, AcceptedSend>()
             .AddScheduledCall<NoticeAlerts, DueNoticeAlert, SentMessage>()
             .AddScheduledJob<DailyCountPruning>();

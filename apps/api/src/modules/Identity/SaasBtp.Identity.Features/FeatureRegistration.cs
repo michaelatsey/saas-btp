@@ -11,6 +11,7 @@ using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
 using SaasBtp.Identity.Features.Recoveries.Request;
+using SaasBtp.Identity.Features.Recoveries.TakeEffect;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.OperatorConsole;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
@@ -61,6 +62,7 @@ internal static class FeatureRegistration
         services.AddScoped<ProveFactorHandler>();
         services.AddScoped<ChangeFactorHandler>();
         services.AddScoped<RequestRecoveryHandler>();
+        services.AddScoped<TakeRecoveryEffectHandler>();
         services.AddScoped<FactorProofs>();
         services.AddScoped<ConsoleHandler>();
         services.AddScoped<RecordDeliveryStatusHandler>();

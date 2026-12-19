@@ -120,8 +120,11 @@ internal sealed class NoticeStore(
         return ids;
     }
 
-    /// <summary>Marks <paramref name="recoveryId"/>'s notices as ended: none of them is sent after it.</summary>
-    public Task<int> EndRecoveryAsync(Guid recoveryId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Marks the notices of every one of <paramref name="recoveryIds"/> as ended, their rows locked in one statement in
+    /// ascending identifier: none of them is sent after it.
+    /// </summary>
+    public Task<int> EndRecoveriesAsync(Guid[] recoveryIds, CancellationToken cancellationToken)
     {
         var now = DailyCeilingStore.Now(clock);
         return context.Database.ExecuteSqlInterpolatedAsync(
@@ -129,7 +132,7 @@ internal sealed class NoticeStore(
             update identity.notices set recovery_ended_at = {now}
             where id in (
               select id from identity.notices
-              where recovery_id = {recoveryId} and recovery_ended_at is null
+              where recovery_id = any({recoveryIds}) and recovery_ended_at is null
               order by id
               for update)
             """,

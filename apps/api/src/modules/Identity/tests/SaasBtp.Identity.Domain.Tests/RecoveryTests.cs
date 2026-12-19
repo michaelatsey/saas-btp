@@ -10,6 +10,7 @@ namespace SaasBtp.Identity.Domain.Tests;
 /// <summary>
 /// Asking a self-service recovery (TSK-6; contract.md §3.2, "Ask for a self-service recovery"; BP002-R8 to BP002-R10):
 /// what it keeps of the request, when it is due, and each request it refuses, in the order the contract answers them.
+/// Then its effect (#282; BP002-R13, BP002-R14): once, from its due instant on, and what it changes of the account.
 /// </summary>
 public sealed class RecoveryTests
 {
@@ -101,6 +102,127 @@ public sealed class RecoveryTests
         Assert.Equal(
             "IDENTITY.RECOVERY.ADDS_HELD_CONTACT",
             Refused(Holding(Phone, Address), [Phone], false, which == "kept" ? Address : Phone, Address.NormalizedValue));
+
+    /// <summary>At its due instant, not a tick before (BP002-AC-36).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BP002_AC_36_ItEndsFromItsDueInstantOn(bool takesEffect)
+    {
+        var recovery = Ask(Holding(Phone, Address), [Phone], false, Other, Address.NormalizedValue);
+
+        Assert.Equal("IDENTITY.RECOVERY.NOT_DUE", EndRefused(recovery, takesEffect, recovery.DueAt.AddTicks(-1)));
+        Assert.Equal((null, null, null), (recovery.Outcome, recovery.EndedAt, recovery.UpdatedAt));
+
+        End(recovery, takesEffect, recovery.DueAt);
+        Assert.Equal(takesEffect ? RecoveryOutcome.TookEffect : RecoveryOutcome.DidNotTakeEffect, recovery.Outcome);
+        Assert.Equal((recovery.DueAt, recovery.DueAt, Actor.System), (recovery.EndedAt, recovery.UpdatedAt, recovery.UpdatedBy));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARecoveryEndsOnce(bool takesEffect)
+    {
+        var recovery = Ask(Holding(Phone, Address), [Phone], false, null, Address.NormalizedValue);
+        End(recovery, !takesEffect, recovery.DueAt);
+        var outcome = recovery.Outcome;
+
+        Assert.Equal("IDENTITY.RECOVERY.NOT_PENDING", EndRefused(recovery, takesEffect, recovery.DueAt.AddDays(1)));
+        Assert.Equal((outcome, recovery.DueAt), (recovery.Outcome, recovery.EndedAt));
+    }
+
+    /// <summary>Rebuilt from storage, it is what was asked, still pending.</summary>
+    [Fact]
+    public void AStoredRecoveryIsRebuiltAsAsked()
+    {
+        var asked = Ask(Holding(Phone, Address), [Phone], true, Other, Address.NormalizedValue);
+
+        var stored = Recovery.Restore(
+            asked.Id, asked.Account, asked.RemovedContacts, asked.RemovesFactor, asked.AddedContact, asked.RequesterSession,
+            asked.RequesterContact, asked.RequestedAt, asked.DueAt, asked.CreatedBy);
+
+        Assert.Equal(
+            (asked.Id, asked.Account, asked.RemovesFactor, asked.AddedContact, asked.RequesterSession, asked.RequesterContact),
+            (stored.Id, stored.Account, stored.RemovesFactor, stored.AddedContact, stored.RequesterSession, stored.RequesterContact));
+        Assert.Equal(asked.RemovedContacts, stored.RemovedContacts);
+        Assert.Equal((asked.RequestedAt, asked.DueAt, asked.CreatedAt, asked.CreatedBy), (stored.RequestedAt, stored.DueAt, stored.CreatedAt, stored.CreatedBy));
+        Assert.Equal((null, null), (stored.Outcome, stored.UpdatedAt));
+    }
+
+    /// <summary>The account keeps its identifier (INV-ACCESS-01); the new contact was proved at the request, not at the effect.</summary>
+    [Fact]
+    public void INV_ACCESS_01_AnEffectChangesTheContactsOfTheSameAccount()
+    {
+        var account = Holding(Phone, Address);
+        var id = account.Id;
+        var recovery = Ask(account, [Phone], false, Other, Address.NormalizedValue);
+        End(recovery, takesEffect: true, recovery.DueAt);
+
+        account.Recover(recovery);
+
+        Assert.Equal(id, account.Id);
+        Assert.Equal([(Address, CreatedAt.AddMinutes(1)), (Other, RequestedAt)], account.Contacts.Select(held => (held.Contact, held.ConfirmedAt)));
+        Assert.Equal((recovery.DueAt, Actor.System), (account.UpdatedAt, account.UpdatedBy));
+    }
+
+    [Fact]
+    public void AnEffectThatRemovesTheFactorAloneKeepsEveryContact()
+    {
+        var account = Holding(Phone, Address);
+        var recovery = Ask(account, [], true, null, Phone.NormalizedValue);
+        End(recovery, takesEffect: true, recovery.DueAt);
+
+        account.Recover(recovery);
+
+        Assert.Equal([Phone, Address], account.Contacts.Select(held => held.Contact));
+    }
+
+    /// <summary>An account is not changed by a recovery still pending, ended without effect, or of another account.</summary>
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("without effect")]
+    [InlineData("another account's")]
+    public void ARecoveryThatDidNotTakeEffectOnItChangesNoAccount(string which)
+    {
+        var account = Holding(Phone, Address);
+        var recovery = Ask(which == "another account's" ? Holding(Phone, Address) : account, [Phone], false, Other, Address.NormalizedValue);
+        if (which != "pending")
+            End(recovery, takesEffect: which == "another account's", recovery.DueAt);
+
+        Assert.Throws<ArgumentException>(() => account.Recover(recovery));
+        Assert.Equal([Phone, Address], account.Contacts.Select(held => held.Contact));
+        Assert.Null(account.UpdatedAt);
+    }
+
+    /// <summary>The account's two rules hold at the effect too, whatever the account became since the request.</summary>
+    [Theory]
+    [InlineData("holds the added contact", "IDENTITY.ACCOUNT.CONTACT_HELD_TWICE")]
+    [InlineData("would hold none", "IDENTITY.ACCOUNT.NO_CONTACT")]
+    public void INV_ACCESS_11_AnEffectKeepsTheAccountsRules(string which, string code)
+    {
+        var asked = Holding(Phone, Address);
+        var recovery = Ask(asked, [Phone], false, which == "would hold none" ? null : Other, Address.NormalizedValue);
+        End(recovery, takesEffect: true, recovery.DueAt);
+        var now = Account.Restore(
+            asked.Id, CreatedAt, Person, null, null,
+            (which == "would hold none" ? new[] { Phone } : [Phone, Other]).Select(contact => new AccountContact(contact, CreatedAt)));
+
+        Assert.Equal(code, Assert.Throws<BusinessRuleViolationException>(() => now.Recover(recovery)).Code);
+        Assert.Null(now.UpdatedAt);
+    }
+
+    private static void End(Recovery recovery, bool takesEffect, DateTimeOffset at)
+    {
+        var clock = new FakeTimeProvider(at);
+        if (takesEffect)
+            recovery.TakeEffect(Actor.System, clock);
+        else
+            recovery.DoNotTakeEffect(Actor.System, clock);
+    }
+
+    private static string EndRefused(Recovery recovery, bool takesEffect, DateTimeOffset at) =>
+        Assert.Throws<BusinessRuleViolationException>(() => End(recovery, takesEffect, at)).Code;
 
     private static string Refused(Account account, Contact[] removed, bool removesFactor, Contact? added, string? requester) =>
         Assert.Throws<BusinessRuleViolationException>(() => Ask(account, removed, removesFactor, added, requester)).Code;

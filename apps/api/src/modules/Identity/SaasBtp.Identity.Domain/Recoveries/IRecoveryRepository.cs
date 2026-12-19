@@ -27,6 +27,34 @@ public interface IRecoveryRepository
     /// <param name="now">The instant asked.</param>
     /// <param name="cancellationToken">The caller's cancellation.</param>
     Task<DateTimeOffset?> HoldSelfServiceWaitAsync(string requesterContact, DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>The pending self-service recoveries due at <paramref name="now"/>, the first due first; read with no lock.</summary>
+    Task<IReadOnlyList<RecoveryId>> DueSelfServiceAsync(DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The recovery <paramref name="recovery"/> while it is pending, or null once it has ended or is not stored: a
+    /// snapshot, read with no lock of its own. Read under its account's row, it is what no other unit of work changes.
+    /// </summary>
+    Task<Recovery?> FindPendingAsync(RecoveryId recovery, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes how <paramref name="recovery"/>, read with <see cref="FindPendingAsync"/>, ended, in the caller's unit of
+    /// work, its account's row held <c>for update</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">It has not ended.</exception>
+    Task EndAsync(Recovery recovery, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns to none the wait of self-service requests made through <paramref name="requesterContact"/>, held with
+    /// <see cref="HoldSelfServiceWaitAsync"/>: a request of that contact took effect (ADR-ARCH-056 decision 1).
+    /// </summary>
+    Task ResetSelfServiceWaitAsync(string requesterContact, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes, at once, every recovery of <paramref name="account"/>, whose row the caller holds <c>for update</c>:
+    /// before the account itself ends (BP002-R14), which the database refuses while it has one.
+    /// </summary>
+    Task DeleteOfAsync(AccountId account, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A pending recovery as it is read: what it removes and when it is due.</summary>

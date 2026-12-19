@@ -202,7 +202,7 @@ public sealed class IdentityModuleTests
     /// With a connection string, the module registers its scheduler as the one hosted service of that
     /// type, and its jobs in order: the revocation of the authorizations whose code was never exchanged
     /// (#272), the OpenIddict pruning and the Turnstile one (contract.md §5, #266), the daily ceiling's alerts,
-    /// the notices' retries and alerts (#275), then the past days' counts (ADR-ARCH-062, #269); without one,
+    /// the recoveries' effects (#282), the notices' retries and alerts (#275), then the past days' counts (ADR-ARCH-062, #269); without one,
     /// neither, since a job runs in a unit of work. The identity host does not call
     /// the entry point while it generates its OpenAPI document (<c>Program.cs</c>), so the scheduler is
     /// not registered then either.
@@ -217,7 +217,7 @@ public sealed class IdentityModuleTests
         Assert.Equal(
             [
                 nameof(Jobs.UnredeemedAuthorizationRevocation), nameof(Jobs.OpenIddictPruning),
-                nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts),
+                nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts), nameof(Jobs.RecoveryEffects),
                 nameof(NoticeJobs.NoticeRetries), nameof(NoticeJobs.NoticeAlerts), nameof(Jobs.DailyCountPruning),
             ],
             withDatabase.Select(service => service.ImplementationInstance).OfType<Jobs.ScheduledJob>().Select(job => job.Name));

@@ -1,3 +1,4 @@
+using MicroKit.Domain.ValueObjects.Common;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Domain.Accounts;
@@ -9,7 +10,7 @@ namespace SaasBtp.Identity.Adapters.Persistence.Recoveries;
 /// <summary>
 /// The recoveries in <c>identity.recoveries</c> and <c>identity.recovery_removals</c>, and the waits between two
 /// requests in <c>identity.recovery_waits</c> (<c>0017__identity__create_recoveries.sql</c>). It never saves: the
-/// unit of work writes an added recovery with the change's other rows.
+/// unit of work writes an added recovery, or the end of one, with the change's other rows.
 /// </summary>
 internal sealed class RecoveryRepository(
     IdentityStoreDbContext context,
@@ -32,13 +33,76 @@ internal sealed class RecoveryRepository(
         return new PendingRecovery(
             new RecoveryId(pending.Id),
             pending.Kind,
-            [
-                .. pending.Removals
-                    .OrderBy(removal => removal.NormalizedValue, StringComparer.Ordinal)
-                    .Select(removal => reader.Restore(removal.Kind, removal.Value, removal.NormalizedValue)),
-            ],
+            RemovedBy(pending),
             pending.RemovesFactor,
             pending.DueAt);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RecoveryId>> DueSelfServiceAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var at = now.ToUniversalTime();
+        var due = await context.Set<RecoveryRecord>().AsNoTracking()
+            .Where(recovery => recovery.Outcome == null && recovery.Kind == RecoveryKind.SelfService && recovery.DueAt <= at)
+            .OrderBy(recovery => recovery.DueAt).ThenBy(recovery => recovery.Id)
+            .Select(recovery => recovery.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. due.Select(id => new RecoveryId(id))];
+    }
+
+    /// <inheritdoc />
+    public async Task<Recovery?> FindPendingAsync(RecoveryId recovery, CancellationToken cancellationToken = default)
+    {
+        var pending = await context.Set<RecoveryRecord>().AsNoTracking()
+            .Include(row => row.Removals)
+            .SingleOrDefaultAsync(row => row.Id == recovery.Value && row.Outcome == null, cancellationToken)
+            .ConfigureAwait(false);
+        if (pending is null)
+            return null;
+
+        return Recovery.Restore(
+            recovery,
+            new AccountId(pending.AccountId),
+            RemovedBy(pending),
+            pending.RemovesFactor,
+            pending.AddedContactKind is { } kind
+                ? reader.Restore(kind, pending.AddedContactValue!, pending.AddedContactNormalizedValue!)
+                : null,
+            pending.RequesterSessionId,
+            pending.RequesterContactNormalizedValue,
+            pending.RequestedAt,
+            pending.DueAt,
+            Actor.Restore(pending.CreatedBy));
+    }
+
+    /// <inheritdoc />
+    public async Task EndAsync(Recovery recovery, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recovery);
+        if (recovery.Outcome is not { } outcome)
+            throw new ArgumentException("A recovery still pending has no end to write.", nameof(recovery));
+        EnsureInUnitOfWork();
+
+        var record = await context.Set<RecoveryRecord>()
+            .SingleOrDefaultAsync(row => row.Id == recovery.Id.Value && row.Outcome == null, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The recovery {recovery.Id.Value} to end is not pending.");
+        record.Outcome = outcome switch
+        {
+            RecoveryOutcome.TookEffect => "took_effect",
+            RecoveryOutcome.DidNotTakeEffect => "did_not_take_effect",
+            _ => throw new InvalidOperationException($"The recovery outcome {outcome} has no stored token."),
+        };
+        record.EndedAt = recovery.EndedAt?.ToUniversalTime();
+        record.UpdatedAt = recovery.UpdatedAt?.ToUniversalTime();
+        record.UpdatedBy = recovery.UpdatedBy?.Value;
+    }
+
+    /// <inheritdoc />
+    public Task DeleteOfAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        EnsureInUnitOfWork();
+        return context.Database.ExecuteSqlInterpolatedAsync(
+            $"delete from identity.recoveries where account_id = {account.Value}", cancellationToken);
     }
 
     /// <inheritdoc />
@@ -106,6 +170,27 @@ internal sealed class RecoveryRepository(
             ? until
             : null;
     }
+
+    /// <inheritdoc />
+    public Task ResetSelfServiceWaitAsync(string requesterContact, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requesterContact);
+        EnsureInUnitOfWork();
+        return context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            update identity.recovery_waits set stops = 0, waits_until = null, last_ended_at = null
+            where normalized_value = {requesterContact}
+            """,
+            cancellationToken);
+    }
+
+    /// <summary>The contacts a stored recovery removes, in order of normalized value.</summary>
+    private List<Contact> RemovedBy(RecoveryRecord recovery) =>
+        [
+            .. recovery.Removals
+                .OrderBy(removal => removal.NormalizedValue, StringComparer.Ordinal)
+                .Select(removal => reader.Restore(removal.Kind, removal.Value, removal.NormalizedValue)),
+        ];
 
     private void EnsureInUnitOfWork()
     {

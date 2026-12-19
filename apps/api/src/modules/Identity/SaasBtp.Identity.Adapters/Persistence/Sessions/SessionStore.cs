@@ -1,6 +1,8 @@
 using System.Text.Json;
+using MicroKit.Persistence.Abstractions;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
@@ -36,6 +38,9 @@ internal sealed class SessionStore(
     IOptionsMonitor<OpenIddictServerOptions> server,
     TimeProvider clock) : ISessionStore
 {
+    /// <summary>The contacts' unique key (<c>0007__identity__create_contacts_and_account_audit.sql</c>, INV-ACCESS-10).</summary>
+    private const string ContactKey = "ux_contacts__normalized_value";
+
     /// <inheritdoc />
     public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
         Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
@@ -74,6 +79,22 @@ internal sealed class SessionStore(
         {
             return refused;
         }
+        catch (PersistenceException failure) when (IsTakenContact(failure))
+        {
+            throw new ContactTakenException(failure);
+        }
+    }
+
+    /// <summary>Whether <paramref name="failure"/> comes from a unique violation (23505) of <see cref="ContactKey"/>.</summary>
+    private static bool IsTakenContact(Exception failure)
+    {
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation)
+                return string.Equals(violation.ConstraintName, ContactKey, StringComparison.Ordinal);
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -92,7 +113,13 @@ internal sealed class SessionStore(
             where a.id = {person.Session} and a.subject = {SubjectOf(person)}
             """,
             cancellationToken).ConfigureAwait(false);
-        if (properties.Count != 1 || properties[0] is not { } json)
+        return properties.Count == 1 ? ContactOf(properties[0]) : null;
+    }
+
+    /// <summary>The contact a session was signed in with, from its authorization's <paramref name="properties"/>, or null when they name none.</summary>
+    internal static string? ContactOf(string? properties)
+    {
+        if (properties is not { } json)
             return null;
 
         using var document = JsonDocument.Parse(json);

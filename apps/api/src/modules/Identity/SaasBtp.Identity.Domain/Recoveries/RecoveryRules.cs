@@ -62,3 +62,23 @@ internal sealed class RecoveryAddsAnUnheldContactRule(IReadOnlyCollection<Contac
 
     public override bool IsBroken() => added is not null && held.Contains(added);
 }
+
+/// <summary>A recovery ends once (contract.md §5): one that ended changes no more.</summary>
+internal sealed class RecoveryIsPendingRule(RecoveryOutcome? outcome) : BusinessRule
+{
+    public override string Code => "IDENTITY.RECOVERY.NOT_PENDING";
+
+    public override string Message => "The recovery has ended.";
+
+    public override bool IsBroken() => outcome is not null;
+}
+
+/// <summary>A recovery takes effect only once its delay has passed (BP002-R13, BP002-AC-36).</summary>
+internal sealed class RecoveryIsDueRule(DateTimeOffset dueAt, DateTimeOffset at) : BusinessRule
+{
+    public override string Code => "IDENTITY.RECOVERY.NOT_DUE";
+
+    public override string Message => "The recovery's delay has not passed.";
+
+    public override bool IsBroken() => at < dueAt;
+}
