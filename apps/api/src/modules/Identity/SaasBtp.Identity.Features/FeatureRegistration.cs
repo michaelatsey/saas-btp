@@ -10,6 +10,7 @@ using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
+using SaasBtp.Identity.Features.Recoveries.Cancel;
 using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Recoveries.TakeEffect;
 using SaasBtp.Identity.Features.Operator.Read;
@@ -18,6 +19,7 @@ using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
+using SaasBtp.Identity.Features.SignIn.StopRecovery;
 using SaasBtp.Identity.Features.SignIn.WithCode;
 
 namespace SaasBtp.Identity.Features;
@@ -50,6 +52,7 @@ internal static class FeatureRegistration
     {
         services.AddScoped<RequestSignInCodeHandler>();
         services.AddScoped<SignInWithCodeHandler>();
+        services.AddScoped<StopRecoveryHandler>();
         services.AddScoped<SignInPagesHandler>();
         services.AddScoped<ReadMeansHandler>();
         services.AddScoped<EndCurrentSessionHandler>();
@@ -62,6 +65,7 @@ internal static class FeatureRegistration
         services.AddScoped<ProveFactorHandler>();
         services.AddScoped<ChangeFactorHandler>();
         services.AddScoped<RequestRecoveryHandler>();
+        services.AddScoped<CancelRecoveryHandler>();
         services.AddScoped<TakeRecoveryEffectHandler>();
         services.AddScoped<FactorProofs>();
         services.AddScoped<ConsoleHandler>();

@@ -45,6 +45,25 @@ public interface IRecoveryRepository
     Task EndAsync(Recovery recovery, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Counts, at <paramref name="endedAt"/>, one more self-service request made through <paramref name="requesterContact"/>
+    /// stopped or cancelled, its wait held with <see cref="HoldSelfServiceWaitAsync"/>: the next one waits as
+    /// <see cref="RecoveryWait"/> says (ADR-ARCH-056 decision 1).
+    /// </summary>
+    Task CountStopAsync(string requesterContact, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The last ended recovery of <paramref name="account"/> still stored, or null: read with no lock of its own. Under the
+    /// account's row, no other unit of work ends one after it.
+    /// </summary>
+    Task<EndedRecovery?> LastEndedAsync(AccountId account, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a recovery that removed <paramref name="contact"/>, of whichever account, took effect at
+    /// <paramref name="since"/> or after; read with no lock.
+    /// </summary>
+    Task<bool> TookEffectSinceAsync(Contact contact, DateTimeOffset since, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns to none the wait of self-service requests made through <paramref name="requesterContact"/>, held with
     /// <see cref="HoldSelfServiceWaitAsync"/>: a request of that contact took effect (ADR-ARCH-056 decision 1).
     /// </summary>
@@ -65,6 +84,12 @@ public interface IRecoveryRepository
 /// <param name="DueAt">When it takes effect unless stopped.</param>
 public sealed record PendingRecovery(
     RecoveryId Id, RecoveryKind Kind, IReadOnlyList<Contact> RemovedContacts, bool RemovesFactor, DateTimeOffset DueAt);
+
+/// <summary>A recovery that ended, as it is read.</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Outcome">How it ended.</param>
+/// <param name="RequesterContact">The normalized value of the contact the requesting session was signed in with.</param>
+public sealed record EndedRecovery(RecoveryId Id, RecoveryOutcome Outcome, string RequesterContact);
 
 /// <summary>Who asked a recovery (ADR-ARCH-049, ADR-ARCH-056).</summary>
 public enum RecoveryKind

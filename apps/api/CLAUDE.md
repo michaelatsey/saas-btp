@@ -289,7 +289,9 @@ project in a deployment:
   partly supersedes ADR-ARCH-061 decision 3's "OpenIddict's selection is kept" for the token prune);
   under a lock timeout of half the database's
   `deadlock_timeout` (a Warning at its 1 ms minimum), and the expired Turnstile tokens; then they send
-  the daily ceiling's alerts; `NoticeRetries` sends the notices (#275) a change did not send or that
+  the daily ceiling's alerts; `RecoveryEffects` takes the effect of each recovery whose delay has passed
+  (contract.md section 5, #282), each in a unit of work of its own, so that one that fails holds back no other;
+  `NoticeRetries` sends the notices (#275) a change did not send or that
   failed, a recovery's until it ends and any other for 24 hours, after which it gives them up;
   `NoticeAlerts` e-mails the operator each notice given up and each UTC day above 200 SMS notices
   (ADR-ARCH-066), as the daily ceiling's alerts are sent; then they prune the past days' counts once none
@@ -299,7 +301,8 @@ project in a deployment:
   `skip locked`, a row in use left to a later run. A job is
   added in the module with `AddScheduledJob`; one that calls a service outside the database, such as the
   alerts, with `AddScheduledCall`, which claims in a unit of work, calls with none open, and records in
-  a new one, so that no row stays locked while a provider answers. It is never registered while the
+  a new one, so that no row stays locked while a provider answers; one whose items are each a unit of
+  work of their own, such as `RecoveryEffects`, with `AddScheduledBatch`. The scheduler is never registered while the
   OpenAPI document is generated.
 - The limits on code requests (ADR-ARCH-055 decisions 4 and 5, #269): 100 code requests an hour per
   client address, in the host's memory, and a daily ceiling per route, counted per UTC day in

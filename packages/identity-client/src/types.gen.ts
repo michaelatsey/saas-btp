@@ -124,6 +124,11 @@ export type RequestSignInCodeRequest = {
     turnstileToken: string;
 };
 
+export type StopRecoveryRequest = {
+    contact: string;
+    code: string;
+};
+
 export type ReadOperatorData = {
     body?: never;
     path?: never;
@@ -185,6 +190,51 @@ export type RequestSignInCodeResponses = {
      */
     202: unknown;
 };
+
+export type StopRecoveryAtSignInData = {
+    body: StopRecoveryRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/sign-in/stops';
+};
+
+export type StopRecoveryAtSignInErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type StopRecoveryAtSignInError = StopRecoveryAtSignInErrors[keyof StopRecoveryAtSignInErrors];
+
+export type StopRecoveryAtSignInResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type StopRecoveryAtSignInResponse = StopRecoveryAtSignInResponses[keyof StopRecoveryAtSignInResponses];
 
 export type ReadMeansData = {
     body?: never;
@@ -733,3 +783,44 @@ export type RequestRecoveryResponses = {
 };
 
 export type RequestRecoveryResponse = RequestRecoveryResponses[keyof RequestRecoveryResponses];
+
+export type CancelRecoveryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/recoveries/pending';
+};
+
+export type CancelRecoveryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type CancelRecoveryError = CancelRecoveryErrors[keyof CancelRecoveryErrors];
+
+export type CancelRecoveryResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CancelRecoveryResponse = CancelRecoveryResponses[keyof CancelRecoveryResponses];

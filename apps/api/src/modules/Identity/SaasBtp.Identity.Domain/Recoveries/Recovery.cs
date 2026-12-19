@@ -12,8 +12,8 @@ namespace SaasBtp.Identity.Domain.Recoveries;
 /// </summary>
 /// <remarks>
 /// While it is pending, the contacts it removes are suspended, and so is the factor when it removes it
-/// (BP002-R10). This class creates a self-service one, and ends it at its effect (#282); its stop and its cancellation
-/// come with #283 and #284.
+/// (BP002-R10). It ends once, at its effect (#282), by its stop or by its cancellation (#283), whichever is written
+/// first (ADR-ARCH-049 decision 6).
 /// </remarks>
 public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
 {
@@ -96,7 +96,7 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// <summary>From when it may take effect, unless it was stopped.</summary>
     public DateTimeOffset DueAt { get; }
 
-    /// <summary>How it ended at its effect, or null while it is pending.</summary>
+    /// <summary>How it ended, or null while it is pending.</summary>
     public RecoveryOutcome? Outcome { get; private set; }
 
     /// <summary>When it ended, or null while it is pending.</summary>
@@ -145,7 +145,7 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// <param name="by">The acting actor.</param>
     /// <param name="clock">The injected clock, read once.</param>
     /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended, or is not due; nothing changed.</exception>
-    public void TakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.TookEffect, by, clock);
+    public void TakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.TookEffect, by, clock, AtItsDelay);
 
     /// <summary>
     /// Ends without effect, since its new contact's account has a profile (BP002-R14, BP002-AC-50): once, from
@@ -154,7 +154,44 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// <param name="by">The acting actor.</param>
     /// <param name="clock">The injected clock, read once.</param>
     /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended, or is not due; nothing changed.</exception>
-    public void DoNotTakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.DidNotTakeEffect, by, clock);
+    public void DoNotTakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.DidNotTakeEffect, by, clock, AtItsDelay);
+
+    /// <summary>
+    /// Is stopped by whoever proved a contact it suspends (TSK-7, BP002-R11; ADR-ARCH-049 decision 6): once, at any time
+    /// while it is pending, its delay passed or not. The account changes nothing: what it removes is suspended no more.
+    /// </summary>
+    /// <param name="by">The acting actor: at sign-in, nobody is signed in (<see cref="Actor.Anonymous"/>).</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended; nothing changed.</exception>
+    public void Stop(Actor by, TimeProvider clock) => End(RecoveryOutcome.Stopped, by, clock);
+
+    /// <summary>
+    /// Is cancelled signed in with a contact it keeps, whichever session asked it (TSK-7; ADR-ARCH-049 decision 2): once,
+    /// as <see cref="Stop"/>.
+    /// </summary>
+    /// <param name="account">The account it recovers, as read under its lock.</param>
+    /// <param name="signedInWith">The normalized value of the contact the cancelling session was signed in with, or null.</param>
+    /// <param name="by">The signed-in person.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="ArgumentException"><paramref name="account"/> is not the one it recovers.</exception>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">
+    /// It has ended, or does not keep that contact (<see cref="Keeps"/>); nothing changed.
+    /// </exception>
+    public void Cancel(Account account, string? signedInWith, Actor by, TimeProvider clock) =>
+        End(RecoveryOutcome.Cancelled, by, clock, _ => CheckRule(new RecoveryIsCancelledWithAKeptContactRule(Keeps(account, signedInWith))));
+
+    /// <summary>Whether <paramref name="normalizedValue"/> is a contact <paramref name="account"/> holds now and this recovery does not remove.</summary>
+    /// <param name="account">The account it recovers, as read under its lock.</param>
+    /// <param name="normalizedValue">A contact's normalized value, or null for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="account"/> is not the one it recovers.</exception>
+    public bool Keeps(Account account, string? normalizedValue)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        if (account.Id != Account)
+            throw new ArgumentException("A recovery keeps contacts of the account it recovers.", nameof(account));
+
+        return RecoveryKeepsItsRequestersContactRule.IsKept([.. account.Contacts.Select(held => held.Contact)], RemovedContacts, normalizedValue);
+    }
 
     /// <summary>
     /// Rebuilds a stored pending recovery, for the persistence adapter. The rules of its request compare it with the
@@ -190,7 +227,9 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
             id, account, [.. removed], removesFactor, added, requesterSession, requesterContact, requestedAt, dueAt, requestedBy);
     }
 
-    private void End(RecoveryOutcome outcome, Actor by, TimeProvider clock)
+    private void AtItsDelay(DateTimeOffset at) => CheckRule(new RecoveryIsDueRule(DueAt, at));
+
+    private void End(RecoveryOutcome outcome, Actor by, TimeProvider clock, Action<DateTimeOffset>? check = null)
     {
         ArgumentNullException.ThrowIfNull(by);
         ArgumentNullException.ThrowIfNull(clock);
@@ -199,7 +238,7 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
         Mutate(at, by, () =>
         {
             CheckRule(new RecoveryIsPendingRule(Outcome));
-            CheckRule(new RecoveryIsDueRule(DueAt, at));
+            check?.Invoke(at);
             Outcome = outcome;
             EndedAt = at;
         });

@@ -17,8 +17,7 @@ internal enum CreationAnswer
 }
 
 /// <summary>
-/// What a code entered to sign in comes to: the rows of contract.md §3.1's table, except the suspended
-/// contact's, which the stop at sign-in adds.
+/// What a code entered to sign in comes to: the rows of contract.md §3.1's table.
 /// </summary>
 internal abstract record SignInWithCodeOutcome
 {
@@ -37,6 +36,12 @@ internal abstract record SignInWithCodeOutcome
 
     /// <summary>The person declined the creation: nothing is created, the code is not used.</summary>
     internal sealed record Declined : SignInWithCodeOutcome;
+
+    /// <summary>
+    /// A pending recovery suspends the contact (BP002-R10): nobody is signed in, the code is not used, and the same code
+    /// stops the recovery (<see cref="StopRecovery.StopRecoveryHandler"/>).
+    /// </summary>
+    internal sealed record Suspended : SignInWithCodeOutcome;
 
     /// <summary>A wrong or malformed code, or an unreadable contact.</summary>
     internal sealed record Wrong : SignInWithCodeOutcome;

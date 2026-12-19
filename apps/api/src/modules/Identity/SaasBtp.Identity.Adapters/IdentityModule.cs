@@ -326,6 +326,8 @@ public static class IdentityModule
         // A recovery's effect: its bounded unit of work, its advisory lock and the sessions it ends (#282). Nothing
         // else registers it.
         services.AddScoped<IRecoveryEffectStore, RecoveryEffectStore>();
+        // The unit of work of a stop by someone who is not signed in (#283). Nothing else registers it.
+        services.AddScoped<IRecoveryStopStore, RecoveryStopStore>();
 
         // The accepted Turnstile tokens (ADR-ARCH-055 decision 1) and the daily ceiling counts (decision
         // 5), on the injected clock registered above. Nothing else registers either.

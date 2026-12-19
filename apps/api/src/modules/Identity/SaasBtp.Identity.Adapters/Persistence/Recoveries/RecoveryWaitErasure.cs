@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
+using SaasBtp.Identity.Domain.Recoveries;
 
 namespace SaasBtp.Identity.Adapters.Persistence.Recoveries;
 
@@ -17,14 +18,14 @@ internal sealed class RecoveryWaitErasure(IdentityStoreDbContext context, TimePr
     internal const int BatchSize = 1000;
 
     /// <summary>
-    /// Erases one batch of the waits that count no stop, or whose last stop is <see cref="RecoveryRepository.WaitReset"/>
+    /// Erases one batch of the waits that count no stop, or whose last stop is <see cref="RecoveryWait.Reset"/>
     /// old or more, after which the wait is none again (ADR-ARCH-056 decision 1), in ascending byte-wise order of the
     /// normalized value.
     /// </summary>
     /// <returns>How many waits it erased.</returns>
     public Task<int> EraseAsync(CancellationToken cancellationToken)
     {
-        var endedBy = DailyCeilingStore.Now(clock) - RecoveryRepository.WaitReset;
+        var endedBy = DailyCeilingStore.Now(clock) - RecoveryWait.Reset;
         return context.Database.ExecuteSqlInterpolatedAsync(
             $"""
             delete from identity.recovery_waits

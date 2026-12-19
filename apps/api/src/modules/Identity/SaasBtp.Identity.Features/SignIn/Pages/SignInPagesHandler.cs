@@ -311,6 +311,8 @@ internal sealed partial class SignInPagesHandler(
             SignInWithCodeOutcome.Wrong => new SignInPage.Code(flowValue, new Notice(SignInPageTexts.WrongCode, null)),
             SignInWithCodeOutcome.Expired => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.ExpiredCode, null), flow.Contact),
             SignInWithCodeOutcome.Locked locked => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.Locked, locked.RetryAt), flow.Contact),
+            // Nobody is signed in. The text that says so and the offer to stop the recovery are #331's.
+            SignInWithCodeOutcome.Suspended => new SignInPage.Contact(unbound, null, flow.Contact),
             SignInWithCodeOutcome.Declined => new SignInPage.Declined(unbound, Masked(flow)),
             _ => throw new InvalidOperationException($"A sign-in came to an outcome the pages do not answer: {outcome.GetType().Name}."),
         };

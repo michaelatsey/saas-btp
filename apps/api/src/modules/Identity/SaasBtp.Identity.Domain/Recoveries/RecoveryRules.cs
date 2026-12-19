@@ -48,9 +48,25 @@ internal sealed class RecoveryKeepsItsRequestersContactRule(
 
     public override string Message => "The recovery must be asked with a contact it keeps.";
 
-    public override bool IsBroken() =>
-        requesterContact is null
-        || !held.Any(contact => string.Equals(contact.NormalizedValue, requesterContact, StringComparison.Ordinal) && !removed.Contains(contact));
+    public override bool IsBroken() => !IsKept(held, removed, requesterContact);
+
+    /// <summary>Whether <paramref name="normalizedValue"/> is one of <paramref name="held"/> and none of <paramref name="removed"/>.</summary>
+    internal static bool IsKept(IReadOnlyCollection<Contact> held, IReadOnlyCollection<Contact> removed, string? normalizedValue) =>
+        normalizedValue is not null
+        && held.Any(contact => string.Equals(contact.NormalizedValue, normalizedValue, StringComparison.Ordinal) && !removed.Contains(contact));
+}
+
+/// <summary>
+/// A recovery is cancelled signed in with a contact the account holds now and the recovery keeps (ADR-ARCH-049 decision 2):
+/// whoever proves one it removes stops it instead.
+/// </summary>
+internal sealed class RecoveryIsCancelledWithAKeptContactRule(bool kept) : BusinessRule
+{
+    public override string Code => "IDENTITY.RECOVERY.CANCELLER_CONTACT_NOT_KEPT";
+
+    public override string Message => "The recovery must be cancelled with a contact it keeps.";
+
+    public override bool IsBroken() => !kept;
 }
 
 /// <summary>A recovery adds no contact the account holds already.</summary>

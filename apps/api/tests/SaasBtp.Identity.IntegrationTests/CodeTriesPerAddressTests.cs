@@ -108,6 +108,33 @@ public sealed class CodeTriesPerAddressTests(ReadinessDatabase database) : IClas
     }
 
     /// <summary>
+    /// Above the limit, the stop at sign-in is refused with the same whole 429 for a suspended contact's right code and for a
+    /// contact no account holds (#283): no code verified or used, no challenge created, the recovery still pending. An
+    /// hour later the same code is verified, and answered as expired.
+    /// </summary>
+    [Fact]
+    public async Task AboveTheLimitTheStopAtSignInIsTheSameWhole429ForEveryContact()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 21);
+        var (p1, e1, free) = (Phone(), Email(), Phone());
+        var awa = await bench.SignInAsync(e1, p1);
+        Assert.Equal(HttpStatusCode.Accepted, (await RecoveryEndings.AskAsync(bench, awa, p1)).Status);
+        var code = await RecoveryEndings.CodeAsync(bench, p1);
+        await FillAsync(bench, await bench.SignInAsync(Phone()), Limit);
+
+        var refused = await RecoveryEndings.StopAsync(bench, p1, code);
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "3600"), (refused.Status, refused.RetryAfter));
+        Assert.Equal(refused.Snapshot, (await RecoveryEndings.StopAsync(bench, free, "12345678")).Snapshot);
+        Assert.Equal(["false|0"], await RecoveryEndings.CodeStateAsync(bench, p1));
+        Assert.Empty(await bench.ChallengeRowsAsync(free));
+        Assert.Equal(["pending|-|-"], await RecoveryEndings.RecoveriesOfAsync(bench, awa.Account));
+
+        bench.Clock.Advance(TimeSpan.FromMinutes(60));
+        Assert.Equal(HttpStatusCode.Gone, (await RecoveryEndings.StopAsync(bench, p1, code)).Status);
+    }
+
+    /// <summary>
     /// Above the limit, a recovery that adds a contact is refused 429 with the address's time, its right code neither
     /// verified nor used and nothing recorded; from another address the same request is accepted. One that adds no
     /// contact takes no code, so the limit does not refuse it (#281).

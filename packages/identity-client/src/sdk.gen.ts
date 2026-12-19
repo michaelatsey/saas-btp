@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddContactData, AddContactErrors, AddContactResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ProveFactorData, ProveFactorErrors, ProveFactorResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RemoveFactorData, RemoveFactorErrors, RemoveFactorResponses, ReplaceFactorData, ReplaceFactorErrors, ReplaceFactorResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestRecoveryData, RequestRecoveryErrors, RequestRecoveryResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses } from './types.gen';
+import type { AddContactData, AddContactErrors, AddContactResponses, CancelRecoveryData, CancelRecoveryErrors, CancelRecoveryResponses, ChangeContactData, ChangeContactErrors, ChangeContactResponses, EndCurrentSessionData, EndCurrentSessionErrors, EndCurrentSessionResponses, EndOtherSessionsData, EndOtherSessionsErrors, EndOtherSessionsResponses, ProveFactorData, ProveFactorErrors, ProveFactorResponses, ReadMeansData, ReadMeansErrors, ReadMeansResponses, ReadOperatorData, ReadOperatorErrors, ReadOperatorResponses, RegisterFactorData, RegisterFactorErrors, RegisterFactorResponses, RemoveContactData, RemoveContactErrors, RemoveContactResponses, RemoveFactorData, RemoveFactorErrors, RemoveFactorResponses, ReplaceFactorData, ReplaceFactorErrors, ReplaceFactorResponses, RequestContactCodeData, RequestContactCodeErrors, RequestContactCodeResponses, RequestRecoveryData, RequestRecoveryErrors, RequestRecoveryResponses, RequestSignInCodeData, RequestSignInCodeErrors, RequestSignInCodeResponses, StopRecoveryAtSignInData, StopRecoveryAtSignInErrors, StopRecoveryAtSignInResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,6 +22,15 @@ export const readOperator = <ThrowOnError extends boolean = false>(options?: Opt
 
 export const requestSignInCode = <ThrowOnError extends boolean = false>(options: Options<RequestSignInCodeData, ThrowOnError>): RequestResult<RequestSignInCodeResponses, RequestSignInCodeErrors, ThrowOnError> => (options.client ?? client).post<RequestSignInCodeResponses, RequestSignInCodeErrors, ThrowOnError>({
     url: '/api/v1/sign-in/codes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const stopRecoveryAtSignIn = <ThrowOnError extends boolean = false>(options: Options<StopRecoveryAtSignInData, ThrowOnError>): RequestResult<StopRecoveryAtSignInResponses, StopRecoveryAtSignInErrors, ThrowOnError> => (options.client ?? client).post<StopRecoveryAtSignInResponses, StopRecoveryAtSignInErrors, ThrowOnError>({
+    url: '/api/v1/sign-in/stops',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -115,3 +124,5 @@ export const requestRecovery = <ThrowOnError extends boolean = false>(options: O
         ...options.headers
     }
 });
+
+export const cancelRecovery = <ThrowOnError extends boolean = false>(options?: Options<CancelRecoveryData, ThrowOnError>): RequestResult<CancelRecoveryResponses, CancelRecoveryErrors, ThrowOnError> => (options?.client ?? client).delete<CancelRecoveryResponses, CancelRecoveryErrors, ThrowOnError>({ url: '/api/v1/me/recoveries/pending', ...options });
