@@ -140,7 +140,10 @@ Before the push, fetch `origin/main`. If the branch does not contain it (`git me
 --is-ancestor origin/main HEAD` fails), rebase the branch onto `origin/main`. If the rebase
 completes without conflict, run step 6 again (build and tests, output shown) before pushing. If
 the rebase stops on a conflict, abort it (`git rebase --abort`), push nothing, and stop for the
-maintainer with the conflicting files listed.
+maintainer with the conflicting files listed. Declare this stop with reason `main-moved`
+(Bounds of a run), its `<what was done>` naming the conflicting files and the commits of `main` the
+branch lacks (`git log --oneline HEAD..origin/main`); the next attempt plans again from
+the `Run plan:` comment.
 
 Push the branch. Before opening the pull request, list the protected paths the branch
 changes (ADR-ORG-009 §4); `protected-paths.test.sh` tests the list:
@@ -227,7 +230,8 @@ status line.
   (One cycle, step 4).
 
 Every stop before the pull request is opened, whatever its cause, is declared on the
-issue, so that it counts as an attempt, unless its reason is `reviewer-unavailable`:
+issue, so that it counts as an attempt, unless its reason is `reviewer-unavailable`, or
+`main-moved` within its own bound:
 
 ```bash
 .claude/skills/fix-issue/declare-stop.sh <issue> <reason> <value> <limit> "<what was done>"
@@ -235,7 +239,9 @@ issue, so that it counts as an attempt, unless its reason is `reviewer-unavailab
 
 `<reason>` is `attempts`, `duration` or `codex-review` for a bound; `reviewer-unavailable`
 for `review.sh` exit `6` or `7` (One cycle, item 4), the only stop that is not counted as
-an attempt besides `attempts` itself; `review` for the review cap, a disagreement or a
+an attempt besides `attempts` itself; `main-moved` for the rebase of step 9 stopped on a
+conflict, which counts as an attempt only beyond `main_moved_free_stops_per_issue` in
+`.claude/run-bounds.json` (issue #465); `review` for the review cap, a disagreement or a
 reviewer that did not come back; `decision` for an open decision or a question only the
 maintainer or the client can answer; `failure` for anything else. `<value>` and `<limit>`
 are the bound's, or `-` when no bound is involved. `<what was done>` names the branch, the
