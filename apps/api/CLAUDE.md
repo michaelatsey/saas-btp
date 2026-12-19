@@ -279,8 +279,9 @@ project in a deployment:
   without a subject, a failing job logged and run again by the next run. Its jobs first revoke each
   authorization whose authorization code expired unredeemed (ADR-ARCH-059 decision 4), then, only in a
   run where that revocation did not fail, so that none is deleted unrevoked, prune OpenIddict's
-  entries created more than 14 days ago that are not valid or inactive, of an authorization no longer
-  valid, or expired (OpenIddict's selection, ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061
+  tokens and authorizations created more than 14 days ago: a token that is not valid or inactive, of an
+  authorization no longer valid, or expired; an authorization not valid or ad hoc, with no token left
+  (OpenIddict's selection, ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061
   decision 4), except a redeemed refresh token that has an expiration date: it is kept until it expires,
   30 days after its session's sign-in, or its authorization is no longer valid, and one with no
   expiration date goes by its status (ADR-ARCH-072, which completes ADR-ARCH-044 decision 7's "revoked
@@ -292,7 +293,10 @@ project in a deployment:
   failed, a recovery's until it ends and any other for 24 hours, after which it gives them up;
   `NoticeAlerts` e-mails the operator each notice given up and each UTC day above 200 SMS notices
   (ADR-ARCH-066), as the daily ceiling's alerts are sent; then they prune the past days' counts once none
-  of their alerts is due. A job is
+  of their alerts is due; last, five jobs erase what no longer serves (ADR-ARCH-079, #406): the code
+  challenges, the recovery waits, the notices with their sends, secrets and statuses, the delivery statuses
+  tied to no notice, and the factor proofs, factor failures and ended recoveries of the accounts, each batch
+  `skip locked`, a row in use left to a later run. A job is
   added in the module with `AddScheduledJob`; one that calls a service outside the database, such as the
   alerts, with `AddScheduledCall`, which claims in a unit of work, calls with none open, and records in
   a new one, so that no row stays locked while a provider answers. It is never registered while the

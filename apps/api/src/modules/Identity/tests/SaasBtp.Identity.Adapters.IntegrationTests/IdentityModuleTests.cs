@@ -219,6 +219,8 @@ public sealed class IdentityModuleTests
                 nameof(Jobs.UnredeemedAuthorizationRevocation), nameof(Jobs.OpenIddictPruning),
                 nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts), nameof(Jobs.RecoveryEffects),
                 nameof(NoticeJobs.NoticeRetries), nameof(NoticeJobs.NoticeAlerts), nameof(Jobs.DailyCountPruning),
+                nameof(Jobs.CodeChallengeErasureJob), nameof(Jobs.RecoveryWaitErasureJob), nameof(Jobs.NoticeErasureJob),
+                nameof(Jobs.DeliveryStatusErasureJob), nameof(Jobs.AccountRecordErasureJob),
             ],
             withDatabase.Select(service => service.ImplementationInstance).OfType<Jobs.ScheduledJob>().Select(job => job.Name));
         Assert.DoesNotContain(withoutDatabase, service => service.ImplementationType == typeof(Jobs.Scheduler));

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OpenIddict.Abstractions;
+using SaasBtp.Identity.Adapters.IntegrationTests.SignIn;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
@@ -108,8 +109,8 @@ public sealed class PruneAgainstRevocationTests(IdentityDatabase database)
         {
             var session = await Rows.AuthorizationAsync(database, subject, "valid", old);
             sessions.Add(session);
-            oldTokens.Add(await Rows.TokenAsync(database, subject, "redeemed", old, session, now + TimeSpan.FromDays(10)));
-            oldTokens.Add(await Rows.TokenAsync(database, subject, "redeemed", old, session, now + TimeSpan.FromDays(10)));
+            oldTokens.Add(await Rows.TokenAsync(database, subject, "redeemed", old, session, now + TimeSpan.FromDays(10), SignInRows.CodeType));
+            oldTokens.Add(await Rows.TokenAsync(database, subject, "redeemed", old, session, now + TimeSpan.FromDays(10), SignInRows.CodeType));
             youngTokens.Add(await Rows.TokenAsync(database, subject, "valid", now, session, now + TimeSpan.FromDays(10)));
         }
 
@@ -237,10 +238,11 @@ public sealed class RevocationAgainstRevocationTests(IdentityDatabase database)
             database.Identity,
             """
             insert into identity.tokens (id, authorization_id, creation_date, expiration_date, status, subject, type)
-            select u.id, u.authorization_id, @now, @expires, 'valid', @subject, 'refresh_token'
+            select u.id, u.authorization_id, @now, @expires, 'valid', @subject, @type
             from unnest(@ids, @owners) as u(id, authorization_id)
             """,
-            ("ids", ids), ("owners", owners), ("now", now.UtcDateTime), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("subject", subject));
+            ("ids", ids), ("owners", owners), ("now", now.UtcDateTime), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("subject", subject),
+            ("type", TokenTypeIdentifiers.RefreshToken));
         return (account, sessions, ids);
     }
 }

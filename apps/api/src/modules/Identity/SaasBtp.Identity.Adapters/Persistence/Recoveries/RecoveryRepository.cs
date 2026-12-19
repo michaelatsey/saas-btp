@@ -149,12 +149,36 @@ internal sealed class RecoveryRepository(
         ArgumentException.ThrowIfNullOrWhiteSpace(requesterContact);
         EnsureInUnitOfWork();
 
+        var id = Guid.CreateVersion7(now);
         await context.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            insert into identity.recovery_waits (id, normalized_value, stops) values ({Guid.CreateVersion7(now)}, {requesterContact}, 0)
+            insert into identity.recovery_waits (id, normalized_value, stops) values ({id}, {requesterContact}, 0)
             on conflict (normalized_value) do nothing
             """,
             cancellationToken).ConfigureAwait(false);
+        var wait = await LockedWaitAsync(requesterContact, cancellationToken).ConfigureAwait(false);
+        if (wait is null)
+        {
+            // The wait the insert met was erased before it was locked (RecoveryWaitErasure): one statement inserts it or
+            // locks the one it meets, so that nothing can erase it before it is read (ADR-ARCH-079 decision 5).
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                insert into identity.recovery_waits (id, normalized_value, stops) values ({id}, {requesterContact}, 0)
+                on conflict (normalized_value) do update set normalized_value = excluded.normalized_value
+                """,
+                cancellationToken).ConfigureAwait(false);
+            wait = await LockedWaitAsync(requesterContact, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The recovery wait just locked could not be read.");
+        }
+
+        return wait is { WaitsUntil: { } until, LastEndedAt: { } ended } && until > now && ended + WaitReset > now
+            ? until
+            : null;
+    }
+
+    /// <summary>The wait of <paramref name="requesterContact"/>, locked, or null when there is none.</summary>
+    private async Task<WaitRow?> LockedWaitAsync(string requesterContact, CancellationToken cancellationToken)
+    {
         var rows = await sql.SqlQueryAsync<WaitRow>(
             $"""
             select waits_until as "WaitsUntil", last_ended_at as "LastEndedAt" from identity.recovery_waits
@@ -162,13 +186,7 @@ internal sealed class RecoveryRepository(
             for update
             """,
             cancellationToken).ConfigureAwait(false);
-        var wait = rows.Count == 1
-            ? rows[0]
-            : throw new InvalidOperationException("The recovery wait just created could not be locked.");
-
-        return wait is { WaitsUntil: { } until, LastEndedAt: { } ended } && until > now && ended + WaitReset > now
-            ? until
-            : null;
+        return rows.SingleOrDefault();
     }
 
     /// <inheritdoc />

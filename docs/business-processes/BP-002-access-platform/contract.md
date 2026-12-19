@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -52,6 +52,10 @@ Parts of the applied ADRs that are history and not applied here:
   of work that changes (g) (amended by ADR-ARCH-061 decisions 2, 6 and 8); ADR-ARCH-059 decision 4,
   the code exchange placed only when it succeeds (extended to a rejected exchange by ADR-ARCH-061
   decision 7).
+- ADR-ARCH-046 decision 2, "a code entered later is answered as expired" without an end (partly
+  superseded by ADR-ARCH-079 decision 1: within 24 hours of the sending of the last code sent to the
+  contact); ADR-ARCH-057 decision 10, a valid secret whose recovery took effect, once that recovery is
+  erased, even when its notice is kept (answered as an unknown secret, ADR-ARCH-079, Consequences).
 
 ADR-ARCH-041 is not applied: it is superseded wholly by ADR-ARCH-043 from the deployment of the
 identity service, on which BP-002 runs (ADR-ARCH-042 decision 7).
@@ -105,7 +109,7 @@ The facts the identity service keeps in schema `identity` (ADR-ARCH-053), not th
 |---|---|---|
 | Account | An ASP.NET Core Identity user whose identifier, a UUIDv7, is the `sub` | ADR-ARCH-042 decision 2, `naming.md` Aggregate identifiers |
 | Contact | Its account, its kind (phone or e-mail), its value as recorded, its normalized value (unique), when it was confirmed | ADR-ARCH-042 decision 2, ADR-ARCH-052, INV-ACCESS-10 |
-| Code challenge, one per normalized contact | The live code's hash, when it was sent and expires, whether it was used; the hashes of the codes it replaced within the rolling hour, so that each is answered as expired; the request times for the interval and the hourly limit; the consecutive failures and the lock's end | ADR-ARCH-042 decision 2, ADR-ARCH-046, ADR-ARCH-047 decision 1 |
+| Code challenge, one per normalized contact | The live code's hash, when it was sent and expires, whether it was used; the hashes of the codes it replaced within the rolling hour, so that each is answered as expired; the request times for the interval and the hourly limit; the consecutive failures and the lock's end; erased once it counts no failure, runs no lock and was sent no code in the last 24 hours | ADR-ARCH-042 decision 2, ADR-ARCH-046, ADR-ARCH-047 decision 1, ADR-ARCH-079 decision 1 |
 | Stronger factor | The ten codes' salted hashes, which are used; the failure counts per session, per contact and account-wide | ADR-ARCH-048 decision 1, ADR-ARCH-047 decision 3 |
 | Factor proof | The session, the operation, its target, when it expires (5 minutes), whether it was used | ADR-ARCH-048 decision 6 |
 | Session | An OpenIddict authorization, created by the authorization endpoint's pass-through, and its tokens; the contact the session was signed in with | ADR-ARCH-044 decision 2, ADR-ARCH-059 decision 4 |
@@ -404,13 +408,15 @@ reading it. The proof compares whole responses with and without an account (ADR-
   each recovery past its delay in a transaction of its own, under the order of ADR-ARCH-057 decision
   5; an effect that already ended, or a lock timeout (ADR-ARCH-054 decision 3), leaves it to the next
   run, so a run is idempotent. The same service retries notices, deletes records past retention
-  (ADR-ARCH-050 decision 4), revokes each authorization whose authorization code expired unredeemed,
+  (ADR-ARCH-050 decision 4), erases the code challenges, notices, delivery statuses, factor proofs,
+  factor failures, ended recoveries and recovery waits that no longer serve, skipping a row in use
+  (ADR-ARCH-079), revokes each authorization whose authorization code expired unredeemed,
   in a transaction of its own taking its (g) row `for update`, then revoking only if no other token
   of it exists (ADR-ARCH-059 decision 4), prunes
   OpenIddict's entries (ADR-ARCH-053 decision 6, with the statement of ADR-ARCH-061 decision 4, whose
   waits it cannot skip are the one exception to ADR-ARCH-057 decision 5's "a deadlock ... is a
   defect", ADR-ARCH-061 decision 6), keeping a redeemed refresh token until it expires, its session's
-  deadline, so that its reuse ends the session, and one within the leeway is answered, for the session's
+  deadline, or its authorization is no longer valid, so that its reuse ends the session, and one within the leeway is answered, for the session's
   whole 30 days (ADR-ARCH-072), resets the daily
   counts at midnight UTC and raises the daily alerts (ADR-ARCH-055 decisions 5 and 6). A run that
   fails is logged and the next run takes the work again.
@@ -803,6 +809,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-076: `.claude-context/context/decisions/architecture/ADR-ARCH-076-code-tries-per-client-address.md`
 - ADR-ARCH-077: `.claude-context/context/decisions/architecture/ADR-ARCH-077-notices-with-a-stop-link.md`
 - ADR-ARCH-078: `.claude-context/context/decisions/architecture/ADR-ARCH-078-code-pairs-per-factor-request.md`
+- ADR-ARCH-079: `.claude-context/context/decisions/architecture/ADR-ARCH-079-erasure-of-what-no-longer-serves.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

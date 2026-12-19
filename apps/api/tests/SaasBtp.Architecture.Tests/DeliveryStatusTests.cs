@@ -7,8 +7,9 @@ namespace SaasBtp.Architecture.Tests;
 /// The delivery statuses are recorded, never relied on (ADR-ARCH-045 decision 2; #265, Done when 2: "No code path
 /// reads a delivery status to decide an answer of BP-002"). Two checks hold it: the dependencies read from the IL of
 /// every module and host assembly, through ArchUnitNET, show that only the writer's own types reach the status's
-/// record, its store and its port, and that both declare no method but the insert; and the Identity module's C#
-/// sources name the table in no statement but that insert.
+/// record, its store and its port, that both declare no method but the insert, and that only the erasures reach the
+/// type that deletes statuses, whose methods return a row count alone; and the Identity module's C# sources name the
+/// table in no statement but that insert and those two deletes (ADR-ARCH-079 decision 3).
 /// </summary>
 public sealed class DeliveryStatusTests
 {
@@ -17,6 +18,8 @@ public sealed class DeliveryStatusTests
     private const string Store = "SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses.DeliveryStatusStore";
 
     private const string Port = "SaasBtp.Identity.Features.Ports.IDeliveryStatusStore";
+
+    private const string Erasure = "SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses.DeliveryStatusErasure";
 
     private const string Table = "delivery_statuses";
 
@@ -38,6 +41,23 @@ public sealed class DeliveryStatusTests
         "SaasBtp.Identity.Features.DeliveryStatuses.Record.RecordDeliveryStatusHandler",
     ];
 
+    /// <summary>The types that may depend on the erasure: itself, the notices' erasure, the scheduler's job and the module's entry point.</summary>
+    private static readonly string[] Erasers =
+    [
+        Erasure,
+        "SaasBtp.Identity.Adapters.Persistence.Notices.NoticeErasure",
+        "SaasBtp.Identity.Adapters.Scheduling.DeliveryStatusErasureJob",
+        "SaasBtp.Identity.Adapters.IdentityModule",
+    ];
+
+    /// <summary>The lines of the erasure's source that may name the table, each once: its two deletes and the pick of the second's batch.</summary>
+    private static readonly string[] ErasureLines =
+    [
+        $"delete from identity.{Table} as status",
+        $"delete from identity.{Table}",
+        $"select status.id from identity.{Table} as status",
+    ];
+
     [Fact]
     public void OnlyTheWriterDependsOnTheDeliveryStatusesRecordStoreOrPort()
     {
@@ -55,6 +75,34 @@ public sealed class DeliveryStatusTests
                 .Where(target => target.FullName is Record or Store or Port)
                 .Select(target => $"{type.FullName} depends on {target.FullName}"))
             .Distinct(StringComparer.Ordinal));
+
+        Breaches.None(breaches);
+    }
+
+    [Fact]
+    public void OnlyTheErasuresDependOnTheStatusesErasureWhichReturnsRowCountsAlone()
+    {
+        var breaches = Solution.Architecture.Types
+            .Where(type => !Erasers.Contains(Outermost(type), StringComparer.Ordinal))
+            .Where(type => DependencyTargets(type).Any(target => target.FullName == Erasure))
+            .Select(type => $"{type.FullName} depends on {Erasure}")
+            .ToList();
+
+        var erasure = Solution.Modules.SelectMany(module => module.Layers).Select(layer => layer.Assembly.GetType(Erasure)).SingleOrDefault(found => found is not null);
+        if (erasure is null)
+            breaches.Add($"{Erasure} is not in the module's assemblies");
+        else
+        {
+            var methods = erasure
+                .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(method => !method.IsSpecialName)
+                .ToList();
+            breaches.AddRange(methods
+                .Where(method => method.Name is not ("EraseAsync" or "EraseOfNoticesAsync") || method.ReturnType != typeof(Task<int>))
+                .Select(method => $"{Erasure} declares {method.ReturnType.Name} {method.Name}"));
+            if (methods.Count != 2)
+                breaches.Add($"{Erasure} declares {methods.Count} methods, not two");
+        }
 
         Breaches.None(breaches);
     }
@@ -82,16 +130,17 @@ public sealed class DeliveryStatusTests
 
     /// <summary>
     /// Outside comments, the API's sources, every module and host, the identity host's own SQL included, name the
-    /// table only as <c>StoreNames</c> names it, and in the store's one statement, an insert: no other SQL text reads
-    /// it. Test sources are not scanned.
+    /// table only as <c>StoreNames</c> names it, in the store's one statement, an insert, and in the erasure's two
+    /// deletes: no other SQL text reads it. Test sources are not scanned.
     /// </summary>
     [Fact]
-    public void NoStatementButTheStoresInsertNamesTheTable()
+    public void NoStatementButTheStoresInsertAndTheErasuresDeletesNamesTheTable()
     {
         var directory = Path.Combine(Solution.RepositoryRoot, "apps", "api", "src") + Path.DirectorySeparatorChar;
         var separator = Path.DirectorySeparatorChar;
         var breaches = new List<string>();
         var inserts = 0;
+        var erasures = new List<string>();
         foreach (var file in Solution.SourceFiles("*.cs").Where(file => file.StartsWith(directory, StringComparison.Ordinal)
             && !file.Contains($"{separator}tests{separator}", StringComparison.Ordinal)))
         {
@@ -110,8 +159,11 @@ public sealed class DeliveryStatusTests
                     case "DeliveryStatusStore.cs" when code.Contains($"insert into identity.{Table} ", StringComparison.Ordinal):
                         inserts++;
                         break;
+                    case "DeliveryStatusErasure.cs" when ErasureLines.Contains(code.TrimEnd(), StringComparer.Ordinal):
+                        erasures.Add(code.TrimEnd());
+                        break;
                     default:
-                        breaches.Add($"{place} names {Table} outside the store's insert");
+                        breaches.Add($"{place} names {Table} outside the store's insert and the erasure's deletes");
                         break;
                 }
             }
@@ -119,6 +171,8 @@ public sealed class DeliveryStatusTests
 
         if (inserts != 1)
             breaches.Add($"the store has {inserts} insert(s) into identity.{Table}, not one");
+        if (!erasures.Order(StringComparer.Ordinal).SequenceEqual(ErasureLines.Order(StringComparer.Ordinal)))
+            breaches.Add($"the erasure names identity.{Table} in {erasures.Count} line(s), not once in each of the {ErasureLines.Length} it may");
         Breaches.None(breaches);
     }
 

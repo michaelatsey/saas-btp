@@ -37,7 +37,8 @@ namespace SaasBtp.Identity.Domain.Codes;
 /// only ignores them, so that the addition of a contact's refusal writes nothing but the failure count
 /// and the lock (#276); one left in the state is never counted or compared. The live hash is kept, whatever its age, until a new code
 /// replaces it, or the provider definitely refuses it; then the code it replaced, if any, takes the
-/// live slot again, used (<see cref="Withdraw"/>).
+/// live slot again, used (<see cref="Withdraw"/>). The whole challenge is erased once it no longer serves,
+/// at the earliest 24 hours after that code's sending (ADR-ARCH-079 decision 1).
 /// </para>
 /// </remarks>
 public sealed class CodeChallenge : AggregateRoot<CodeChallengeId>
