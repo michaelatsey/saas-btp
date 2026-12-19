@@ -2,7 +2,7 @@ import { useNetInfo } from "@react-native-community/netinfo";
 import type { Client } from "@saas-btp/api-client/client";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-import { StyleSheet } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { ApiStatus } from "@/features/home/api-status";
 import { HomeScreen } from "@/features/home/HomeScreen";
@@ -10,6 +10,11 @@ import { SERVICE } from "@/features/home/service-status";
 import { type Mode, ThemeModeContext, themes } from "@/theme/theme";
 import { BODY_TEXT, ICON, MAIN_ACTION_HEIGHT } from "@/ui/field";
 import { CONNECTION, type Status, SYNC } from "@/ui/status";
+
+// The components the screen draws. React Native's index loads a component's modules when its export is
+// first read: read here, on import, which has no time limit, and not by the first test's render, whose
+// limit of 5 s they can exceed when Jest has no transform cache, as on CI (issue #471).
+void [Pressable, ScrollView, Text, View];
 
 const client = {} as Client;
 const netInfo = useNetInfo as jest.MockedFunction<typeof useNetInfo>;
@@ -65,6 +70,13 @@ async function expectBadge(testID: string, status: Status, mode: Mode) {
 }
 
 beforeEach(() => connected(true));
+
+// First in the file: a module loads once, so only the first render can show what was left to load.
+it("finds every module it draws with already loaded, so no test's time limit pays for it", async () => {
+  const loaded = new Set(Object.keys(require.cache));
+  await show("light", "available");
+  expect(Object.keys(require.cache).filter((path) => !loaded.has(path))).toEqual([]);
+});
 
 describe.each(["light", "dark"] as const)("the first screen, %s", (mode) => {
   it("is in French, with one primary action at the bottom, 56 high, and body text of 18", async () => {
@@ -131,7 +143,7 @@ describe.each(["light", "dark"] as const)("the first screen, %s", (mode) => {
 
 it("reads the service again from its primary action", async () => {
   const { readStatus, answer } = await show("light", "available");
-  fireEvent.press(screen.getByRole("button", { name: "Vérifier à nouveau" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Vérifier à nouveau" }));
   expect(await screen.findByText("Vérification en cours")).toBeOnTheScreen();
   await answer("unavailable");
   expect(screen.getByText("Indisponible")).toBeOnTheScreen();
@@ -144,7 +156,7 @@ it("shows the service unavailable when a reading fails, and stays usable", async
   expect(await screen.findByText("Indisponible")).toBeOnTheScreen();
   const action = screen.getByRole("button", { name: "Vérifier à nouveau" });
   expect(action).toBeEnabled();
-  fireEvent.press(action);
+  await fireEvent.press(action);
   expect(await screen.findByText("Indisponible")).toBeOnTheScreen();
   expect(readStatus).toHaveBeenCalledTimes(2);
 });
