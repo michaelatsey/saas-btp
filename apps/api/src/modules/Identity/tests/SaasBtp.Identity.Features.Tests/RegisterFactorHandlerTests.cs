@@ -100,6 +100,29 @@ public sealed class RegisterFactorHandlerTests
     }
 
     /// <summary>
+    /// One pair above the maximum (ADR-ARCH-078) is refused whatever the pairs are, with nothing held and no try
+    /// reserved; at the maximum the pairs are read, held and verified.
+    /// </summary>
+    [Fact]
+    public async Task MoreThanTenPairsAreRefusedWithNothingHeldAndNoTryReserved()
+    {
+        var first = (P1, _bench.Send(P1));
+        var others = Enumerable.Range(0, 10).Select(index => ($"awa.{index}@example.ci", "12345678")).ToArray();
+
+        Assert.IsType<RegisterFactorOutcome.TooManyCodes>(await RegisterAsync([first, .. others]));
+        Assert.IsType<RegisterFactorOutcome.TooManyCodes>(await RegisterAsync([("not a contact", "1"), .. others]));
+
+        Assert.Equal(0, _bench.Challenges.Holds);
+        Assert.Equal(0, _bench.Tries.Asked);
+        Assert.Empty(_bench.Accounts.Calls);
+
+        Assert.Equal(new RegisterFactorOutcome.Wrong(1), await RegisterAsync([first, .. others[1..]]));
+        Assert.Equal(10, _bench.Challenges.Holds);
+        Assert.Equal(1, _bench.Tries.Asked);
+        Assert.False(Live(P1).Used);
+    }
+
+    /// <summary>
     /// The first faulty pair in the body is answered whatever makes it faulty (contract.md §3.2, codes in a body): a
     /// wrong, replaced or locked code before a malformed pair is answered, and a wrong one counted; a malformed pair,
     /// a contact given twice included, is answered once every pair before it is correct, and no code is used.

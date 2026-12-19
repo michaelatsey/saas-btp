@@ -28,9 +28,9 @@ namespace SaasBtp.Identity.Features.Factor.Change;
 /// not serve (BP002-AC-35).
 /// </para>
 /// <para>
-/// With codes, the pairs are read, held and verified as the registration's (<see cref="EveryContactCodes"/>): a
-/// malformed first pair 422 with nothing held; then the code challenges (b); the first fault answered 422, 410 or
-/// 429, a wrong code's failure counted. Then, under the account row, 403 when a contact of the account has no pair,
+/// With codes, the pairs are read, held and verified as the registration's (<see cref="EveryContactCodes"/>): more
+/// than its maximum 422 for <c>codes</c>, none read (ADR-ARCH-078); a malformed first pair 422 with nothing held;
+/// then the code challenges (b); the first fault answered 422, 410 or 429, a wrong code's failure counted. Then, under the account row, 403 when a contact of the account has no pair,
 /// then 409 "The account has no stronger factor." when it has none: a correct code for every contact of an account
 /// without a factor (the maintainer's direction on #280); no code used either way. A request with codes uses no
 /// proof.
@@ -79,6 +79,13 @@ internal sealed partial class ChangeFactorHandler(
         if (codes is not null)
         {
             _codes.Read(codes);
+
+            // Too many pairs: none is read, and nothing is held.
+            if (_codes.TooMany)
+            {
+                Came(logger, _change, nameof(ChangeFactorOutcome.TooManyCodes));
+                return new ChangeFactorOutcome.TooManyCodes();
+            }
 
             // A malformed first pair: no earlier code can be the first fault, and nothing is held.
             if (_codes.MalformedFirst)

@@ -19,8 +19,8 @@ namespace SaasBtp.Identity.Features.Factor.Register;
 /// <remarks>
 /// <para>
 /// The pairs are read, held and verified by <see cref="EveryContactCodes"/>, shared with the replacement and the
-/// removal (#280): read first, up to the first malformed one: a missing pair, an unreadable contact, a malformed
-/// code or a contact given twice is a malformed field, answered 422 for its position. The first fault in the body
+/// removal (#280): more than its maximum is answered 422 for <c>codes</c>, none read (ADR-ARCH-078); otherwise
+/// read first, up to the first malformed one: a missing pair, an unreadable contact, a malformed code or a contact given twice is a malformed field, answered 422 for its position. The first fault in the body
 /// is the one answered, whatever makes it faulty (contract.md §3.2, codes in a body): a malformed first pair is
 /// answered with nothing held or counted, as <see cref="AddContactHandler"/> answers a malformed pair, since
 /// holding creates the row of a contact that never asked for a code; a malformed pair after others is answered
@@ -71,6 +71,13 @@ internal sealed partial class RegisterFactorHandler(
         IReadOnlyList<ReceivedContactCode?>? codes, CancellationToken requestAborted, CancellationToken hostStopped)
     {
         _codes.Read(codes ?? []);
+
+        // Too many pairs: none is read, and nothing is held.
+        if (_codes.TooMany)
+        {
+            Came(logger, nameof(RegisterFactorOutcome.TooManyCodes));
+            return new RegisterFactorOutcome.TooManyCodes();
+        }
 
         // A malformed first pair: no earlier code can be the first fault, and nothing is held.
         if (_codes.MalformedFirst)

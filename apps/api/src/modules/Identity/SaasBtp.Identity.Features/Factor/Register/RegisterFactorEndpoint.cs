@@ -13,8 +13,8 @@ namespace SaasBtp.Identity.Features.Factor.Register;
 /// <summary>
 /// <c>POST /api/v1/me/factor</c>, register the stronger factor with a code for every contact (contract.md §3.2;
 /// #278): 201 with the ten codes, with no <c>Location</c>, since no endpoint reads them again, and
-/// <c>Cache-Control: no-store</c>, so that no cache keeps them (contract.md §6); 422 naming the first faulty
-/// pair's code by its position, 410 for an expired or replaced code, 429 with <c>Retry-After</c> for a lock, each
+/// <c>Cache-Control: no-store</c>, so that no cache keeps them (contract.md §6); 422 naming <c>codes</c> above the
+/// maximum of pairs (ADR-ARCH-078), or the first faulty pair's code by its position, 410 for an expired or replaced code, 429 with <c>Retry-After</c> for a lock, each
 /// as at sign-in and the same whether or not another account holds the contact; 409 when the account already has
 /// a factor; 403 when a contact has no pair; 400 for a body it cannot read; the answers of every signed-in
 /// operation (<see cref="SignedInEndpoint"/>).
@@ -85,6 +85,13 @@ internal static class RegisterFactorEndpoint
                     {
                         [string.Create(CultureInfo.InvariantCulture, $"codes[{wrong.Index}].code")] = [AddContactEndpoint.WrongCodeMessage],
                     })
+                {
+                    Status = StatusCodes.Status422UnprocessableEntity,
+                });
+
+            case RegisterFactorOutcome.TooManyCodes:
+                return TypedResults.Problem(new HttpValidationProblemDetails(
+                    new Dictionary<string, string[]>(StringComparer.Ordinal) { ["codes"] = [EveryContactCodes.TooManyMessage] })
                 {
                     Status = StatusCodes.Status422UnprocessableEntity,
                 });

@@ -159,6 +159,32 @@ public sealed class ChangeFactorHandlerTests
         Assert.Empty(_bench.Accounts.Calls);
     }
 
+    /// <summary>
+    /// One pair above the maximum (ADR-ARCH-078) is refused whatever the pairs are, with nothing held and no try
+    /// reserved; at the maximum the pairs are read, held and verified.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MoreThanTenPairsAreRefusedWithNothingHeldAndNoTryReserved(bool replace)
+    {
+        var change = replace ? FactorChange.Replace : FactorChange.Remove;
+        var first = (P1, _bench.Send(P1));
+        var others = Enumerable.Range(0, 10).Select(index => ($"awa.{index}@example.ci", "12345678")).ToArray();
+
+        Assert.IsType<ChangeFactorOutcome.TooManyCodes>(await ChangeAsync(change, [first, .. others]));
+        Assert.IsType<ChangeFactorOutcome.TooManyCodes>(await ChangeAsync(change, [("not a contact", "1"), .. others]));
+
+        Assert.Equal(0, _bench.Challenges.Holds);
+        Assert.Equal(0, _bench.Tries.Asked);
+        Assert.Empty(_bench.Accounts.Calls);
+
+        Assert.Equal(new ChangeFactorOutcome.Wrong(1), await ChangeAsync(change, [first, .. others[1..]]));
+        Assert.Equal(10, _bench.Challenges.Holds);
+        Assert.Equal(1, _bench.Tries.Asked);
+        Assert.False(Live(P1).Used);
+    }
+
     private FactorProof Grant(FactorOperation operation, Guid? session = null, Contact? target = null)
     {
         var proof = FactorProof.Grant(_person.Account, session ?? _person.Session, operation, target, _bench.Clock.GetUtcNow());

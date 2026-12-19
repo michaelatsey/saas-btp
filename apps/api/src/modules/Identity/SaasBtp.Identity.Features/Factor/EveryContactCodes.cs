@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
@@ -14,7 +15,12 @@ namespace SaasBtp.Identity.Features.Factor;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The pairs are read first, up to the first malformed one: a missing pair, an unreadable contact, a malformed code
+/// A body carries at most <see cref="Maximum"/> pairs (ADR-ARCH-078; #469): above it, it is answered 422 for its
+/// <c>codes</c> field (<see cref="TooMany"/>), whatever its pairs are, with none read, held or verified and no try
+/// reserved. The maximum bounds a request, not the contacts an account holds.
+/// </para>
+/// <para>
+/// The pairs are then read, up to the first malformed one: a missing pair, an unreadable contact, a malformed code
 /// or a contact given twice is a malformed field, answered 422 for its position. The first fault in the body is the
 /// one answered, whatever makes it faulty: a malformed first pair is answered with nothing held or counted
 /// (<see cref="MalformedFirst"/>), since holding creates the row of a contact that never asked for a code; a
@@ -30,6 +36,12 @@ namespace SaasBtp.Identity.Features.Factor;
 /// does (contract.md §4).
 /// </para>
 /// <para>
+/// With a fault, the challenge rows this request created and left empty, those of the contacts after the faulty pair
+/// that never asked for a code, are deleted (contract.md §3.2, "A refusal writes nothing of the operation";
+/// ADR-ARCH-078): only the row a wrong code was counted on stays. Without a fault every pair had a live code, so no
+/// row was created.
+/// </para>
+/// <para>
 /// Above the limit on code tries per client address, no challenge is held and no code is verified: the fault is the
 /// lock's, with the address's time, the same whatever the pairs (ADR-ARCH-076 decision 3). With no pair read there
 /// is nothing to verify, and no try is reserved.
@@ -37,8 +49,17 @@ namespace SaasBtp.Identity.Features.Factor;
 /// </remarks>
 internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRepository challenges, CodeTries verifier)
 {
+    /// <summary>The most pairs a body carries (ADR-ARCH-078).</summary>
+    public const int Maximum = 10;
+
+    /// <summary>The one message of the 422 for <c>codes</c> above <see cref="Maximum"/> (contract.md §3.2).</summary>
+    public static readonly string TooManyMessage = string.Create(CultureInfo.InvariantCulture, $"At most {Maximum} codes are accepted.");
+
     private List<Pair> _pairs = [];
     private int? _malformed;
+
+    /// <summary>Whether the body has more than <see cref="Maximum"/> pairs: answered 422 for <c>codes</c>, no pair read and nothing held.</summary>
+    public bool TooMany { get; private set; }
 
     /// <summary>Whether the body's first pair is malformed: answered 422 for <c>codes[0]</c>, nothing held.</summary>
     public bool MalformedFirst => _malformed == 0;
@@ -46,11 +67,15 @@ internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRe
     /// <summary>The first fault in the body once verified, or null when every code read is correct and no pair is malformed.</summary>
     public CodesFault? Fault { get; private set; }
 
-    /// <summary>Reads <paramref name="codes"/>, up to the first malformed pair.</summary>
+    /// <summary>Reads <paramref name="codes"/>, up to the first malformed pair; none when they are <see cref="TooMany"/>.</summary>
     /// <param name="codes">The pairs as received.</param>
     public void Read(IReadOnlyList<ReceivedContactCode?> codes)
     {
         ArgumentNullException.ThrowIfNull(codes);
+
+        TooMany = codes.Count > Maximum;
+        if (TooMany)
+            return;
 
         var pairs = new List<Pair>();
         var given = new HashSet<string>(StringComparer.Ordinal);
@@ -74,7 +99,8 @@ internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRe
 
     /// <summary>
     /// Holds the challenge of every pair read, then verifies their codes in the body's order, setting
-    /// <see cref="Fault"/>; above the limit on code tries per client address, holds nothing.
+    /// <see cref="Fault"/> and, with one, deleting the empty rows the holds created; above the limit on code tries per
+    /// client address, holds nothing.
     /// </summary>
     /// <param name="cancellationToken">The unit of work's cancellation.</param>
     public async Task HoldAndVerifyAsync(CancellationToken cancellationToken)
@@ -90,6 +116,12 @@ internal sealed class EveryContactCodes(ContactReader contacts, ICodeChallengeRe
 
         Fault = Verify();
         verifier.End();
+
+        if (Fault is null)
+            return;
+
+        foreach (var pair in _pairs)
+            await challenges.ForgetCreatedAsync(pair.Challenge!, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The first fault of the pairs read, their codes verified in the body's order, or the malformed pair's.</summary>

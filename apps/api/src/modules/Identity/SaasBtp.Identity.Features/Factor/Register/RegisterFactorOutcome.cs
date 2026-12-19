@@ -22,6 +22,9 @@ internal abstract record RegisterFactorOutcome
     /// <param name="Index">The pair's position in the body, from 0.</param>
     internal sealed record Wrong(int Index) : RegisterFactorOutcome;
 
+    /// <summary>422: the body has more than <see cref="EveryContactCodes.Maximum"/> pairs; none read, held or verified, nothing written.</summary>
+    internal sealed record TooManyCodes : RegisterFactorOutcome;
+
     /// <summary>410: the first faulty pair's code is expired, used or replaced.</summary>
     internal sealed record Expired : RegisterFactorOutcome;
 
