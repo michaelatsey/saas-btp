@@ -27,4 +27,12 @@
     <ProjectReference Include="../../SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- BP-002's contract, whose section 7 holds the normative screen texts: the check page's texts
+         are compared with it, so that a text changed in one place and not the other fails. -->
+    <None Include="../../../../../../../docs/business-processes/BP-002-access-platform/contract.md"
+          Link="BP-002-contract.md"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

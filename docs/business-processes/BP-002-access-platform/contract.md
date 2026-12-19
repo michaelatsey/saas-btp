@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -107,7 +107,7 @@ The facts the identity service keeps in schema `identity` (ADR-ARCH-053), not th
 | Factor proof | The session, the operation, its target, when it expires (5 minutes), whether it was used | ADR-ARCH-048 decision 6 |
 | Session | An OpenIddict authorization, created by the authorization endpoint's pass-through, and its tokens; the contact the session was signed in with | ADR-ARCH-044 decision 2, ADR-ARCH-059 decision 4 |
 | Recovery | Its kind (self-service or assisted), the means it removes, its new contact, its requester's session and contact (self-service), when it was requested and becomes due, its outcome | ADR-ARCH-049, ADR-ARCH-056 |
-| Notice | Its account, contact, kind, the event and its time; for a pending recovery, its stop link's SHA-256, its stop codes (hashed), their interval and failure counts | ADR-ARCH-049 decisions 2 to 4, ADR-ARCH-055 decision 6 |
+| Notice | Its account, contact, kind, the event and its time; for a pending recovery, its stop codes (hashed), their interval and failure counts; when it carries the stop link, the SHA-256 of the secret of each send's link, a new secret drawn per send and each valid until the recovery ends | ADR-ARCH-049 decisions 2 to 4, ADR-ARCH-055 decision 6, ADR-ARCH-077 decisions 2 and 3 |
 | Recovery request waits | Per requesting contact (self-service) and per new contact (assisted) | ADR-ARCH-056 decision 1 |
 | Accepted Turnstile tokens | Their hashes, for 300 seconds | ADR-ARCH-055 decision 1 |
 | Daily ceiling counts | Per route and day (UTC) | ADR-ARCH-055 decision 5, ADR-ARCH-057 decision 7 |
@@ -226,26 +226,33 @@ BFF, which obtains the token by a refresh with `scope=identity` (ADR-ARCH-059 de
 Turnstile token of a code for a new contact comes from the identity host's check page (ADR-ARCH-059
 decision 7). A code request forwarded by the BFF waits for the ADR of ADR-ARCH-059 decision 8. Each
 operation runs in one unit of work taking the locks of ADR-ARCH-057 decision 5, as ADR-ARCH-059
-decision 4 amends it. A change of the
+decision 4 amends it. The code request has steps outside that unit of work, its recording (#276).
+Before it, when the request carries a Turnstile token, a check, a signed-in unit of work always
+rolled back, answers the 409 of a pending recovery (#281) and otherwise decides only whether
+Siteverify is called: for a contact the account does not hold. Siteverify runs in no unit of work,
+and the recording decides everything again under its locks. After the recording's commit, the code is
+sent, and withdrawn when the provider definitely refuses it. The check and Siteverify run on the
+request's cancellation; the recording, the send and the withdrawal on the host's stop. A change of the
 means is refused while a recovery of the account is pending (BP002-R12): 409, "A recovery of this
 account is pending.". So are a code request and a factor proof, which serve only changes; reading
 the means, cancelling and ending sessions are not. Every change that
 takes effect is notified at once, as §7 states (BP002-R15). Codes in a body are `{ "contact", "code" }`
 pairs; each is checked as at sign-in (422, 410, 429 for the first faulty one, the others not used;
 429 also for every code when the client address is above its limit on wrong codes, ADR-ARCH-076
-decision 3, no challenge held) and used by the operation when it succeeds.
+decision 3, no challenge held) and used by the operation when it makes its change, never by an answer
+that changes nothing.
 
 | Operation | Endpoint | Body | Success | Refusals of its own |
 |---|---|---|---|---|
 | Read the means | `GET /api/v1/me/means` | — | 200: the contacts (kind, value, confirmed), whether a factor exists and how many of its codes remain, the pending recovery if any (kind, means it removes, when due) | — |
 | Ask for a code for a contact | `POST /api/v1/me/codes` | `contact`; `turnstileToken` when the contact is not one the account holds | 202 | 403 (Turnstile, for a new contact only); 429 (limits; for a contact the account holds, ADR-ARCH-057 decision 7) |
 | Prove the factor | `POST /api/v1/me/factor/proofs` | `operation` (`addContact`, `removeContact`, `changeContact`, `replaceFactor`, `removeFactor`, `requestRecovery`), `target` (the contact, when the operation has one), `code` (one of the factor's codes) | 204: a factor proof for that operation and target (ADR-ARCH-048 decision 6) | 409 "The account has no stronger factor."; 422 wrong code; 429 the per-contact or account-wide lock (ADR-ARCH-047 decision 3); 403 "Sign in again to use your backup codes." when retired for this session (ADR-ARCH-057 decision 6) |
-| Add a contact | `POST /api/v1/me/contacts` | `code` for the new contact | 201: the contact | 403 "Stronger authentication is required." (the account has a factor and no proof); 409 "The contact belongs to another account." (after a correct code only; INV-ACCESS-10) |
-| Remove a contact | `POST /api/v1/me/contacts/removals` | `contact`; its `code`, or a factor proof | 204 | 409 "The last contact cannot be removed." (BP002-R4); 403 "The contact must be proved." (neither its code nor a proof) |
-| Change a contact | `POST /api/v1/me/contacts/changes` | `former`: the contact removed, and its code unless a proof is given; `new`: the new contact's code; with a factor, one `changeContact` proof whose target is the new contact, which serves both the addition and the removal | 200: the contacts | As adding and removing; one operation (TSK-4) |
+| Add a contact | `POST /api/v1/me/contacts` | `code` for the new contact | 201: the contact; also when the account already holds it, nothing added (#276) | 403 "Stronger authentication is required." (the account has a factor and no proof); 409 "The contact belongs to another account." (after a correct code only; INV-ACCESS-10) |
+| Remove a contact | `POST /api/v1/me/contacts/removals` | `contact`; its `code`, or a factor proof | 204; also when the account does not hold the contact, nothing removed (#277) | 409 "The last contact cannot be removed." (BP002-R4); 403 "The contact must be proved." (neither its code nor a proof) |
+| Change a contact | `POST /api/v1/me/contacts/changes` | `former`: the contact removed, and its code unless a proof is given; `new`: the new contact's code; with a factor, one `changeContact` proof whose target is the new contact, which serves both the addition and the removal | 200: the contacts; also when the account holds `former` and `new` is already held or equal to `former`, nothing changed (#277) | As adding and removing; 403 "The contact must be proved." also when the account does not hold `former` (#277); one operation (TSK-4) |
 | Register the factor | `POST /api/v1/me/factor` | `codes`: one for every contact of the account | 201: the ten codes, shown once (ADR-ARCH-048 decision 1) | 409 "The account already has a stronger factor."; 403 "Every contact must be proved." |
-| Replace the factor | `PUT /api/v1/me/factor` | a factor proof, or `codes` for every contact | 200: ten new codes; the former voided | 403 "Stronger authentication or every contact is required." |
-| Remove the factor | `DELETE /api/v1/me/factor` | as replacing | 204 | as replacing |
+| Replace the factor | `PUT /api/v1/me/factor` | a factor proof, or `codes` for every contact | 200: ten new codes; the former voided, and every other unused factor proof of the account, of every session (#280) | 403 "Stronger authentication or every contact is required."; then 409 "The account has no stronger factor.", with a code for every contact or a proof that serves (#280) |
+| Remove the factor | `DELETE /api/v1/me/factor` | as replacing | 204; the proofs voided as replacing (#280) | as replacing |
 | Ask for a self-service recovery | `POST /api/v1/me/recoveries` | `removes`: contacts and/or `factor`; optionally `new`: a contact and its code | 202: when due (ADR-ARCH-049 decision 1) | 409 "A recovery of this account is pending." (with how to stop it, §7 screen texts); 409 "The recovery would leave no contact."; 403 "The recovery must be asked with a contact it keeps." (BP002-R9); 403 "Stronger authentication is required." (it adds a contact and the account keeps its factor, BP002-R8); 409 "The new contact cannot be used." (its account has a profile, BP002-R14, ADR-ARCH-054 decision 2); 429 the wait of ADR-ARCH-056 decision 1 |
 | Cancel one's recovery | `DELETE /api/v1/me/recoveries/pending` | — | 204: stopped, notified | 409 "The recovery has already taken effect." when the requester's recovery took effect meanwhile, the application showing « Récupération déjà effectuée » of §7 (TSK-7 Errors); 404 "There is no recovery to cancel." otherwise; 403 "The recovery must be cancelled with a contact it keeps." (ADR-ARCH-049 decision 2) |
 | Sign out of this device | `DELETE /api/v1/me/sessions/current` | — | 204 | — |
@@ -256,6 +263,11 @@ failure (ADR-ARCH-047 decision 1), a failed factor proof's counts (ADR-ARCH-047 
 code request's time (ADR-ARCH-046 decision 4), in the same unit of work, committed with the refusal.
 A wrong code is also counted against the client address (ADR-ARCH-076), in the identity host's
 memory, outside the unit of work: that count stands when the unit of work rolls back.
+Adding a contact already held, removing one not held, and changing a `former` not held or to a `new`
+already held are answered after the codes and proofs are checked; each such answer uses no code and no
+proof, sends no notice, and writes only the return to zero of the failure count of each contact whose
+correct code was given (ADR-ARCH-047 decision 1; #276, #277). Nor does the 409 of a factor's
+replacement or removal on an account without one use a code or a proof (#280).
 The order of checks: authentication and session
 (401), the body (400, 422 for a malformed field), the pending recovery (409), then the codes and
 proofs, then the operation's own refusals. A code for a contact no account holds, and a code for
@@ -519,6 +531,7 @@ d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact e
 | Creation question (TSK-2) | The sign-in pages | « Aucun compte ne correspond à {contact}. Un nouveau compte sera créé avec ce contact. Si vous avez déjà un compte avec un autre contact, connectez-vous avec celui-ci. Si vous avez perdu tous vos contacts, demandez une récupération assistée à l'opérateur : {tél}, {e-mail}. » Buttons « Créer le compte » and « Ne pas créer ». |
 | Contact not usable (§3.1, `contact_not_usable`) | The sign-in pages | « Ce contact n'est pas utilisable : saisissez un numéro de téléphone mobile ou une adresse e-mail. » |
 | Turnstile refused (§3.1, `check_failed`) | The sign-in pages | « La vérification a échoué. Réessayez. » |
+| Check page (ADR-ARCH-059 decision 7, #317); a form posted without a usable token also shows the text of « Turnstile refused » | The identity host's check page | Title « Vérification ». Lead « Terminez la vérification pour recevoir un code sur ce contact. » Button « Continuer ». |
 | Too many code requests (§3.1, `too_many_attempts`; BP002-AC-17) | The sign-in pages | « Trop de demandes de code. Réessayez après le {date}. » |
 | Wrong code (BP002-AC-12) | The sign-in pages | « Le code est incorrect. Saisissez-le à nouveau. » |
 | Expired, used or replaced code (BP002-AC-13, BP002-AC-14) | The sign-in pages | « Le code a expiré. Demandez-en un nouveau. » |
@@ -783,6 +796,8 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-064: `.claude-context/context/decisions/architecture/ADR-ARCH-064-bff-session-store-sqlite-on-the-web-hosts-volume.md`
 - ADR-ARCH-072: `.claude-context/context/decisions/architecture/ADR-ARCH-072-a-redeemed-refresh-token-kept-until-it-expires.md`
 - ADR-ARCH-076: `.claude-context/context/decisions/architecture/ADR-ARCH-076-code-tries-per-client-address.md`
+- ADR-ARCH-077: `.claude-context/context/decisions/architecture/ADR-ARCH-077-notices-with-a-stop-link.md`
+- An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`
 - `architecture.md`: `.claude-context/context/architecture/architecture.md`
