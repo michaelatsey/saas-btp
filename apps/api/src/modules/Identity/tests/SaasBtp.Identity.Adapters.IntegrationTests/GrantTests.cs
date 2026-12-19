@@ -1,4 +1,5 @@
 using Npgsql;
+using SaasBtp.Testing;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests;
 
@@ -21,6 +22,13 @@ public sealed class GrantTests(IdentityDatabase database)
 
     /// <summary>The columns of the authorization table <c>saasbtp_api</c> may read (ADR-ARCH-053 decision 5).</summary>
     private static readonly string[] ApiColumns = ["id", "status", "subject"];
+
+    /// <summary>
+    /// What <c>saasbtp_api</c> holds on <c>identity</c> (ADR-ARCH-053 decision 5), its one function
+    /// aside, as <see cref="ApiHeldSql"/> reports it.
+    /// </summary>
+    private static readonly string[] ApiHeldOnIdentity =
+        [.. ApiColumns.Select(column => $"select on authorizations.{column}"), "usage on schema identity"];
 
     /// <summary>
     /// The tables of <c>identity</c> a decision makes append-only, which <c>saasbtp_identity</c>
@@ -49,9 +57,13 @@ public sealed class GrantTests(IdentityDatabase database)
 
     /// <summary>
     /// The statement of <see cref="TheIdentityRoleHoldsNothingOutsideIdentity"/>: every privilege
-    /// <c>saasbtp_identity</c> holds on the schemas <c>@schemas</c>, one row each.
+    /// <c>saasbtp_identity</c> holds on the schemas <c>@schemas</c>, one row each, and <c>create</c> on
+    /// the current database, which lets a role create a schema.
     /// </summary>
     private const string IdentityRoleHeldSql = """
+        select 'create on database ' || current_database()
+        where has_database_privilege('saasbtp_identity', current_database(), 'create')
+        union all
         select 'usage on schema ' || n.nspname
         from pg_namespace n
         where n.nspname = any(@schemas) and has_schema_privilege('saasbtp_identity', n.oid, 'usage')
@@ -136,9 +148,15 @@ public sealed class GrantTests(IdentityDatabase database)
 
     /// <summary>
     /// The statement of <see cref="TheApiReadsOnlyThreeColumnsOfTheAuthorizations"/>: every privilege
-    /// <c>saasbtp_api</c> holds on a table, a column or a sequence of <c>identity</c>, one row each.
+    /// <c>saasbtp_api</c> holds on the schema <c>identity</c>, or on a table, a column or a sequence of
+    /// it, one row each.
     /// </summary>
     private const string ApiHeldSql = """
+        select privilege || ' on schema ' || n.nspname
+        from pg_namespace n
+        cross join unnest(array['usage', 'create']) privilege
+        where n.nspname = 'identity' and has_schema_privilege('saasbtp_api', n.oid, privilege)
+        union all
         select privilege || ' on ' || c.relname
         from pg_class c
         join pg_namespace n on n.oid = c.relnamespace
@@ -253,13 +271,13 @@ public sealed class GrantTests(IdentityDatabase database)
 
     /// <summary>
     /// <c>saasbtp_identity</c> holds nothing outside <c>identity</c> (ADR-ARCH-053 decision 1,
-    /// Consequences): no usage on any other schema, no privilege on their tables, columns, sequences or
-    /// functions, and no membership in any role, but its one exception, ADR-ARCH-054 decision 1's: usage
-    /// on <c>access</c>, the select of <c>access.profiles(user_id)</c> and the execution of
-    /// <c>access.account_has_profile</c>. A column privilege is read one privilege at a time, so that
-    /// the select of that column admits no other privilege on it; a table privilege likewise, PostgreSQL
-    /// 17's <c>maintain</c> included, and a sequence privilege each under its own name. Access's own
-    /// grant test (<c>AccountHasProfileTests</c>) checks that exception in full.
+    /// Consequences): no usage nor create on any other schema, no create on the database, no privilege on
+    /// their tables, columns, sequences or functions, and no membership in any role, but its one
+    /// exception, ADR-ARCH-054 decision 1's: usage on <c>access</c>, the select of
+    /// <c>access.profiles(user_id)</c> and the execution of <c>access.account_has_profile</c>. A column privilege is
+    /// read one privilege at a time, so that the select of that column admits no other privilege on it; a
+    /// table privilege likewise, PostgreSQL 17's <c>maintain</c> included, and a sequence privilege each under
+    /// its own name. Access's own grant test (<c>AccountHasProfileTests</c>) checks that exception in full.
     /// </summary>
     [Fact]
     public async Task TheIdentityRoleHoldsNothingOutsideIdentity()
@@ -301,15 +319,16 @@ public sealed class GrantTests(IdentityDatabase database)
     /// <summary>
     /// <c>saasbtp_api</c> reads the identifier, subject and status of the authorizations, and nothing
     /// else of <c>identity</c>: no other column, no write, no other table privilege (PostgreSQL 17's
-    /// <c>maintain</c> included) and no sequence (ADR-ARCH-053 decision 5). Its rows are tested by
-    /// behaviour in <see cref="TheApiReadsOnlyItsOwnSubjectsAuthorizations"/>.
+    /// <c>maintain</c> included), no sequence, and on the schema itself its usage without create
+    /// (ADR-ARCH-053 decision 5). Its rows are tested by behaviour in
+    /// <see cref="TheApiReadsOnlyItsOwnSubjectsAuthorizations"/>.
     /// </summary>
     [Fact]
     public async Task TheApiReadsOnlyThreeColumnsOfTheAuthorizations()
     {
         var held = await database.ReadAsSuperuserAsync(ApiHeldSql);
 
-        Assert.Equal(ApiColumns.Select(column => $"select on authorizations.{column}"), held);
+        Assert.Equal(ApiHeldOnIdentity, held);
     }
 
     /// <summary>
@@ -360,6 +379,24 @@ public sealed class GrantTests(IdentityDatabase database)
     }
 
     /// <summary>
+    /// A <c>create</c> granted to <c>saasbtp_identity</c> on the database, which lets it create a schema,
+    /// is reported by the statement of <see cref="TheIdentityRoleHoldsNothingOutsideIdentity"/>, which
+    /// then fails.
+    /// </summary>
+    [Fact]
+    public async Task TheIdentityRoleGuardReportsCreateOnTheDatabase()
+    {
+        var schemas = await database.ReadAsSuperuserAsync(OtherSchemasSql);
+
+        var held = await ReadInRolledBackTransactionAsync(
+            $"grant create on database {RolesDatabase.DatabaseName} to saasbtp_identity",
+            IdentityRoleHeldSql,
+            ("schemas", schemas.ToArray()));
+
+        Assert.Equal([$"create on database {RolesDatabase.DatabaseName}", .. IdentityRoleHeldOutsideIdentity], held);
+    }
+
+    /// <summary>
     /// A <c>maintain</c> granted to Supabase's roles on a table of <c>identity</c> is reported by the
     /// statement of <see cref="SupabaseRolesReadNothingOfIdentity"/>, which then fails.
     /// </summary>
@@ -383,9 +420,19 @@ public sealed class GrantTests(IdentityDatabase database)
     {
         var held = await ReadInRolledBackTransactionAsync("grant maintain on identity.accounts to saasbtp_api", ApiHeldSql);
 
-        Assert.Equal(
-            ["maintain on accounts", .. ApiColumns.Select(column => $"select on authorizations.{column}")],
-            held);
+        Assert.Equal(["maintain on accounts", .. ApiHeldOnIdentity], held);
+    }
+
+    /// <summary>
+    /// A <c>create</c> granted to <c>saasbtp_api</c> on the schema <c>identity</c> is reported by the
+    /// statement of <see cref="TheApiReadsOnlyThreeColumnsOfTheAuthorizations"/>, which then fails.
+    /// </summary>
+    [Fact]
+    public async Task TheApiGuardReportsCreateOnTheIdentitySchema()
+    {
+        var held = await ReadInRolledBackTransactionAsync("grant create on schema identity to saasbtp_api", ApiHeldSql);
+
+        Assert.Equal(["create on schema identity", .. ApiHeldOnIdentity], held);
     }
 
     /// <summary>
