@@ -75,7 +75,7 @@ internal interface ISessionStore
 /// A contact the unit of work adds was taken by another account before its commit, which the contacts' unique key refused
 /// (INV-ACCESS-10): a recovery's effect passes a contact without holding its code challenge (ADR-ARCH-054 decision 3).
 /// </summary>
-#pragma warning disable CA1032, CA1064 // Thrown by the session store alone; the addition of a contact answers it.
+#pragma warning disable CA1032, CA1064 // Thrown by the session store alone; the addition and the change of a contact answer it.
 internal sealed class ContactTakenException(Exception violation)
     : Exception("Another account took the contact before it was written.", violation);
 #pragma warning restore CA1032, CA1064

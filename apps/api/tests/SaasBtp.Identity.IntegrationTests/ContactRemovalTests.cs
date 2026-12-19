@@ -461,14 +461,14 @@ public sealed class ContactRemovalTests(ReadinessDatabase database) : IClassFixt
     }
 
     /// <summary>
-    /// A change whose commit fails once it has staged everything (the former contact removed, the new one added,
-    /// both codes used, the notice inserted): another account takes the new contact while the change waits on its
-    /// re-read of the session, and the commit fails on the contacts' unique key. 500 with no body; the former
-    /// contact still held, the new one not, the account's stamp unchanged, both codes unused, no notice persisted
-    /// or sent.
+    /// INV-ACCESS-10, a recovery's effect racing a change (#482): the change has staged everything (the former contact
+    /// removed, the new one added, both codes used, the notice inserted) when another account takes the new contact,
+    /// without its challenge as an effect does, while the change waits on its re-read of the session, and the commit is
+    /// refused by the contacts' unique key. Answered 409 as a contact another account holds; the former contact still
+    /// held, the new one not, the account's stamp unchanged, both codes unused, no notice persisted or sent.
     /// </summary>
     [Fact]
-    public async Task AChangeWhoseCommitFailsAfterStagingWritesNothingAndSendsNothing()
+    public async Task INV_ACCESS_10_AChangeWhoseNewContactIsTakenAfterStagingIsAnswered409AndWritesNothing()
     {
         const string application = "contact-change-rollback";
         await using var bench = await Bench.StartAsync(database, day: 14, application: application);
@@ -495,9 +495,9 @@ public sealed class ContactRemovalTests(ReadinessDatabase database) : IClassFixt
                 ("value", p2));
         }
 
-        var failed = await answer;
-        Assert.Equal(HttpStatusCode.InternalServerError, failed.Status);
-        Assert.Empty(failed.Body);
+        var refused = await answer;
+        Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+        Assert.Equal("The contact belongs to another account.", Title(refused));
         Assert.Equal([awa.Contact], await bench.ContactsOfAsync(awa.Account));
         Assert.Contains(p2, await bench.ContactsOfAsync(koffi));
         Assert.Equal(account, await bench.ReadAsync("select u::text from identity.accounts u where id = @id", ("id", awa.Account)));

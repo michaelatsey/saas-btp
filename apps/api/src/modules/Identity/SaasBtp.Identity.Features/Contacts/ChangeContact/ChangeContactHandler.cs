@@ -49,8 +49,10 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 /// the next two): the caller's account does not hold the former contact, 403, a change never
 /// being carried out as an addition; it already holds the new contact, or the two are one, 200 with the contacts
 /// as they are; each writes nothing but the codes' failure counts' return to zero, neither code used, no notice.
-/// The account locked as the new contact's holder still holding it, 409, neither account changed
-/// (INV-ACCESS-10); a third account holding it fails, rolled back, as the addition. Otherwise the former contact
+/// Another account holding the new contact under those locks, whether or not it is the one locked, 409, neither
+/// account changed (INV-ACCESS-10): a recovery's effect passes a contact without its challenge (#282), and one that
+/// does so after that reading is met by the contacts' unique key when the change is written
+/// (<see cref="ContactTakenException"/>): the same 409, everything rolled back, as the addition. Otherwise the former contact
 /// is removed and the new one added confirmed, in one modification; the codes given are used at the instants they
 /// were verified and the proof, if any, used, and the "Contact changed" notice recorded to every contact the account held before, the former one
 /// included and the new one not (BP002-R15); once the unit of work has committed, the notices are sent on the
@@ -122,7 +124,16 @@ internal sealed partial class ChangeContactHandler(
             return Came(new ChangeContactOutcome.Unusable(contactFields, codeFields));
 
         (_former, _formerCode, _new, _newCode) = (formerReading.Value, formerCode, newReading.Value, replacementCode);
-        var outcome = await HandleAsync(requestAborted).ConfigureAwait(false);
+        ChangeContactOutcome? outcome;
+        try
+        {
+            outcome = await HandleAsync(requestAborted).ConfigureAwait(false);
+        }
+        catch (ContactTakenException)
+        {
+            outcome = new ChangeContactOutcome.BelongsToAnother();
+        }
+
         Came(logger, outcome?.GetType().Name ?? "SessionEnded");
         if (outcome is ChangeContactOutcome.Changed)
             await notices.SendRecordedAsync(hostStopped).ConfigureAwait(false);
@@ -236,14 +247,8 @@ internal sealed partial class ChangeContactHandler(
         if (Holds(account, replacement))
             return new ChangeContactOutcome.Unchanged(account);
 
-        var holder = await Accounts.FindByContactAsync(replacement, cancellationToken).ConfigureAwait(false);
-        if (holder is not null && holder.Id == _holder)
+        if (await Accounts.FindByContactAsync(replacement, cancellationToken).ConfigureAwait(false) is not null)
             return new ChangeContactOutcome.BelongsToAnother();
-        if (holder is not null)
-        {
-            MovedWhileLocking(logger);
-            throw new InvalidOperationException("The new contact moved to another account while the change locked the one that held it.");
-        }
 
         var heldBefore = account.Contacts.Select(held => held.Contact).ToList();
         var removed = account.Contacts.First(held => string.Equals(held.Contact.NormalizedValue, former.NormalizedValue, StringComparison.Ordinal));
@@ -273,7 +278,4 @@ internal sealed partial class ChangeContactHandler(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Changing a contact came to {Class}")]
     private static partial void Came(ILogger logger, string @class);
-
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Changing a contact failed: the new contact moved to another account meanwhile")]
-    private static partial void MovedWhileLocking(ILogger logger);
 }

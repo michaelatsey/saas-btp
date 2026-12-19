@@ -29,7 +29,8 @@ namespace SaasBtp.Identity.Adapters.SignIn;
 /// <para>
 /// It writes what the sign-in changed after <b>every</b> answer, the ones that sign nobody in included: a
 /// wrong code's count and a lock are written though the person stays on the page. A transaction that commits
-/// without that write would lose them.
+/// without that write would lose them. An account the sign-in created is already written then
+/// (<see cref="ISignInAccountStore"/>), its code's use not yet.
 /// </para>
 /// <para>
 /// The session's identifier, <c>sid</c>, is the authorization's. OpenIddict creates an authorization of its

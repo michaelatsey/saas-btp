@@ -71,6 +71,25 @@ public sealed class ChangeContactHandlerTests
         Assert.Equal(1, _notices.Sends);
     }
 
+    /// <summary>
+    /// The new contact given to another account once the change looked it up (#482): under the locks it is another
+    /// account's, though not the one locked, and the change is answered so, neither code used (INV-ACCESS-10).
+    /// </summary>
+    [Fact]
+    public async Task INV_ACCESS_10_ANewContactTakenBeforeTheLocksBelongsToAnother()
+    {
+        var (former, added) = (_bench.Send(P1), _bench.Send(P2));
+        _bench.Accounts.HoldingForChange = () => _bench.Seed(P2);
+
+        var outcome = await ChangeAsync(P1, former, P2, added);
+
+        Assert.IsType<ChangeContactOutcome.BelongsToAnother>(outcome);
+        Assert.False(Live(P1).Used);
+        Assert.False(Live(P2).Used);
+        Assert.DoesNotContain("update", _bench.Accounts.Calls);
+        Assert.Empty(_notices.Recorded);
+    }
+
     private Task<ChangeContactOutcome?> ChangeAsync(string former, string formerCode, string replacement, string replacementCode)
     {
         var fakes = new SignedInFakes(_person);

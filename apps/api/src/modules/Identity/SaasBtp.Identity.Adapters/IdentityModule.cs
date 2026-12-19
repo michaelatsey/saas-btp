@@ -321,6 +321,7 @@ public static class IdentityModule
             provider.GetRequiredService<DestinationList>(),
             provider.GetRequiredService<ILookupNormalizer>().NormalizeEmail));
         services.AddScoped<IAccountRepository, AccountRepository>();
+        services.AddScoped<ISignInAccountStore, SignInAccountStore>();
 
         // The recoveries and the waits between their requests, and whether an account has a profile in Access, read
         // through its one published function (#281). Nothing else registers either.
