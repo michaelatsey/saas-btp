@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -29,7 +30,19 @@ internal sealed class CodeChallengeConfiguration : IEntityTypeConfiguration<Code
         builder.Property(challenge => challenge.LiveHash).HasMaxLength(HashLength);
         builder.HasIndex(challenge => challenge.NormalizedValue).IsUnique();
 
-        builder.ComplexCollection(challenge => challenge.ReplacedCodes, codes =>
+        MapReplacedCodes(builder, challenge => challenge.ReplacedCodes);
+
+        // Declared here so that StoreNames names its column: MicroKit's convention adds the property only
+        // when the model is finalized, after OnModelCreating.
+        builder.Property<long>(AggregateVersion.PropertyName);
+    }
+
+    /// <summary>Maps the replaced codes of a record, a code challenge's or a notice's stop codes', as one <c>jsonb</c> column.</summary>
+    internal static void MapReplacedCodes<TRecord>(
+        EntityTypeBuilder<TRecord> builder, Expression<Func<TRecord, IEnumerable<ReplacedCodeRecord?>?>> replacedCodes)
+        where TRecord : class
+    {
+        builder.ComplexCollection(replacedCodes, codes =>
         {
             codes.ToJson(ReplacedCodesColumn);
             codes.Property(code => code.Hash).HasJsonPropertyName("hash");
@@ -43,9 +56,5 @@ internal sealed class CodeChallengeConfiguration : IEntityTypeConfiguration<Code
         var model = (IConventionModel)builder.Metadata.Model;
         if (model.FindEntityType(typeof(ReplacedCodeRecord)) is { } discovered)
             model.Builder.HasNoEntityType(discovered);
-
-        // Declared here so that StoreNames names its column: MicroKit's convention adds the property only
-        // when the model is finalized, after OnModelCreating.
-        builder.Property<long>(AggregateVersion.PropertyName);
     }
 }

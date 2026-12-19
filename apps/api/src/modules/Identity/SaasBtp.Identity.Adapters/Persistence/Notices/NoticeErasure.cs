@@ -7,7 +7,7 @@ namespace SaasBtp.Identity.Adapters.Persistence.Notices;
 
 /// <summary>
 /// Erases the notices past their kept time, with everything kept for them: the recipient's value, the sends, the stop
-/// secrets' hashes and the delivery statuses (ADR-ARCH-079 decision 2; sql.md, "Audit / lifecycle").
+/// secrets' hashes, the stop page's tries and the delivery statuses (ADR-ARCH-079 decision 2; sql.md, "Audit / lifecycle").
 /// </summary>
 /// <remarks>
 /// Lock order: class (d) of ADR-ARCH-057 decision 5, the notices in ascending id, then the rows that belong to them. It
@@ -51,7 +51,7 @@ internal sealed class NoticeErasure(
         if (notices.Count == 0)
             return 0;
 
-        // The statuses are found through the sends, so they go first; a notice's stop secrets go with it (on delete cascade).
+        // The statuses are found through the sends, so they go first; a notice's stop secrets and tries go with it (on delete cascade).
         var ids = notices.ToArray();
         await statuses.EraseOfNoticesAsync(ids, cancellationToken).ConfigureAwait(false);
         await context.Database.ExecuteSqlInterpolatedAsync(

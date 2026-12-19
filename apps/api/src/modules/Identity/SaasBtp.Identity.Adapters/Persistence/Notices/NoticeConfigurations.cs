@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
+using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Domain.Messages;
 
@@ -65,6 +66,24 @@ internal sealed class NoticeStopSecretConfiguration : IEntityTypeConfiguration<N
         builder.HasIndex(secret => secret.SecretSha256).IsUnique();
         builder.HasIndex(secret => secret.NoticeId);
         builder.HasOne<NoticeRecord>().WithMany().HasForeignKey(secret => secret.NoticeId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+/// <summary>
+/// The mapping of <see cref="NoticeStopRecord"/> onto <c>identity.notice_stops</c>, as
+/// <c>0018__identity__create_notice_stops.sql</c> creates it; its replaced codes as the code challenges' are.
+/// </summary>
+internal sealed class NoticeStopConfiguration : IEntityTypeConfiguration<NoticeStopRecord>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<NoticeStopRecord> builder)
+    {
+        builder.HasKey(stop => stop.Id);
+        builder.Property(stop => stop.Id).ValueGeneratedNever();
+        builder.Property(stop => stop.CodeHash).HasMaxLength(CodeChallengeConfiguration.HashLength);
+        builder.HasIndex(stop => stop.NoticeId).IsUnique();
+        builder.HasOne<NoticeRecord>().WithMany().HasForeignKey(stop => stop.NoticeId).OnDelete(DeleteBehavior.Cascade);
+        CodeChallengeConfiguration.MapReplacedCodes(builder, stop => stop.ReplacedCodes);
     }
 }
 

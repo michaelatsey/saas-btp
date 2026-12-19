@@ -15,7 +15,7 @@ public static class MessageErrors
     /// </summary>
     public static readonly Error InvalidSettings = Error.Validation(
         ErrorCode.From("IDENTITY.MESSAGES.SETTINGS_INVALID"),
-        "The platform's name (at most 12 characters), the operator's phone number in E.164 (at most 16) and e-mail address (at most 25), and the identity host's https origin must be set.");
+        "The platform's name (at most 12 characters), the operator's phone number in E.164 (at most 16) and e-mail address (at most 25), and the identity host's https origin (at most 22) must be set.");
 
     /// <summary>
     /// A stop link that cannot be sent (contract.md section 7, ADR-ARCH-057 decision 10): empty, over

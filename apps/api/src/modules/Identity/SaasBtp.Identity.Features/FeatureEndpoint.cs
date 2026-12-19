@@ -18,6 +18,7 @@ using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 using SaasBtp.Identity.Features.SignIn.StopRecovery;
+using SaasBtp.Identity.Features.StopPage;
 
 namespace SaasBtp.Identity.Features;
 
@@ -67,4 +68,10 @@ internal static class FeatureEndpoint
     /// the host's root route builder (#265, ADR-ARCH-075).
     /// </summary>
     public static IEndpointRouteBuilder MapDeliveryStatuses(this IEndpointRouteBuilder endpoints) => endpoints.MapRecordDeliveryStatus();
+
+    /// <summary>
+    /// Maps the stop page of a pending recovery's notice, its script and its posts, unversioned, anonymous and absent from
+    /// the OpenAPI document, on the host's root route builder (#284, ADR-ARCH-080).
+    /// </summary>
+    public static IEndpointRouteBuilder MapStopPage(this IEndpointRouteBuilder endpoints) => endpoints.MapStop();
 }

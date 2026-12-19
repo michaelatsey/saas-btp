@@ -21,6 +21,7 @@ using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
 using SaasBtp.Identity.Features.SignIn.StopRecovery;
 using SaasBtp.Identity.Features.SignIn.WithCode;
+using SaasBtp.Identity.Features.StopPage;
 
 namespace SaasBtp.Identity.Features;
 
@@ -67,6 +68,9 @@ internal static class FeatureRegistration
         services.AddScoped<RequestRecoveryHandler>();
         services.AddScoped<CancelRecoveryHandler>();
         services.AddScoped<TakeRecoveryEffectHandler>();
+        services.AddScoped<StopNotices>();
+        services.AddScoped<RequestStopCodeHandler>();
+        services.AddScoped<StopFromNoticeHandler>();
         services.AddScoped<FactorProofs>();
         services.AddScoped<ConsoleHandler>();
         services.AddScoped<RecordDeliveryStatusHandler>();

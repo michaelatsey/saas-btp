@@ -26,6 +26,12 @@ public sealed record StopLink : IValueObject
 
     private const string StopPath = "/stop";
 
+    /// <summary>
+    /// The most characters of the identity host's origin: what <see cref="MaxLength"/> leaves once the path, the
+    /// <c>#</c> and the secret are written, so that a stop link can always be built (<see cref="MessageSettings"/>).
+    /// </summary>
+    public static readonly int MaxOriginLength = MaxLength - StopPath.Length - 1 - StopSecret.Length;
+
     private StopLink(string value) => Value = value;
 
     /// <summary>The link as sent, its secret included.</summary>

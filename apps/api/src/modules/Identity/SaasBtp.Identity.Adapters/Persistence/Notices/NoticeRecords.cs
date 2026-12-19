@@ -1,3 +1,4 @@
+using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Messages;
 
@@ -68,13 +69,17 @@ internal sealed class NoticeRecord
     public DateTimeOffset? AlertClaimedUntil { get; set; }
 }
 
-/// <summary>One acceptance a provider returned for a notice, in <c>identity.notice_sends</c>.</summary>
+/// <summary>
+/// One acceptance a provider returned for a notice, or for a stop code asked from it (#284, ADR-ARCH-080), in
+/// <c>identity.notice_sends</c>: an SMS of either counts in the day's volume; only a send of the notice itself sets
+/// <see cref="NoticeRecord.SentAt"/>.
+/// </summary>
 internal sealed class NoticeSendRecord
 {
     /// <summary>The send's UUIDv7.</summary>
     public Guid Id { get; set; }
 
-    /// <summary>The notice the provider accepted.</summary>
+    /// <summary>The notice the provider accepted, or whose stop code it accepted.</summary>
     public Guid NoticeId { get; set; }
 
     /// <summary>The channel, stored <c>sms</c> or <c>email</c>.</summary>
@@ -87,7 +92,7 @@ internal sealed class NoticeSendRecord
     public DateTimeOffset AcceptedAt { get; set; }
 }
 
-/// <summary>The SMS sends of notices accepted on one UTC day, in <c>identity.daily_notice_counts</c>.</summary>
+/// <summary>The SMS sends of notices and of their stop codes accepted on one UTC day, in <c>identity.daily_notice_counts</c>.</summary>
 internal sealed class DailyNoticeCountRecord
 {
     /// <summary>The row's UUIDv7.</summary>
@@ -140,4 +145,41 @@ internal sealed class NoticeStopSecretRecord
 
     /// <summary>When the send was claimed and the secret drawn.</summary>
     public DateTimeOffset IssuedAt { get; set; }
+}
+
+/// <summary>
+/// The stop page's tries of one notice, in <c>identity.notice_stops</c> (ADR-ARCH-049 decisions 3 and 4; #284). Mapped so
+/// that the mapping test compares it with the script; written and read by <see cref="NoticeStopStore"/>'s SQL only.
+/// </summary>
+internal sealed class NoticeStopRecord
+{
+    /// <summary>The row's UUIDv7.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>The notice, unique: whatever the secret its page was opened with.</summary>
+    public Guid NoticeId { get; set; }
+
+    /// <summary>The stop codes sent, those a provider definitely refused excluded.</summary>
+    public int CodesSent { get; set; }
+
+    /// <summary>From when the next may be sent; null: at once.</summary>
+    public DateTimeOffset? NextCodeAt { get; set; }
+
+    /// <summary>The latest code's hash, never the code.</summary>
+    public string? CodeHash { get; set; }
+
+    /// <summary>When it was sent.</summary>
+    public DateTimeOffset? CodeSentAt { get; set; }
+
+    /// <summary>The wrong codes entered since.</summary>
+    public int? CodeFailures { get; set; }
+
+    /// <summary>The codes it replaced, oldest first, stored as one JSON array.</summary>
+    public List<ReplacedCodeRecord> ReplacedCodes { get; set; } = [];
+
+    /// <summary>The wrong factor codes since the last wait began.</summary>
+    public int FactorFailures { get; set; }
+
+    /// <summary>The end of the latest wait of the factor's path.</summary>
+    public DateTimeOffset? FactorWaitsUntil { get; set; }
 }

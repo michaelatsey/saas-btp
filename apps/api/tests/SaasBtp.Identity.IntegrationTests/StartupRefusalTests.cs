@@ -260,6 +260,29 @@ public sealed class StartupRefusalTests
     }
 
     /// <summary>
+    /// An identity origin longer than the 22 characters a stop link leaves it in an SMS (ADR-ARCH-077 decision 4, #284)
+    /// refuses the start in every environment, naming the setting and not its value; one of 22 starts.
+    /// </summary>
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task TheHostRefusesToStartWithAnIdentityOriginTooLongForAStopLink(string environment)
+    {
+        const string longest = "https://sso.saasbtp.ci";
+        const string tooLong = "https://sso2.saasbtp.ci";
+        Assert.Equal((22, 23), (longest.Length, tooLong.Length));
+        var settings = HostSettings.Valid();
+        settings["Messages__IdentityOrigin"] = tooLong;
+
+        var exit = await RefusedAsync(environment, settings, "Messages:IdentityOrigin");
+        Assert.DoesNotContain("sso2", exit.AllText, StringComparison.Ordinal);
+
+        using var timeout = NewTimeout();
+        settings["Messages__IdentityOrigin"] = longest;
+        using var host = await IsolatedHost.StartAsync(environment, timeout.Token, settings);
+    }
+
+    /// <summary>
     /// The delivery's settings (#264, Done when 5): in Production the host refuses to start without
     /// any of its three groups, as it does without certificates, naming the group and never a value.
     /// </summary>

@@ -41,7 +41,8 @@ namespace SaasBtp.Identity.Domain.Messages;
 /// <para>
 /// The identity origin is an absolute <c>https</c> origin, scheme and host and any port that is not
 /// the default, with no user information, path, query or fragment, written exactly in its
-/// canonical form (<c>https://id.example.ci</c>). A <see cref="StopLink"/> or a
+/// canonical form (<c>https://id.example.ci</c>), and at most <see cref="StopLink.MaxOriginLength"/>
+/// characters: on a longer one no stop link fits its 50 (ADR-ARCH-077 decision 4). A <see cref="StopLink"/> or a
 /// <see cref="RequesterPage"/> on any other origin is refused.
 /// </para>
 /// </remarks>
@@ -119,7 +120,7 @@ public sealed record MessageSettings : IValueObject
     }
 
     private static bool IsOrigin([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? origin) =>
-        IsConfiguredText(origin, int.MaxValue)
+        IsConfiguredText(origin, StopLink.MaxOriginLength)
         && !origin.Contains('#', StringComparison.Ordinal)
         && Uri.TryCreate(origin, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps

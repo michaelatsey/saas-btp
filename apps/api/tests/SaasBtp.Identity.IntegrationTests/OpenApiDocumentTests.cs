@@ -239,6 +239,15 @@ public sealed class OpenApiDocumentTests
             Assert.False(status.Value.TryGetProperty("content", out _), $"The {status.Name} of {path} describes a body.");
     }
 
+    /// <summary>The stop page, its script and its posts are no part of the API (ADR-ARCH-057 decision 9, #284).</summary>
+    [Fact]
+    public void TheDocumentDoesNotDescribeTheStopPage()
+    {
+        using var document = ReadDocument();
+
+        Assert.DoesNotContain(document.RootElement.GetProperty("paths").EnumerateObject(), path => path.Name.StartsWith("/stop", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// The means are the contacts, each with its kind, its value and whether it is confirmed, all required, and the
     /// factor, null or how many of its codes remain (#278), and the pending recovery, null or its kind, what it removes

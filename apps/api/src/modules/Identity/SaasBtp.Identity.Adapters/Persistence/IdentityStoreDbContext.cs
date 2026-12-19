@@ -74,6 +74,7 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new RecoveryRemovalConfiguration());
         builder.ApplyConfiguration(new RecoveryWaitConfiguration());
         builder.ApplyConfiguration(new NoticeStopSecretConfiguration());
+        builder.ApplyConfiguration(new NoticeStopConfiguration());
 
         StoreNames.Apply(builder);
     }

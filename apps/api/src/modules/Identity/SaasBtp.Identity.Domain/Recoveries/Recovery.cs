@@ -157,10 +157,11 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     public void DoNotTakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.DidNotTakeEffect, by, clock, AtItsDelay);
 
     /// <summary>
-    /// Is stopped by whoever proved a contact it suspends (TSK-7, BP002-R11; ADR-ARCH-049 decision 6): once, at any time
-    /// while it is pending, its delay passed or not. The account changes nothing: what it removes is suspended no more.
+    /// Is stopped by whoever proved a contact it suspends or, from one of its notices, that notice's contact or the factor
+    /// it removes (TSK-7, BP002-R11; ADR-ARCH-049 decisions 2, 4 and 6): once, at any time while it is pending, its delay
+    /// passed or not. The account changes nothing: what it removes is suspended no more.
     /// </summary>
-    /// <param name="by">The acting actor: at sign-in, nobody is signed in (<see cref="Actor.Anonymous"/>).</param>
+    /// <param name="by">The acting actor: nobody is signed in, at sign-in or from a notice (<see cref="Actor.Anonymous"/>).</param>
     /// <param name="clock">The injected clock, read once.</param>
     /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended; nothing changed.</exception>
     public void Stop(Actor by, TimeProvider clock) => End(RecoveryOutcome.Stopped, by, clock);

@@ -13,28 +13,17 @@ public sealed class RequesterPageTests
     private static MessageSettings SettingsOn(string origin) =>
         MessageSettings.Create("SaaS BTP", "+2252722204000", "operateur@saasbtp.ci", origin).Value;
 
+    /// <summary>The longest origin the settings accept (the stop link's bound, #284) leaves the page within its 40 characters.</summary>
     [Fact]
-    public void BP002_Contract7_APageOf40CharactersIsAccepted()
+    public void BP002_Contract7_ThePageOfTheLongestOriginIsWithin40Characters()
     {
-        const string Text = "https://identite.plateforme1.ci/assisted";
+        const string Longest = "https://sso.saasbtp.ci";
+        Assert.Equal(StopLink.MaxOriginLength, Longest.Length);
 
-        var page = RequesterPage.Create(Text, SettingsOn("https://identite.plateforme1.ci"));
+        var page = RequesterPage.Create($"{Longest}/assisted", SettingsOn(Longest));
 
-        Assert.Equal(40, Text.Length);
         Assert.True(page.IsSuccess);
-        Assert.Equal(Text, page.Value.Value);
-    }
-
-    [Fact]
-    public void BP002_Contract7_APageOf41CharactersIsRefused()
-    {
-        const string Text = "https://identite.plateforme12.ci/assisted";
-
-        var page = RequesterPage.Create(Text, SettingsOn("https://identite.plateforme12.ci"));
-
-        Assert.Equal(41, Text.Length);
-        Assert.True(page.IsFailure);
-        Assert.Same(MessageErrors.InvalidRequesterPage, page.Error);
+        Assert.InRange(page.Value.Value.Length, 1, RequesterPage.MaxLength);
     }
 
     [Theory]

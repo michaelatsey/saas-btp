@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using SaasBtp.Identity.Features;
 using SaasBtp.Identity.Features.OperatorConsole;
 using SaasBtp.Identity.Adapters.Persistence.Operators;
 using SaasBtp.Identity.Features.Ports;
@@ -129,7 +130,7 @@ internal static class ConsoleRegistration
     private static Func<RedirectContext<CookieAuthenticationOptions>, Task> Answer(int status) => context =>
     {
         context.Response.StatusCode = status;
-        ConsoleEndpoint.Harden(context.Response);
+        HardenedEndpoint.Harden(context.Response);
         return Task.CompletedTask;
     };
 
