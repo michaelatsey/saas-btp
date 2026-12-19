@@ -4,6 +4,7 @@ using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Features.Codes.Issue;
 using SaasBtp.Identity.Features.Codes.Verify;
+using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.WithCode;
 
 namespace SaasBtp.Identity.Features.Tests;
@@ -30,7 +31,7 @@ internal sealed class SignInWithCodeBench
     {
         Issuer = new IssueCodeHandler(Clock, Hasher);
         Handler = new SignInWithCodeHandler(
-            _reader, Challenges, new CodeTries(Tries, FakeClientAddress.Peer, new VerifyCodeHandler(Clock, Hasher)), Accounts, Recoveries, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
+            _reader, Challenges, new CodeTries(Tries, FakeClientAddress.Peer, new VerifyCodeHandler(Clock, Hasher)), Accounts, Accounts, Recoveries, Clock, Logs.CreateLogger<SignInWithCodeHandler>());
     }
 
     public FakeTimeProvider Clock { get; } = new(Start);
@@ -114,8 +115,8 @@ internal sealed class FakeChallenges : ICodeChallengeRepository
         ValueTask.FromResult(false);
 }
 
-/// <summary>The accounts' repository: every call it received is recorded, in order.</summary>
-internal sealed class FakeAccounts : IAccountRepository
+/// <summary>The accounts' repository, and the store a sign-in settles on one with: every call it received is recorded, in order.</summary>
+internal sealed class FakeAccounts : IAccountRepository, ISignInAccountStore
 {
     public List<Account> Held { get; } = [];
 
@@ -164,6 +165,28 @@ internal sealed class FakeAccounts : IAccountRepository
         Calls.Add("add");
         Added.Add(account);
         Held.Add(account);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Runs as the account created is being written: a test gives its contact to another account there, as an effect would have.</summary>
+    public Action? Creating { get; set; }
+
+    public async ValueTask<bool> TryCreateAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        Creating?.Invoke();
+        if (Held.Exists(held => held.Contacts.Any(contact => account.Contacts.Any(added => added.Contact.Equals(contact.Contact)))))
+        {
+            Calls.Add("refused");
+            return false;
+        }
+
+        await AddAsync(account, cancellationToken);
+        return true;
+    }
+
+    public ValueTask LetGoAsync(CancellationToken cancellationToken = default)
+    {
+        Calls.Add("let go");
         return ValueTask.CompletedTask;
     }
 

@@ -157,6 +157,7 @@ public sealed class IdentityModuleTests
 
         Assert.Single(services, service => service.ServiceType == typeof(ContactReader));
         Assert.Single(services, service => service.ServiceType == typeof(IAccountRepository));
+        Assert.Single(services, service => service.ServiceType == typeof(ISignInAccountStore));
 
         // The container's normalizer replaced by one that records its calls: the reader must call it.
         var normalizer = new RecordingNormalizer();

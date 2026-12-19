@@ -2,10 +2,10 @@ using System.Text.Json;
 using MicroKit.Persistence.Abstractions;
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
+using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Features.Ports;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -38,9 +38,6 @@ internal sealed class SessionStore(
     IOptionsMonitor<OpenIddictServerOptions> server,
     TimeProvider clock) : ISessionStore
 {
-    /// <summary>The contacts' unique key (<c>0007__identity__create_contacts_and_account_audit.sql</c>, INV-ACCESS-10).</summary>
-    private const string ContactKey = "ux_contacts__normalized_value";
-
     /// <inheritdoc />
     public async Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
         Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
@@ -79,22 +76,10 @@ internal sealed class SessionStore(
         {
             return refused;
         }
-        catch (PersistenceException failure) when (IsTakenContact(failure))
+        catch (PersistenceException failure) when (TakenContact.IsCauseOf(failure))
         {
             throw new ContactTakenException(failure);
         }
-    }
-
-    /// <summary>Whether <paramref name="failure"/> comes from a unique violation (23505) of <see cref="ContactKey"/>.</summary>
-    private static bool IsTakenContact(Exception failure)
-    {
-        for (var current = failure; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation)
-                return string.Equals(violation.ConstraintName, ContactKey, StringComparison.Ordinal);
-        }
-
-        return false;
     }
 
     /// <inheritdoc />

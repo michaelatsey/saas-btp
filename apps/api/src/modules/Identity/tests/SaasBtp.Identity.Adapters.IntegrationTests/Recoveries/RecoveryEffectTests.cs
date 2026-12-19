@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Adapters.IntegrationTests.Notices;
@@ -10,6 +11,7 @@ using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Contacts.AddContact;
+using SaasBtp.Identity.Features.Contacts.ChangeContact;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.WithCode;
 using SaasBtp.Testing;
@@ -547,6 +549,163 @@ public sealed class RecoveryEffectTests(IdentityDatabase database)
             return await scope.ServiceProvider.GetRequiredService<AddContactHandler>().AddAsync(P2.Value, code, Token, Token);
         }
     }
+
+    /// <summary>
+    /// The effect races a change whose new contact is the one it passes (#277, #482): it passes P2 while the change waits
+    /// for its account's row, or for its session's once it has decided. Either way the change is answered 409's outcome,
+    /// as the addition, neither code used, its account unchanged, and the effect's account holds P2 (contract.md §3.2).
+    /// </summary>
+    [Theory]
+    [InlineData("accounts")]
+    [InlineData("authorizations")]
+    public async Task INV_ACCESS_10_AChangeRacingTheEffectIsToldTheContactBelongsToAnother(string heldTable)
+    {
+        var caller = new NamedCaller();
+        await using var bench = await EffectBench.StartAsync(database, services => services.AddSingleton<ICaller>(caller));
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        await bench.AskAsync(account, [P1], P2, E1);
+        bench.Clock.Advance(Recovery.Delay);
+        var changing = await bench.Notices.SeedAccountAsync(P3);
+        var session = await bench.SessionAsync(changing, P3);
+        caller.Person = new SignedInPerson(changing, session.Authorization);
+        var (former, added) = (await bench.SendCodeAsync(P3), await bench.SendCodeAsync(P2));
+        var before = await bench.RowsOfAsync(changing);
+
+        Task<ChangeContactOutcome?> change;
+        await using (var held = await Held.BeginAsync(database.Superuser))
+        {
+            await held.ExecuteAsync(
+                $"select id from identity.{heldTable} where id = @id for update",
+                ("id", heldTable == "accounts" ? changing.Value : session.Authorization));
+            change = ChangeAsync();
+            await bench.WaitingOnALockAsync("transactionid");
+            await bench.RunAsync();
+            Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        }
+
+        Assert.IsType<ChangeContactOutcome.BelongsToAnother>(await change.WaitAsync(Patience, Token));
+        Assert.Equal(before, await bench.RowsOfAsync(changing));
+        Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        Assert.Equal(["false"], await SignInRows.CodeUsedAsync(database, P2.Value));
+        Assert.Equal(["false"], await SignInRows.CodeUsedAsync(database, P3.Value));
+
+        async Task<ChangeContactOutcome?> ChangeAsync()
+        {
+            await using var scope = bench.Notices.Module.Scope();
+            return await scope.ServiceProvider.GetRequiredService<ChangeContactHandler>()
+                .ChangeAsync(P3.Value, former, P2.Value, added, Token, Token);
+        }
+    }
+
+    /// <summary>
+    /// The effect races a sign-in with the contact it passes (#482), over the authorization request: it passes P2 before
+    /// the account the sign-in creates is written, or, P2 held by an account without a profile, ends that account before
+    /// the sign-in holds its row. Either way the person is signed in to the account that now holds P2, the code used, the
+    /// failures counted before it forgotten, and nothing of a creation is left (contract.md §3.1).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task INV_ACCESS_10_ASignInRacingTheEffectSignsInToTheAccountThatNowHoldsTheContact(bool held)
+    {
+        await using var bench = await EffectBench.StartAsync(database);
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        if (held)
+            await bench.Notices.SeedAccountAsync(P2);
+        await bench.AskAsync(account, [P1], P2, E1);
+        bench.Clock.Advance(Recovery.Delay);
+        var gate = new StatementGate();
+        await using var server = await SignInServer.StartAsync(database, gate.AddTo);
+        var code = await server.SendCodeAsync(P2.Value);
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(nameof(SignInWithCodeOutcome.Wrong), (await server.AuthorizeAsync(P2.Value, Other(code))).Body);
+        Assert.Equal(["2"], await FailuresAsync());
+        var pause = gate.PauseBefore(text => held
+            ? text.Contains("from identity.accounts", StringComparison.Ordinal) && text.Contains("for share", StringComparison.Ordinal)
+            : text.Contains("INSERT INTO identity.accounts", StringComparison.Ordinal));
+
+        var signingIn = server.AuthorizeAsync(P2.Value, code, held ? CreationAnswer.None : CreationAnswer.Confirm);
+        await pause.Reached;
+        await bench.RunAsync();
+        Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        var accounts = await AccountsAsync();
+        pause.Release();
+        var signedIn = await signingIn;
+
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.Status);
+        Assert.NotEmpty(signedIn.Code);
+        Assert.Equal(accounts, await AccountsAsync());
+        Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        var session = Assert.Single(await SignInRows.SessionsAsync(database, P2.Value)).Split('|');
+        Assert.Equal((account.Value.ToString("D"), "valid"), (session[1], session[2]));
+        Assert.Equal(["true"], await SignInRows.CodeUsedAsync(database, P2.Value));
+        Assert.Equal(["0"], await FailuresAsync());
+
+        Task<List<string>> FailuresAsync() => database.ReadAsSuperuserAsync(
+            "select consecutive_failures::text from identity.code_challenges where normalized_value = @value", ("value", P2.NormalizedValue));
+
+        Task<List<string>> AccountsAsync() => database.ReadAsSuperuserAsync("select id::text from identity.accounts order by id");
+    }
+
+    /// <summary>
+    /// The account the sign-in found gave P2 up and goes on, its row locked by the sign-in, when the effect gives P2 to
+    /// another account (#482): before the sign-in reads P2 again under that lock, or before it writes the account it
+    /// creates. The sign-in lets that row go before it takes the other account's, as no unit of work takes two rows
+    /// against their order, and signs the person in to the account that now holds P2 (contract.md §3.1).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task INV_ACCESS_10_ASignInHoldingTheContactsFormerAccountLetsItGoAndSignsInToTheNewOne(bool creating)
+    {
+        await using var bench = await EffectBench.StartAsync(database);
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        var former = await bench.Notices.SeedAccountAsync(P2, P3);
+        await bench.AskAsync(account, [P1], P2, E1);
+        bench.Clock.Advance(Recovery.Delay);
+        var gate = new StatementGate();
+        await using var server = await SignInServer.StartAsync(database, gate.AddTo);
+        var code = await server.SendCodeAsync(P2.Value);
+        var (holding, holdingAgain) = (gate.PauseBefore(HoldsAnAccount), gate.PauseBefore(HoldsAnAccount, occurrence: 2));
+        var writing = gate.PauseBefore("INSERT INTO identity.accounts");
+
+        var signingIn = server.AuthorizeAsync(P2.Value, code, creating ? CreationAnswer.Confirm : CreationAnswer.None);
+        await holding.Reached;
+        await IdentityDatabase.ExecuteAsync(
+            database.Superuser, "delete from identity.contacts where normalized_value = @value", ("value", P2.NormalizedValue));
+        if (!creating)
+            await bench.RunAsync();
+        holding.Release();
+        if (creating)
+        {
+            await writing.Reached;
+            await bench.RunAsync();
+            writing.Release();
+        }
+
+        // Refused at once if the sign-in still held the row.
+        await holdingAgain.Reached;
+        await using (var free = await Held.BeginAsync(database.Superuser))
+            await free.ExecuteAsync("select id from identity.accounts where id = @id for update nowait", ("id", former.Value));
+
+        holdingAgain.Release();
+        var signedIn = await signingIn;
+
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.Status);
+        Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        Assert.Equal([P3.Value], await bench.Notices.HeldAsync(former));
+        var session = Assert.Single(await SignInRows.SessionsAsync(database, P2.Value)).Split('|');
+        Assert.Equal((account.Value.ToString("D"), "valid"), (session[1], session[2]));
+        Assert.Equal(["true"], await SignInRows.CodeUsedAsync(database, P2.Value));
+        Assert.Equal(["2"], await database.ReadAsSuperuserAsync(
+            "select count(*)::text from identity.accounts where id = any(@ids)", ("ids", new[] { account.Value, former.Value })));
+
+        static bool HoldsAnAccount(string text) =>
+            text.Contains("from identity.accounts", StringComparison.Ordinal) && text.Contains("for share", StringComparison.Ordinal);
+    }
+
+    /// <summary>A code that is not <paramref name="code"/>.</summary>
+    private static string Other(string code) => (code[0] == '0' ? '1' : '0') + code[1..];
 
     private const string SharedLock =
         "select pg_advisory_xact_lock_shared(('x' || left(replace(@id::uuid::text, '-', ''), 16))::bit(64)::bigint)";

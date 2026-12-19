@@ -15,7 +15,8 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// on the account row and reads its contacts again under that lock: it never decides on the
 /// snapshot. Contacts are locked only by a unit of work that holds their account's row, per (e). A
 /// sign-in, which reads the means and changes none, takes (e) with <see cref="HoldAsync"/>, then looks
-/// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4). A signed-in
+/// the contact up again and decides on that second reading (ADR-ARCH-059 decision 4); when a recovery's effect
+/// gave the contact to another account meanwhile, it looks the contact up once more, no account's row held (#482). A signed-in
 /// operation takes (e) first, <see cref="HoldAsync"/> to read and <see cref="HoldForChangeAsync"/> to
 /// change the account's means or end its sessions, then reads the account with <see cref="FindAsync"/>.
 /// It writes a changed account back with <see cref="UpdateAsync"/>.
@@ -41,8 +42,8 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// The removal of a contact (#277) takes the removed contact's challenge (b) and verifies its code, then (e)
 /// on the caller's row <c>for update</c>, and reads the account again under it. The change of a contact takes
 /// the challenges of both contacts (b), in <see cref="Codes.ChallengeOrder"/>, verifies both codes, then
-/// takes the same rows as the addition does; a contact passed by an effect meanwhile fails it, where the
-/// addition answers 409.
+/// takes the same rows as the addition does; a contact passed by an effect meanwhile is answered 409, as the
+/// addition.
 /// </para>
 /// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;Account, AccountId&gt;</c>: of that port's five

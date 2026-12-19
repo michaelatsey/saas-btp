@@ -312,8 +312,128 @@ public sealed class SignInWithCodeHandlerTests
         Assert.False(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
     }
 
+    /// <summary>
+    /// With the row of the account found held and the contact free, a confirmed creation goes through. Another account
+    /// takes the contact before it is written (#482): that row is let go before the other account's is taken, and the
+    /// person is signed in to it (contract.md §3.1).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task INV_ACCESS_10_ACreationUnderTheRowOfAnAccountThatLostTheContactGoesThroughUnlessItIsTaken(bool taken)
+    {
+        var bench = new SignInWithCodeBench();
+        var account = bench.Seed(P1, E1);
+        var code = bench.Send(P1);
+        Account? holder = null;
+        bench.Accounts.Holding = () =>
+        {
+            bench.Accounts.Holding = null;
+            bench.Accounts.Held[0] = Stored(account.Id, bench.Read(E1));
+        };
+        if (taken)
+            bench.Accounts.Creating = () => holder = Pass(bench, P1);
+
+        var signedIn = Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterAsync(P1, code, CreationAnswer.Confirm));
+
+        string[] calls = taken ? ["find", "hold", "find", "refused", "let go", "find", "hold", "find"] : ["find", "hold", "find", "add"];
+        Assert.Equal(calls, bench.Accounts.Calls);
+        Assert.Equal((taken ? holder!.Id : Assert.Single(bench.Accounts.Added).Id, !taken), (signedIn.Account, signedIn.Created));
+        Assert.True(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+    }
+
+    /// <summary>
+    /// The account found ended before its row was held, a recovery's effect having passed the contact on (#482): the
+    /// person is signed in to the account that now holds it, under its row, whatever they answered (contract.md §3.1).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task INV_ACCESS_10_AContactPassedOnAsItsAccountEndedSignsInToItsNewAccount(bool confirmed)
+    {
+        var bench = new SignInWithCodeBench();
+        bench.Seed(P1);
+        var code = bench.Send(P1);
+        Account? holder = null;
+        bench.Accounts.Holding = () =>
+        {
+            bench.Accounts.Holding = null;
+            bench.Accounts.Held.Clear();
+            holder = Pass(bench, P1);
+        };
+
+        var signedIn = Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterAsync(P1, code, confirmed ? CreationAnswer.Confirm : CreationAnswer.None));
+
+        Assert.Equal((holder!.Id, false), (signedIn.Account, signedIn.Created));
+        Assert.Equal(["find", "hold", "find", "hold", "find"], bench.Accounts.Calls);
+        Assert.Empty(bench.Accounts.Added);
+        Assert.True(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+    }
+
+    /// <summary>
+    /// The contact given to another account before the one created was written (#482): the person is signed in to that
+    /// account, nothing created, the code tried once, used, and one outcome logged (contract.md §3.1).
+    /// </summary>
     [Fact]
-    public async Task AContactThatMovedToAnotherAccountUnderTheLockFailsWithTheCodeUnused()
+    public async Task INV_ACCESS_10_AContactTakenBeforeTheCreationIsWrittenSignsInToItsAccount()
+    {
+        var bench = new SignInWithCodeBench();
+        var code = bench.Send(P1);
+        Account? holder = null;
+        bench.Accounts.Creating = () => holder = Pass(bench, P1);
+
+        var signedIn = Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterAsync(P1, code, CreationAnswer.Confirm));
+
+        Assert.Equal((holder!.Id, false), (signedIn.Account, signedIn.Created));
+        Assert.Equal(["find", "refused", "find", "hold", "find"], bench.Accounts.Calls);
+        Assert.Empty(bench.Accounts.Added);
+        Assert.True(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+        Assert.Equal(LogLevel.Information, Assert.Single(bench.Logs.Lines).Level);
+    }
+
+    /// <summary>The account that took the contact meanwhile suspends it (BP002-R10): nobody is signed in, the code unused.</summary>
+    [Fact]
+    public async Task BP002_R10_AContactTakenBeforeTheCreationIsWrittenIsStillSuspended()
+    {
+        var bench = new SignInWithCodeBench();
+        var code = bench.Send(P1);
+        bench.Accounts.Creating = () => Pass(bench, P1);
+        (bench.Recoveries.Removed, bench.Recoveries.PendingFrom) = ([bench.Read(P1)], 1);
+
+        Assert.IsType<SignInWithCodeOutcome.Suspended>(await bench.EnterAsync(P1, code, CreationAnswer.Confirm));
+
+        Assert.Empty(bench.Accounts.Added);
+        Assert.False(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+    }
+
+    /// <summary>
+    /// The contact is another account's once the row of the one found, which still exists, is held (#482): that row is let
+    /// go before the other account's is taken (ADR-ARCH-057 decision 5 (e)), and the person is signed in to it.
+    /// </summary>
+    [Fact]
+    public async Task INV_ACCESS_10_AContactPassedOnByAnAccountThatRemainsSignsInToItsNewAccount()
+    {
+        var bench = new SignInWithCodeBench();
+        var account = bench.Seed(P1, E1);
+        var code = bench.Send(P1);
+        Account? holder = null;
+        bench.Accounts.Holding = () =>
+        {
+            bench.Accounts.Holding = null;
+            bench.Accounts.Held[0] = Stored(account.Id, bench.Read(E1));
+            holder = Pass(bench, P1);
+        };
+
+        var signedIn = Assert.IsType<SignInWithCodeOutcome.SignedIn>(await bench.EnterAsync(P1, code));
+
+        Assert.Equal((holder!.Id, false), (signedIn.Account, signedIn.Created));
+        Assert.Equal(["find", "hold", "find", "let go", "find", "hold", "find"], bench.Accounts.Calls);
+        Assert.True(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
+    }
+
+    /// <summary>A contact that changes hands at every lookup ends the sign-in at the third, the code unused.</summary>
+    [Fact]
+    public async Task AContactThatChangesHandsAtEveryLookupFailsWithTheCodeUnused()
     {
         var bench = new SignInWithCodeBench();
         bench.Seed(P1);
@@ -321,13 +441,22 @@ public sealed class SignInWithCodeHandlerTests
         bench.Accounts.Holding = () =>
         {
             bench.Accounts.Held.Clear();
-            bench.Accounts.Held.Add(Stored(AccountId.New(Start.AddSeconds(1)), bench.Read(P1)));
+            Pass(bench, P1);
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => bench.EnterAsync(P1, code));
 
+        Assert.Equal(["find", "hold", "find", "hold", "find", "hold"], bench.Accounts.Calls);
         Assert.False(bench.Challenges.Of(bench.Read(P1)).Live!.Used);
         Assert.Equal(LogLevel.Warning, Assert.Single(bench.Logs.Lines).Level);
+    }
+
+    /// <summary>Gives <paramref name="contact"/> to an account of its own, as a recovery's effect passes it.</summary>
+    private static Account Pass(SignInWithCodeBench bench, string contact)
+    {
+        var account = Stored(AccountId.New(Start.AddSeconds(1)), bench.Read(contact));
+        bench.Accounts.Held.Add(account);
+        return account;
     }
 
     /// <summary>
