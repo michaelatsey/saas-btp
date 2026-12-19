@@ -90,19 +90,22 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
     }
 
     /// <summary>Creates the row of <paramref name="contact"/> if none exists, locks it and reads it.</summary>
+    /// <remarks>
+    /// The row the insert met may be erased before it is locked (<see cref="CodeChallengeErasure"/>). One statement then
+    /// inserts the row or locks the one it meets, so that nothing can erase it before it is read, and no number of
+    /// erasures leaves the contact without a challenge (ADR-ARCH-079 decision 1).
+    /// </remarks>
     private async Task<(CodeChallengeRecord Record, CodeChallenge Challenge)> LockAsync(Contact contact, CancellationToken cancellationToken)
     {
         var value = contact.NormalizedValue;
         var opened = CodeChallenge.Open(contact, _clock.GetUtcNow());
-        var inserted = await _context.Database.ExecuteSqlInterpolatedAsync(
+        await _context.Database.ExecuteSqlInterpolatedAsync(
             $"""
             insert into identity.code_challenges (id, normalized_value, replaced_codes, consecutive_failures, aggregate_version)
             values ({opened.Id.Value}, {value}, '[]'::jsonb, 0, 1)
             on conflict (normalized_value) do nothing
             """,
             cancellationToken).ConfigureAwait(false);
-        if (inserted == 1)
-            _created.Add(value);
 
         foreach (var stale in _context.ChangeTracker.Entries<CodeChallengeRecord>()
                      .Where(entry => string.Equals(entry.Entity.NormalizedValue, value, StringComparison.Ordinal))
@@ -111,17 +114,23 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
             stale.State = EntityState.Detached;
         }
 
-        var rows = await _context.Set<CodeChallengeRecord>()
-            .FromSqlInterpolated($"select * from identity.code_challenges where normalized_value = {value} for update")
-            .AsTracking()
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var held = await LockedAsync(value, cancellationToken).ConfigureAwait(false);
+        if (held is null)
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                insert into identity.code_challenges (id, normalized_value, replaced_codes, consecutive_failures, aggregate_version)
+                values ({opened.Id.Value}, {value}, '[]'::jsonb, 0, 1)
+                on conflict (normalized_value) do update set normalized_value = excluded.normalized_value
+                """,
+                cancellationToken).ConfigureAwait(false);
+            held = await LockedAsync(value, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The code challenge just locked could not be read.");
+        }
 
-        // Nothing deletes a challenge another unit of work created (ForgetCreatedAsync deletes only its own
-        // transaction's, uncommitted, on which a concurrent insert waits): a row missing once inserted is
-        // stored data at fault.
-        var held = rows.Count == 1
-            ? rows[0]
-            : throw new InvalidOperationException("The code challenge just created could not be locked.");
+        if (held.Id == opened.Id.Value)
+            _created.Add(value);
+
         var restored = CodeChallenge.Restore(
             new CodeChallengeId(held.Id),
             contact,
@@ -130,6 +139,16 @@ internal sealed class CodeChallengeRepository : ICodeChallengeRepository
             held.ConsecutiveFailures,
             held.LockedUntil);
         return (held, restored);
+    }
+
+    /// <summary>The row of <paramref name="value"/>, locked and tracked, or null when there is none.</summary>
+    private async Task<CodeChallengeRecord?> LockedAsync(string value, CancellationToken cancellationToken)
+    {
+        var rows = await _context.Set<CodeChallengeRecord>()
+            .FromSqlInterpolated($"select * from identity.code_challenges where normalized_value = {value} for update")
+            .AsTracking()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.SingleOrDefault();
     }
 
     /// <inheritdoc />

@@ -10,6 +10,7 @@ using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Scheduling;
 using SaasBtp.Testing;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
@@ -366,19 +367,24 @@ internal static class Rows
         return id;
     }
 
-    /// <summary>Inserts a refresh token of every column a test names, committed; returns its identifier.</summary>
+    /// <summary>
+    /// Inserts a token of every column a test names, committed; returns its identifier. Its <paramref name="type"/> is
+    /// one OpenIddict stores, the refresh token's by default: a redeemed one of a valid session is kept until it
+    /// expires (ADR-ARCH-072), so a test that prunes a redeemed token passes the authorization code's.
+    /// </summary>
     public static async Task<Guid> TokenAsync(
-        IdentityDatabase database, string? subject, string? status, DateTimeOffset? created, Guid? authorization, DateTimeOffset? expires)
+        IdentityDatabase database, string? subject, string? status, DateTimeOffset? created, Guid? authorization, DateTimeOffset? expires,
+        string type = TokenTypeIdentifiers.RefreshToken)
     {
         var id = Guid.CreateVersion7();
         await IdentityDatabase.ExecuteAsync(
             database.Identity,
             """
             insert into identity.tokens (id, authorization_id, creation_date, expiration_date, status, subject, type)
-            values (@id, @authorization, @created, @expires, @status, @subject, 'refresh_token')
+            values (@id, @authorization, @created, @expires, @status, @subject, @type)
             """,
             ("id", id), ("authorization", authorization), ("created", created?.ToUniversalTime()),
-            ("expires", expires?.ToUniversalTime()), ("status", status), ("subject", subject));
+            ("expires", expires?.ToUniversalTime()), ("status", status), ("subject", subject), ("type", type));
         return id;
     }
 

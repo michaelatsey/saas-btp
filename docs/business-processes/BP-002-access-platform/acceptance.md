@@ -101,7 +101,7 @@ event, and the notice of a pending recovery also gives the way to stop it withou
 - Then she is signed in
 
 **BP002-AC-13 — An expired code**
-- Given a code was sent to P1 and its time has passed
+- Given a code was sent to P1, no other since, and its time has passed, within the 24 hours after it was sent
 - When Awa enters it
 - Then she is told it has expired and is not signed in
 - When she asks for a new code and enters it

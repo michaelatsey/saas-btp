@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
 using SaasBtp.Identity.Adapters.Scheduling;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
@@ -86,11 +87,12 @@ public sealed class PruneTests(IdentityDatabase database)
             database.Identity,
             """
             insert into identity.tokens (id, creation_date, expiration_date, status, subject, type)
-            select id, @old, @expires, 'revoked', 'batch', 'refresh_token' from unnest(@tokens) as u(id);
+            select id, @old, @expires, 'revoked', 'batch', @type from unnest(@tokens) as u(id);
             insert into identity.authorizations (id, creation_date, status, subject, type)
             select id, @old, 'revoked', 'batch', 'ad-hoc' from unnest(@authorizations) as u(id);
             """,
-            ("old", old), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("tokens", tokens), ("authorizations", authorizations));
+            ("old", old), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("tokens", tokens), ("authorizations", authorizations),
+            ("type", TokenTypeIdentifiers.RefreshToken));
         var gate = new StatementGate();
         await using var module = Module(database.Identity, new FakeTimeProvider(now), configure: gate.AddTo);
 
@@ -131,11 +133,12 @@ public sealed class PruneTests(IdentityDatabase database)
             database.Identity,
             """
             insert into identity.tokens (id, creation_date, expiration_date, status, subject, type)
-            select id, @old, @expires, 'revoked', 'cap', 'refresh_token' from unnest(@tokens) as u(id);
+            select id, @old, @expires, 'revoked', 'cap', @type from unnest(@tokens) as u(id);
             insert into identity.authorizations (id, creation_date, status, subject, type)
             select id, @old, 'revoked', 'cap', 'ad-hoc' from unnest(@authorizations) as u(id);
             """,
-            ("old", old), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("tokens", tokens), ("authorizations", authorizations));
+            ("old", old), ("expires", (now + TimeSpan.FromDays(10)).UtcDateTime), ("tokens", tokens), ("authorizations", authorizations),
+            ("type", TokenTypeIdentifiers.RefreshToken));
         var gate = new StatementGate();
         await using var module = Module(database.Identity, new FakeTimeProvider(now), configure: services =>
         {
@@ -200,9 +203,9 @@ public sealed class PruneTests(IdentityDatabase database)
         var inserting = inserter.ExecuteAsync(
             """
             insert into identity.tokens (id, authorization_id, creation_date, expiration_date, status, subject, type)
-            values (@id, @authorization, now(), now() + interval '10 days', 'valid', @subject, 'refresh_token')
+            values (@id, @authorization, now(), now() + interval '10 days', 'valid', @subject, @type)
             """,
-            ("id", later), ("authorization", kept), ("subject", subject));
+            ("id", later), ("authorization", kept), ("subject", subject), ("type", TokenTypeIdentifiers.RefreshToken));
         await Rows.WaitingOnALockAsync(database, Rows.ApplicationName(insertConnection));
         beforeCommit.Release();
 
@@ -298,9 +301,9 @@ public sealed class PruneTests(IdentityDatabase database)
         var inserting = inserter.ExecuteAsync(
             """
             insert into identity.tokens (id, authorization_id, creation_date, expiration_date, status, subject, type)
-            values (@id, @authorization, now(), now() + interval '10 days', 'valid', @subject, 'refresh_token')
+            values (@id, @authorization, now(), now() + interval '10 days', 'valid', @subject, @type)
             """,
-            ("id", Guid.CreateVersion7()), ("authorization", held), ("subject", subject));
+            ("id", Guid.CreateVersion7()), ("authorization", held), ("subject", subject), ("type", TokenTypeIdentifiers.RefreshToken));
         await Rows.WaitingOnALockAsync(database, Rows.ApplicationName(insertConnection));
         Assert.Single(await database.ReadAsSuperuserAsync(
             """

@@ -35,6 +35,11 @@ namespace SaasBtp.Identity.Domain.Codes;
 /// a challenge by identifier or states an expected version, and only <see cref="ForgetCreatedAsync"/>
 /// deletes a row, the one its own transaction created; every caller holds the challenge of a contact it read.
 /// </para>
+/// <para>
+/// The identity host's scheduler erases the challenges that no longer serve, outside this port (ADR-ARCH-079
+/// decision 1), never one that a unit of work holds. <see cref="HoldAsync"/> creates again a challenge erased
+/// before it locked it, so its caller never sees the erasure: the contact is one never seen.
+/// </para>
 /// </remarks>
 public interface ICodeChallengeRepository
 {
@@ -55,7 +60,7 @@ public interface ICodeChallengeRepository
     /// Deletes the row of <paramref name="challenge"/> when this transaction's <see cref="HoldAsync"/> created
     /// it and it still holds no code, no failure and no lock: for a refusal that commits and must leave no new
     /// challenge row (contract.md §3.2, "A refusal writes nothing of the operation"; #276). A row that existed
-    /// before, empty or not, is never deleted, so that a unit of work waiting on its lock never finds it gone;
+    /// before, empty or not, is left to the scheduler's erasure (ADR-ARCH-079 decision 1);
     /// a concurrent insert waits on the uncommitted row and inserts it again once it is gone. The challenge is
     /// no longer held afterwards.
     /// </summary>

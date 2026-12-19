@@ -102,8 +102,10 @@ public static class IdentityModule
     /// (ADR-ARCH-053 decision 6, in batches that skip the rows another transaction holds, ADR-ARCH-061
     /// decision 4), then the expired Turnstile tokens' (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts
     /// (ADR-ARCH-062), the effects of the recoveries whose delay has passed (#282), the notices' retries and
-    /// their operator alerts (#275, ADR-ARCH-066), and the
-    /// pruning of past days' counts (ADR-ARCH-062). Later work adds a job with
+    /// their operator alerts (#275, ADR-ARCH-066), the
+    /// pruning of past days' counts (ADR-ARCH-062), and, last, the erasures of what no longer serves: code challenges,
+    /// recovery waits, notices, delivery statuses, and the accounts' factor proofs, factor failures and ended
+    /// recoveries (#406, ADR-ARCH-079). Later work adds a job with
     /// <c>AddScheduledJob</c>, <c>AddScheduledCall</c> for one that calls a service outside the database, or
     /// <c>AddScheduledBatch</c> for one whose items are each a unit of work of their own. The scheduler is not registered while the host generates its OpenAPI
     /// document, since the host does not call this method then.
@@ -451,8 +453,14 @@ public static class IdentityModule
         // (ADR-ARCH-055 decision 1), then the operator's daily ceiling alerts (ADR-ARCH-062), the recoveries'
         // effects (#282), before the notices' so that a due recovery's own are not sent again, the notices'
         // retries, which first give up the notices unsent after 24 hours, and their alerts (#275,
-        // ADR-ARCH-066), then the past days' counts.
+        // ADR-ARCH-066), then the past days' counts; and, last, the erasures of what no longer serves its
+        // purpose (#406, ADR-ARCH-079), each on a store of its own.
         // Nothing else registers any of them.
+        services.AddScoped<CodeChallengeErasure>();
+        services.AddScoped<RecoveryWaitErasure>();
+        services.AddScoped<DeliveryStatusErasure>();
+        services.AddScoped<NoticeErasure>();
+        services.AddScoped<AccountRecordErasure>();
         services.AddScheduler()
             .AddScheduledJob<UnredeemedAuthorizationRevocation>()
             .AddScheduledJobHeldBackBy<OpenIddictPruning, UnredeemedAuthorizationRevocation>()
@@ -461,6 +469,11 @@ public static class IdentityModule
             .AddScheduledBatch<RecoveryEffects>()
             .AddScheduledCall<NoticeRetries, ClaimedNotice, AcceptedSend>()
             .AddScheduledCall<NoticeAlerts, DueNoticeAlert, SentMessage>()
-            .AddScheduledJob<DailyCountPruning>();
+            .AddScheduledJob<DailyCountPruning>()
+            .AddScheduledJob<CodeChallengeErasureJob>()
+            .AddScheduledJob<RecoveryWaitErasureJob>()
+            .AddScheduledJob<NoticeErasureJob>()
+            .AddScheduledJob<DeliveryStatusErasureJob>()
+            .AddScheduledJob<AccountRecordErasureJob>();
     }
 }
