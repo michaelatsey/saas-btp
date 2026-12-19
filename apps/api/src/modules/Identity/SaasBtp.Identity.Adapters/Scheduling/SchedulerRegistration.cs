@@ -49,6 +49,15 @@ internal static class SchedulerRegistration
         where TResult : class =>
         services.AddJob<TJob>(Scheduler.RunCallAsync<TJob, TClaim, TResult>);
 
+    /// <summary>
+    /// The way a job whose items are each a unit of work of their own joins the scheduler: <typeparamref name="TJob"/>
+    /// registered scoped, resolved with no unit of work open, and run once at every run, after the jobs registered before
+    /// it. Its type name is the one name it is logged by. A second registration of the same type adds nothing.
+    /// </summary>
+    public static IServiceCollection AddScheduledBatch<TJob>(this IServiceCollection services)
+        where TJob : class, IScheduledBatch =>
+        services.AddJob<TJob>(Scheduler.RunBatchAsync<TJob>);
+
     private static IServiceCollection AddJob<TJob>(
         this IServiceCollection services,
         Func<IServiceScopeFactory, CancellationToken, Task<bool>> run,

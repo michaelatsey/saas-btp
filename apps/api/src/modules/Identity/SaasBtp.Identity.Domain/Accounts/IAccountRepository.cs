@@ -27,15 +27,22 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// <c>for update</c> and, when another account held the contact, that account's row <c>for share</c>,
 /// the two in ascending order of identifier; then it reads both again under those locks and decides on
 /// that second reading. Additions and creations of a contact all take its challenge first, so they do
-/// not race; a recovery's effect, once delivered (#281, #286), passes a contact without its challenge
-/// (ADR-ARCH-054 decision 3): the contacts' unique key closes that race, and the addition's commit
-/// fails, answered 500; whether that race answers 409 is the recovery sub-issue's.
+/// not race; a recovery's effect (#282) passes a contact without its challenge (ADR-ARCH-054 decision 3):
+/// an addition that finds it passed under its locks, or meets the contacts' unique key at its commit,
+/// is answered 409 as a contact another account holds, and writes nothing of the addition.
+/// </para>
+/// <para>
+/// A recovery's effect (#282) takes (e) on the recovered account's row and on the row of the account that
+/// holds its new contact, both <c>for update</c>, in ascending order of identifier, after that other
+/// account's advisory lock (a), and reads both again under them; without a profile, that other account
+/// ends with <see cref="EndAsync"/> (BP002-R14).
 /// </para>
 /// <para>
 /// The removal of a contact (#277) takes the removed contact's challenge (b) and verifies its code, then (e)
 /// on the caller's row <c>for update</c>, and reads the account again under it. The change of a contact takes
 /// the challenges of both contacts (b), in <see cref="Codes.ChallengeOrder"/>, verifies both codes, then
-/// places its new contact as the addition does.
+/// takes the same rows as the addition does; a contact passed by an effect meanwhile fails it, where the
+/// addition answers 409.
 /// </para>
 /// <para>
 /// It does not extend MicroKit's <c>IRepository&lt;Account, AccountId&gt;</c>: of that port's five
@@ -44,8 +51,9 @@ namespace SaasBtp.Identity.Domain.Accounts;
 /// does not carry (sql.md "Optimistic concurrency", its exception for this root). That port's
 /// <c>FindAsync</c> by identifier promises a tracked aggregate whose changes the next commit writes;
 /// this port's <see cref="FindAsync"/> returns a snapshot, written back by <see cref="UpdateAsync"/>.
-/// <c>DeleteAsync</c> deletes an account, which BP-002 never does. The domain then references no
-/// persistence abstraction, as the Access module's <c>IProfileRepository</c>.
+/// <c>DeleteAsync</c> deletes a tracked aggregate at the commit, when <see cref="EndAsync"/> deletes the
+/// row at once. The domain then references no persistence abstraction, as the Access module's
+/// <c>IProfileRepository</c>.
 /// </para>
 /// </remarks>
 public interface IAccountRepository
@@ -129,4 +137,17 @@ public interface IAccountRepository
     /// No unit of work's transaction is open, or the account is not stored. Nothing is written.
     /// </exception>
     ValueTask UpdateAsync(Account account, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends <paramref name="account"/>: deletes its row at once, with its contacts, its factor and its proofs, so that
+    /// a contact it held can be given to another account by the same unit of work's commit (BP002-R14).
+    /// </summary>
+    /// <remarks>
+    /// The caller holds its row <c>for update</c> (<see cref="HoldForChangeAsync"/>), has deleted its recoveries, and
+    /// ends its sessions, which no key binds to it.
+    /// </remarks>
+    /// <param name="account">The account.</param>
+    /// <param name="cancellationToken">Cancels the deletion.</param>
+    /// <exception cref="InvalidOperationException">No unit of work's transaction is open, or the account is not stored.</exception>
+    ValueTask EndAsync(AccountId account, CancellationToken cancellationToken = default);
 }

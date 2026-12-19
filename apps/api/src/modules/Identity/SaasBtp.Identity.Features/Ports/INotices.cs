@@ -82,6 +82,15 @@ internal interface INotices
     Task EndRecoveryAsync(RecoveryId recovery, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Stops, as the other overload, the retries of the notices of every one of <paramref name="recoveries"/>, their rows
+    /// locked in one statement in ascending identifier, class (d) of ADR-ARCH-057 decision 5: for an effect that also
+    /// ends another account with a recovery of its own (BP002-R14).
+    /// </summary>
+    /// <param name="recoveries">The recoveries ended.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    Task EndRecoveryAsync(IReadOnlyCollection<RecoveryId> recoveries, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Sends, after the caller's unit of work has committed, the notices <c>RecordAsync</c> recorded
     /// in this scope, each outside any transaction. A notice the unit of work did not commit is not found,
     /// and not sent.

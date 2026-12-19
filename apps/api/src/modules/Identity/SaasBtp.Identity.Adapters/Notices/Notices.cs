@@ -61,7 +61,11 @@ internal sealed partial class Notices(
 
     /// <inheritdoc />
     public Task EndRecoveryAsync(RecoveryId recovery, CancellationToken cancellationToken) =>
-        store.EndRecoveryAsync(recovery.Value, cancellationToken);
+        EndRecoveryAsync([recovery], cancellationToken);
+
+    /// <inheritdoc />
+    public Task EndRecoveryAsync(IReadOnlyCollection<RecoveryId> recoveries, CancellationToken cancellationToken) =>
+        store.EndRecoveriesAsync([.. recoveries.Select(recovery => recovery.Value)], cancellationToken);
 
     /// <inheritdoc />
     public async Task SendRecordedAsync(CancellationToken cancellationToken)

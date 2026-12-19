@@ -544,6 +544,42 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
     }
 
     /// <summary>
+    /// INV-ACCESS-10, a recovery's effect racing an addition (#282): another account takes E1, without its challenge as
+    /// an effect does, while the addition waits for its account's row, or for its session's once it has decided to add
+    /// it. Answered 409 as a contact another account holds, the code unused, the account unchanged, nobody notified.
+    /// </summary>
+    [Theory]
+    [InlineData("accounts")]
+    [InlineData("authorizations")]
+    public async Task INV_ACCESS_10_AContactPassedToAnotherAccountMeanwhileIsAnswered409(string heldTable)
+    {
+        var application = "addition-race-" + Guid.NewGuid().ToString("N")[..8];
+        await using var bench = await Bench.StartAsync(database, day: 28, application: application);
+        var awa = await bench.SignInAsync(Phone());
+        var koffi = await bench.SeedAsync(Phone());
+        var e1 = Email();
+        await bench.RequestCodeAsync(awa, e1, Pass());
+        var code = bench.LastCodeTo(e1);
+        var account = await bench.ReadAsync("select u::text from identity.accounts u where id = @id", ("id", awa.Account));
+
+        Task<Answer> adding;
+        await using (var holding = await bench.HoldingAsync(heldTable, heldTable == "accounts" ? awa.Account : awa.Session.Session))
+        {
+            adding = bench.AddAsync(awa, e1, code);
+            await bench.Person.WaitingAsync(application, 1);
+            await bench.AddContactRowAsync(koffi, e1);
+        }
+
+        var answer = await adding;
+        Assert.Equal(HttpStatusCode.Conflict, answer.Status);
+        Assert.Contains("The contact belongs to another account.", answer.Body, StringComparison.Ordinal);
+        Assert.Equal([awa.Contact], await bench.ContactsOfAsync(awa.Account));
+        Assert.Equal(account, await bench.ReadAsync("select u::text from identity.accounts u where id = @id", ("id", awa.Account)));
+        Assert.Equal(["false"], await bench.ReadAsync("select live_used::text from identity.code_challenges where normalized_value = @v", ("v", Normalized(e1))));
+        Assert.Empty(await bench.NoticesOfAsync(awa.Account));
+    }
+
+    /// <summary>
     /// The session ended while an addition waits on its re-read of the session: 401 with the bare challenge, no
     /// contact added, no notice, the code unused and its failure count unchanged.
     /// </summary>
@@ -986,6 +1022,18 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
 
         public Task RevokeAsync(Guid session) =>
             ExecuteAsync("update identity.authorizations set status = 'revoked' where id = @id", ("id", session));
+
+        /// <summary>A transaction of the superuser that holds the row <paramref name="id"/> of <paramref name="table"/> until it is disposed.</summary>
+        public async Task<Revoking> HoldingAsync(string table, Guid id)
+        {
+            var connection = new NpgsqlConnection(_database.Migrated.Database.SuperuserConnectionString);
+            await connection.OpenAsync(Token);
+            var transaction = await connection.BeginTransactionAsync(Token);
+            await using var command = new NpgsqlCommand($"select id from identity.{table} where id = @id for update", connection, transaction);
+            command.Parameters.AddWithValue("id", id);
+            await command.ExecuteNonQueryAsync(Token);
+            return new Revoking(connection, transaction);
+        }
 
         /// <summary>A transaction of the superuser that has revoked <paramref name="session"/>, committed when asked.</summary>
         public async Task<Revoking> RevokingAsync(Guid session)

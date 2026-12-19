@@ -203,6 +203,21 @@ internal sealed class AccountRepository(
         user.UpdatedBy = account.UpdatedBy?.Value;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One statement, run at once: the foreign keys of <c>identity.contacts</c>, <c>identity.factors</c> and the other
+    /// tables of the account delete their rows with it (<c>on delete cascade</c>).
+    /// </remarks>
+    public async ValueTask EndAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        EnsureInUnitOfWork();
+
+        var ended = await context.Database
+            .ExecuteSqlInterpolatedAsync($"delete from identity.accounts where id = {account.Value}", cancellationToken).ConfigureAwait(false);
+        if (ended != 1)
+            throw new InvalidOperationException($"The account {account.Value} to end is not stored.");
+    }
+
     /// <summary>
     /// 20 bytes of .NET's <see cref="RandomNumberGenerator"/> (ADR-ARCH-042 decision 2, "Random
     /// secrets") in base 32 (RFC 4648, no padding: 160 bits are 32 characters), the length and

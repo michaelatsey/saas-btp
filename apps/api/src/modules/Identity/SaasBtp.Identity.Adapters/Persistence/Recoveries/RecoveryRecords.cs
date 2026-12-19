@@ -48,7 +48,7 @@ internal sealed class RecoveryRecord : IAggregateRoot
     /// <summary>From when it may take effect, at offset zero.</summary>
     public DateTimeOffset DueAt { get; set; }
 
-    /// <summary>How it ended, as the script's token, or null while it is pending. Nothing sets it yet (#282 to #284).</summary>
+    /// <summary>How it ended, as the script's token, or null while it is pending. Its effect sets it (#282), then its stop and cancellation (#283, #284).</summary>
     public string? Outcome { get; set; }
 
     /// <summary>When it ended; null while it is pending.</summary>

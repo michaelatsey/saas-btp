@@ -37,12 +37,14 @@ namespace SaasBtp.Identity.Features.Contacts.AddContact;
 /// proof is used only when the contact is added; every other answer leaves it as it is. Then: the caller's own
 /// account holding the contact is answered 201 with it, the code not
 /// used and nothing written but the failure count's return to zero (the maintainer's direction on #276;
-/// contract.md §3.1, "an answer that performs nothing does not use it"); the account locked as its holder
-/// still holding it is answered 409, the code not used, neither account changed (INV-ACCESS-10); a third
-/// account holding it (it moved while the rows were locked) fails, rolled back, as the sign-in answers the
-/// same race. Otherwise the contact is added, confirmed, the code used at the instant it was verified, and
-/// the "Contact added" notice recorded to every contact the account held before (BP002-R15); once the unit
-/// of work has committed, the notices are sent on the host's stop (ADR-ARCH-066).
+/// contract.md §3.1, "an answer that performs nothing does not use it"); another account holding it is answered
+/// 409, the code not used, neither account changed (INV-ACCESS-10), whether it held it at the lookup or a recovery's
+/// effect passed it there while the rows were being locked (#282; ADR-ARCH-054 decision 3). An effect that passes it
+/// later still, before this unit of work writes it, is met at the contacts' unique key
+/// (<see cref="ContactTakenException"/>): the same 409, everything rolled back. Otherwise the contact is added,
+/// confirmed, the code used at the instant it was verified, and the "Contact added" notice recorded to every contact
+/// the account held before (BP002-R15); once the unit of work has committed, the notices are sent on the host's stop
+/// (ADR-ARCH-066).
 /// </para>
 /// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
 /// </remarks>
@@ -86,7 +88,16 @@ internal sealed partial class AddContactHandler(
 
         _contact = reading.Value;
         _code = code;
-        var outcome = await HandleAsync(requestAborted).ConfigureAwait(false);
+        AddContactOutcome? outcome;
+        try
+        {
+            outcome = await HandleAsync(requestAborted).ConfigureAwait(false);
+        }
+        catch (ContactTakenException)
+        {
+            outcome = new AddContactOutcome.BelongsToAnother();
+        }
+
         Came(logger, outcome?.GetType().Name ?? "SessionEnded");
         if (outcome is AddContactOutcome.Added)
             await notices.SendRecordedAsync(hostStopped).ConfigureAwait(false);
@@ -164,14 +175,8 @@ internal sealed partial class AddContactHandler(
         if (held is not null)
             return new AddContactOutcome.AlreadyHeld(held);
 
-        var holder = await Accounts.FindByContactAsync(contact, cancellationToken).ConfigureAwait(false);
-        if (holder is not null && holder.Id == _holder)
+        if (await Accounts.FindByContactAsync(contact, cancellationToken).ConfigureAwait(false) is not null)
             return new AddContactOutcome.BelongsToAnother();
-        if (holder is not null)
-        {
-            MovedWhileLocking(logger);
-            throw new InvalidOperationException("The contact moved to another account while the addition locked the one that held it.");
-        }
 
         var heldBefore = account.Contacts.Select(existing => existing.Contact).ToList();
         account.AddContact(contact, new Actor(person.Account.Value.ToString("D")), clock);
@@ -190,7 +195,4 @@ internal sealed partial class AddContactHandler(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Adding a contact came to {Class}")]
     private static partial void Came(ILogger logger, string @class);
-
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Adding a contact failed: the contact moved to another account meanwhile")]
-    private static partial void MovedWhileLocking(ILogger logger);
 }

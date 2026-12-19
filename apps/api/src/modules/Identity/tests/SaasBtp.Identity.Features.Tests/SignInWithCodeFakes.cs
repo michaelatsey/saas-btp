@@ -175,4 +175,6 @@ internal sealed class FakeAccounts : IAccountRepository
         Held.Add(account);
         return ValueTask.CompletedTask;
     }
+
+    public ValueTask EndAsync(AccountId account, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

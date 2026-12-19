@@ -10,7 +10,7 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// <summary>
 /// The identity host's scheduler (contract.md §5, the form ADR-ARCH-049 leaves to the contract): one
 /// background service, in the host's single instance (ADR-ARCH-055 decision 4), that runs every
-/// registered job every minute, each in a unit of work of its own without a subject.
+/// registered job every minute, each in units of work of its own without a subject.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +26,9 @@ namespace SaasBtp.Identity.Adapters.Scheduling;
 /// resolves the job and the scope's unit of work, and runs the job in it; it does so again while the job
 /// asks for it, each time in a new scope and unit of work. For an <see cref="IScheduledCall{TClaim, TResult}"/>,
 /// which calls a service outside the database, it claims in a unit of work, calls with none, and records
-/// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim, TResult}(IServiceScopeFactory, CancellationToken)"/>). A job that
+/// in a new one, each step in a scope of its own (<see cref="RunCallAsync{TJob, TClaim, TResult}(IServiceScopeFactory, CancellationToken)"/>). For an
+/// <see cref="IScheduledBatch"/>, it opens a scope and no unit of work: the job runs each of its items in one of its own
+/// (<see cref="RunBatchAsync{TJob}"/>). A job that
 /// throws has its unit of work rolled back by MicroKit, is logged at Error by its name, and the run goes on
 /// with the next job; the next run takes it again. A job held back by the one that failed
 /// (<see cref="ScheduledJob.HeldBackBy"/>) does not run in that run either.
@@ -123,6 +125,18 @@ internal sealed partial class Scheduler(
     internal static Task<bool> RunInUnitOfWorkAsync<TJob>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
         where TJob : class, IScheduledJob =>
         InUnitOfWorkAsync<TJob, bool>(scopes, static (job, token) => job.RunAsync(token), cancellationToken);
+
+    /// <summary>One pass of an <see cref="IScheduledBatch"/>: in a scope, with no unit of work. Never run again within the run.</summary>
+    internal static async Task<bool> RunBatchAsync<TJob>(IServiceScopeFactory scopes, CancellationToken cancellationToken)
+        where TJob : class, IScheduledBatch
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+
+        var scope = scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+            await scope.ServiceProvider.GetRequiredService<TJob>().RunAsync(cancellationToken).ConfigureAwait(false);
+        return false;
+    }
 
     /// <summary>
     /// One pass of an <see cref="IScheduledCall{TClaim, TResult}"/>: its claim in a unit of work that commits,

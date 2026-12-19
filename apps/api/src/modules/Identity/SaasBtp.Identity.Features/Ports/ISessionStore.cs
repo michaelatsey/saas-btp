@@ -29,6 +29,9 @@ internal interface ISessionStore
     /// <param name="rolledBack">Whether the outcome is returned with nothing written; asked of every outcome but null.</param>
     /// <param name="cancellationToken">The request's cancellation.</param>
     /// <returns>The operation's outcome, committed or rolled back as said, or null, nothing written.</returns>
+    /// <exception cref="ContactTakenException">
+    /// Another account took a contact the operation adds before its commit; nothing is written.
+    /// </exception>
     Task<TOutcome?> InUnitOfWorkAsync<TOutcome>(
         Func<CancellationToken, Task<TOutcome?>> operation, Func<TOutcome, bool> rolledBack, CancellationToken cancellationToken = default)
         where TOutcome : class;
@@ -67,3 +70,12 @@ internal interface ISessionStore
     /// </returns>
     Task<bool> EndOthersAsync(SignedInPerson person, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// A contact the unit of work adds was taken by another account before its commit, which the contacts' unique key refused
+/// (INV-ACCESS-10): a recovery's effect passes a contact without holding its code challenge (ADR-ARCH-054 decision 3).
+/// </summary>
+#pragma warning disable CA1032, CA1064 // Thrown by the session store alone; the addition of a contact answers it.
+internal sealed class ContactTakenException(Exception violation)
+    : Exception("Another account took the contact before it was written.", violation);
+#pragma warning restore CA1032, CA1064

@@ -1,6 +1,7 @@
 using MicroKit.Domain.Aggregates;
 using MicroKit.Domain.ValueObjects.Common;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Recoveries;
 
 namespace SaasBtp.Identity.Domain.Accounts;
 
@@ -206,6 +207,42 @@ public sealed class Account : AuditableAggregateRoot<AccountId>
         });
 
         return added;
+    }
+
+    /// <summary>
+    /// Changes the contacts as <paramref name="recovery"/>, which has just taken effect, asks, in one modification
+    /// stamped as its end: those it removes no longer held, the one it adds held, confirmed at the request, when its
+    /// code was entered (TSK-6; BP002-AC-36, BP002-AC-39). The identifier stays the same (INV-ACCESS-01).
+    /// </summary>
+    /// <remarks>
+    /// The added contact is the recovery's own, rebuilt from storage: <see cref="ContactReader.Read"/> read it at the
+    /// request, which is what ADR-ARCH-052 decision 4 asks of an input. The caller has ended the account that held it, if
+    /// any (BP002-R14); across accounts, the contacts' unique key refuses it at the commit (INV-ACCESS-10). Both rules
+    /// are checked on the result before any assignment, so a refusal leaves the account as it was.
+    /// </remarks>
+    /// <param name="recovery">The recovery of this account, its outcome <see cref="RecoveryOutcome.TookEffect"/>.</param>
+    /// <exception cref="ArgumentException">
+    /// It is another account's, or has not taken effect, or removes a contact the account does not hold; nothing changed.
+    /// </exception>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">
+    /// The account already holds the added contact, or would hold none; nothing changed.
+    /// </exception>
+    public void Recover(Recovery recovery)
+    {
+        ArgumentNullException.ThrowIfNull(recovery);
+        if (recovery.Account != Id || recovery.Outcome != RecoveryOutcome.TookEffect)
+            throw new ArgumentException("An account is changed by a recovery of its own that has taken effect.", nameof(recovery));
+
+        var removed = recovery.RemovedContacts.Select(contact => HeldAs(contact, nameof(recovery))).ToList();
+        AccountContact[] added = recovery.AddedContact is { } contact ? [new AccountContact(contact, recovery.RequestedAt)] : [];
+        Mutate(recovery.EndedAt!.Value, recovery.UpdatedBy!, () =>
+        {
+            CheckRule(new AccountHoldsEachContactOnceRule([.. _contacts, .. added]));
+            List<AccountContact> result = [.. _contacts.Except(removed), .. added];
+            CheckRule(new AccountHoldsAConfirmedContactRule(result));
+            _contacts.Clear();
+            _contacts.AddRange(result);
+        });
     }
 
     /// <summary>The contact the account holds that is <paramref name="contact"/>, compared on its normalized value.</summary>

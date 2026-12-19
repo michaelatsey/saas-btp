@@ -12,8 +12,8 @@ namespace SaasBtp.Identity.Domain.Recoveries;
 /// </summary>
 /// <remarks>
 /// While it is pending, the contacts it removes are suspended, and so is the factor when it removes it
-/// (BP002-R10). This class creates a self-service one; its outcomes come with the sub-issues that take its effect
-/// (#282) and stop or cancel it (#283, #284).
+/// (BP002-R10). This class creates a self-service one, and ends it at its effect (#282); its stop and its cancellation
+/// come with #283 and #284.
 /// </remarks>
 public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
 {
@@ -49,6 +49,29 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
         DueAt = requestedAt + Delay;
     }
 
+    private Recovery(
+        RecoveryId id,
+        AccountId account,
+        IReadOnlyList<Contact> removed,
+        bool removesFactor,
+        Contact? added,
+        Guid requesterSession,
+        string requesterContact,
+        DateTimeOffset requestedAt,
+        DateTimeOffset dueAt,
+        Actor requestedBy)
+        : base(id, requestedAt, requestedBy)
+    {
+        Account = account;
+        RemovedContacts = removed;
+        RemovesFactor = removesFactor;
+        AddedContact = added;
+        RequesterSession = requesterSession;
+        RequesterContact = requesterContact;
+        RequestedAt = requestedAt;
+        DueAt = dueAt;
+    }
+
     /// <summary>The account it recovers.</summary>
     public AccountId Account { get; }
 
@@ -72,6 +95,12 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
 
     /// <summary>From when it may take effect, unless it was stopped.</summary>
     public DateTimeOffset DueAt { get; }
+
+    /// <summary>How it ended at its effect, or null while it is pending.</summary>
+    public RecoveryOutcome? Outcome { get; private set; }
+
+    /// <summary>When it ended, or null while it is pending.</summary>
+    public DateTimeOffset? EndedAt { get; private set; }
 
     /// <summary>
     /// Asks a self-service recovery of <paramref name="account"/>, pending from the instant the clock gives
@@ -107,5 +136,72 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
         var at = clock.GetUtcNow();
         return new Recovery(
             RecoveryId.New(at), at, by, account, [.. removed], removesFactor, added, requesterSession, requesterContact);
+    }
+
+    /// <summary>
+    /// Takes effect, at the instant the clock gives, which is also its modification stamp (TSK-6, BP002-AC-36): once,
+    /// from <see cref="DueAt"/> on. The account it recovers is changed with <see cref="Accounts.Account.Recover"/>.
+    /// </summary>
+    /// <param name="by">The acting actor.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended, or is not due; nothing changed.</exception>
+    public void TakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.TookEffect, by, clock);
+
+    /// <summary>
+    /// Ends without effect, since its new contact's account has a profile (BP002-R14, BP002-AC-50): once, from
+    /// <see cref="DueAt"/> on.
+    /// </summary>
+    /// <param name="by">The acting actor.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">It has ended, or is not due; nothing changed.</exception>
+    public void DoNotTakeEffect(Actor by, TimeProvider clock) => End(RecoveryOutcome.DidNotTakeEffect, by, clock);
+
+    /// <summary>
+    /// Rebuilds a stored pending recovery, for the persistence adapter. The rules of its request compare it with the
+    /// account as it was then, and are not checked again: the account's own are, when it takes effect.
+    /// </summary>
+    /// <param name="id">Its identifier.</param>
+    /// <param name="account">The account it recovers.</param>
+    /// <param name="removed">The contacts it removes.</param>
+    /// <param name="removesFactor">Whether it removes the account's factor.</param>
+    /// <param name="added">The contact it adds, or null.</param>
+    /// <param name="requesterSession">The session that asked it.</param>
+    /// <param name="requesterContact">The normalized value of the contact that session was signed in with.</param>
+    /// <param name="requestedAt">When it was asked, which is its creation.</param>
+    /// <param name="dueAt">When it is due.</param>
+    /// <param name="requestedBy">Who asked it.</param>
+    public static Recovery Restore(
+        RecoveryId id,
+        AccountId account,
+        IReadOnlyCollection<Contact> removed,
+        bool removesFactor,
+        Contact? added,
+        Guid requesterSession,
+        string requesterContact,
+        DateTimeOffset requestedAt,
+        DateTimeOffset dueAt,
+        Actor requestedBy)
+    {
+        ArgumentNullException.ThrowIfNull(removed);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requesterContact);
+        ArgumentNullException.ThrowIfNull(requestedBy);
+
+        return new Recovery(
+            id, account, [.. removed], removesFactor, added, requesterSession, requesterContact, requestedAt, dueAt, requestedBy);
+    }
+
+    private void End(RecoveryOutcome outcome, Actor by, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        var at = clock.GetUtcNow();
+        Mutate(at, by, () =>
+        {
+            CheckRule(new RecoveryIsPendingRule(Outcome));
+            CheckRule(new RecoveryIsDueRule(DueAt, at));
+            Outcome = outcome;
+            EndedAt = at;
+        });
     }
 }
