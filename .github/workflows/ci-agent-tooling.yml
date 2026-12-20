@@ -47,6 +47,11 @@ jobs:
       - name: Check the pin, the status line and the profile
         run: bash scripts/ci/check-agent-tooling.sh "$AGENT_DELIVERY"
 
+      # review.sh check validates review outputs with `pnpm dlx ajv-cli`; the runner image holds
+      # Node.js but not pnpm. Its version is package.json's packageManager.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Test /deliver-bp with the pinned plugin's commands
         run: |
           PATH="$AGENT_DELIVERY/plugins/agent-delivery/bin:$PATH" \
