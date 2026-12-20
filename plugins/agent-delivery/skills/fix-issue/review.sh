@@ -72,8 +72,12 @@
 
 set -euo pipefail
 
-REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-SCHEMA=".claude-context/context/ai-os/review-output.schema.json"
+# The repository is the work tree the review runs in, not the plugin's, which may be installed
+# elsewhere; the schema ships with the plugin, next to this script (issue #460).
+HERE="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+REPO="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
+[ -n "$REPO" ] || { echo "review.sh: not inside a git work tree" >&2; exit 2; }
+SCHEMA="$HERE/review-output.schema.json"
 BOUNDS="${AGENT_PROFILE:-$REPO/.claude/agent-profile.json}"
 RUN_LOG="${RUN_LOG_DIR:-$REPO/.claude/logs/runs}/codex-calls.jsonl"
 
@@ -582,13 +586,15 @@ cmd_codex() {
   # comparison after the run.
   cmd_guard "$prefix.before"
   make_copy "$(dirname "$prefix")"
+  # The schema goes with the copy Codex reads, whatever the plugin's own location.
+  cp "$SCHEMA" "$COPY/.fix-issue-review-output.schema.json" || die 2 "cannot copy the output schema into the copy"
 
   (cd "$COPY" && timeout --kill-after=10s "${minutes}m" \
       codex exec --ephemeral --ignore-user-config --skip-git-repo-check -C "$COPY" \
       -c "permissions.$PROFILE.extends=\":read-only\"" \
       -c "permissions.$PROFILE.filesystem={$fs}" \
       -c "default_permissions=\"$PROFILE\"" \
-      --output-schema "$COPY/$SCHEMA" -o "$out" - < "$input") \
+      --output-schema "$COPY/.fix-issue-review-output.schema.json" -o "$out" - < "$input") \
       > "$prefix.stdout" 2> "$prefix.stderr" || rc=$?
   echo "codex: exit $rc"
   cleanup_copy

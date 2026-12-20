@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests .claude/skills/fix-issue/profile.sh (issue #460): the repository profile the agent tooling
+# Tests plugins/agent-delivery/skills/fix-issue/profile.sh (issue #460): the repository profile the agent tooling
 # reads, checked before step 1 of /fix-issue. Every profile lives under mktemp -d, except the
 # repository's own, which must pass.
 #
-#   bash .claude/skills/fix-issue/profile.test.sh   # from the repository root
+#   bash plugins/agent-delivery/skills/fix-issue/profile.test.sh   # from the repository root
 set -u
 HERE="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 P="$HERE/profile.sh"

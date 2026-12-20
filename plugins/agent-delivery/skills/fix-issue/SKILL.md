@@ -13,6 +13,18 @@ list is a separate issue: report it, do not fix it here.
 
 ## 1. Read the issue
 
+First check the repository profile, `.claude/agent-profile.json` at the root of the work
+tree (ADR-ORG-016). It says which logins to trust, which paths are protected, which decisions
+index and issues convention apply, how to verify a change, and the run's bounds:
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/profile.sh check
+```
+
+Exit `3`: the profile is missing or invalid, and the output names each key at fault; stop
+for the maintainer, who fixes the profile in an issue he approves (ADR-ORG-009). Below,
+`profile.sh get <key>` reads one value.
+
 ```bash
 gh issue view $ARGUMENTS
 ```
@@ -23,7 +35,7 @@ Read its Goal, Scope, Out of scope, Done when and Proof. If a point is ambiguous
 Then check the attempts bound (Bounds of a run, below):
 
 ```bash
-.claude/skills/fix-issue/attempts.sh $ARGUMENTS
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/attempts.sh $ARGUMENTS
 ```
 
 Exit `9`: the issue has reached its attempts; declare the stop with reason `attempts`, the
@@ -35,7 +47,7 @@ count could not be made; stop and say so.
 First read the plan an earlier attempt left on the issue (issue #398):
 
 ```bash
-.claude/skills/fix-issue/run-plan.sh latest $ARGUMENTS
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/run-plan.sh latest $ARGUMENTS
 ```
 
 Exit `0`: plan from that comment. Start from its plan, revise it for each blocking finding
@@ -47,8 +59,8 @@ If the diff can be described in one sentence, skip this step and say so.
 
 Otherwise - the approach is uncertain, the change spans several files, or the code is
 unfamiliar - write a short plan in the conversation, never in a repository file: the
-files to touch, the order of work, the tests, and the decisions in
-`.claude-context/context/decisions/decisions-index.md` that bear on the change.
+files to touch, the order of work, the tests, and the decisions in the decisions index
+(`profile.sh get decisions_index`) that bear on the change.
 
 Then run the agreement review (below) on the plan, against the issue and the decisions
 index. The plan reaches the reviewers through a scratch file outside the repository.
@@ -63,7 +75,7 @@ reviewers), `## Obligations` (the
 Then:
 
 ```bash
-.claude/skills/fix-issue/run-plan.sh post $ARGUMENTS <continue|stop> <file>
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/run-plan.sh post $ARGUMENTS <continue|stop> <file>
 ```
 
 Exit `3` or `9` (`review.sh scan` refused the file): rebuild it without the value, or with
@@ -81,7 +93,7 @@ changing any file, named as the root `CLAUDE.md` prescribes.
 
 ## 4. Change only what the issue lists
 
-Check `.claude-context/context/decisions/decisions-index.md` for decisions that bear on
+Check the decisions index (`profile.sh get decisions_index`) for decisions that bear on
 the change. Never settle an open decision as a side effect: if the change appears to
 require one, stop and say so.
 
@@ -98,15 +110,21 @@ suites waiting for the machine's Docker lock. Step 6 runs the full commands.
 
 ## 6. Verify, and show the output
 
-List the applications the change touches. For each one, read its `CLAUDE.md`
-(`apps/<name>/CLAUDE.md`) and run the build and test commands it gives. If an
-application has no `CLAUDE.md`, stop and say so. For a change outside `apps/`, run the
-checks named in the issue's Proof.
+Find the verification rules the change triggers, from the paths it changes:
+
+```bash
+git diff --name-only main | ${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/profile.sh verify
+```
+
+Each line is one rule. A rule with `instructions` names a file: read it and run the build
+and test commands it gives; if the file does not exist, stop and say so. A rule with
+`commands` lists the commands to run, in order, from the repository root. A path that no
+rule covers is verified by the checks named in the issue's Proof.
 
 Show the output; do not assert that it passed. If anything fails, fix it and run
 again before going further. Keep the output in the scratch directory: step 7 sends it
 to the reviewers. Once it passes, record what it verified:
-`bash .claude/skills/fix-issue/verified-diff.sh record <output>` (it marks every new,
+`bash ${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/verified-diff.sh record <output>` (it marks every new,
 non-ignored file intent-to-add, as step 7 does).
 
 ## 7. Review the diff, for correctness and against the issue
@@ -131,7 +149,7 @@ test, nothing changed outside the issue's scope, and each verification obligatio
 A review that fails or does not come back is not a clean review: stop and say so. A
 `draft` decision goes on to step 8 and opens a draft pull request in step 9.
 
-Then run `bash .claude/skills/fix-issue/verified-diff.sh check <latest output of step 6>`.
+Then run `bash ${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/verified-diff.sh check <latest output of step 6>`.
 If it exits `0`, the work tree has not changed since that output: say so, and go on with
 it, without running the suite again (the pull request's CI runs it on every push). Any
 other exit: run step 6 again.
@@ -158,7 +176,7 @@ Push the branch. Before opening the pull request, list the protected paths the b
 changes (ADR-ORG-009 §4); `protected-paths.test.sh` tests the list:
 
 ```bash
-.claude/skills/fix-issue/protected-paths.sh origin/main
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/protected-paths.sh origin/main
 ```
 
 When it prints any path, the body's first line, above the template's first heading, is
@@ -180,8 +198,8 @@ keeps its box unticked, since it is the maintainer's to tick once they have read
 diff; "Closing" ends with `Closes #$ARGUMENTS`.
 
 To change a pull request's title or body afterwards, the draft's arbitration included,
-use the REST API, never `gh pr edit`, which is refused under the developer agent's token
-(https://github.com/michaelatsey/saas-btp/issues/371#issuecomment-7714699899):
+use the REST API, never `gh pr edit`, which an agent's token can be refused (issue #371 of
+the tooling's repository):
 
 ```bash
 gh api -X PATCH "repos/{owner}/{repo}/pulls/<number>" -F body=@<file>
@@ -222,15 +240,16 @@ Do not merge. Report, in the pull request body and in the conversation:
 
 A run is bounded by attempts per issue, by its duration and by the time of each call to
 the second reviewer. The values are `run_bounds` in the repository profile
-(`.claude/agent-profile.json`), a protected path (ADR-ORG-009): never change it, nor any hook, to get past a bound. Nothing here reads the
-status line.
+(`.claude/agent-profile.json`), a protected path (ADR-ORG-009): never change it, nor any
+hook, to get past a bound. Nothing here reads the status line.
 
 - Attempts: step 1 counts, with `attempts.sh`, the pull requests closed without merge
   that close this issue and the stops declared on it. The maintainer can grant an issue
   more attempts with a comment of his own whose first line is `Run attempts granted: <n>`;
-  `attempts.sh` adds it to the limit only when the maintainer's login (the repository profile) wrote it. Never post
-  such a comment, nor ask another session to.
-- Duration: the hooks in `.claude/settings.json` note when the run started and, once it
+  `attempts.sh` adds it to the limit only when the maintainer's login (`logins.maintainer`
+  in the repository profile) wrote it. Never post such a comment, nor ask another session
+  to.
+- Duration: the plugin's hooks (`${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json`) note when the run started and, once it
   has lasted its minutes, refuse every tool call with a reason that begins "Run bound
   reached: duration". Run only the command that reason gives, which declares the stop,
   then report the same in the conversation and stop. Never look for another way to run a
@@ -243,7 +262,7 @@ issue, so that it counts as an attempt, unless its reason is `reviewer-unavailab
 `main-moved` within its own bound:
 
 ```bash
-.claude/skills/fix-issue/declare-stop.sh <issue> <reason> <value> <limit> "<what was done>"
+${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/declare-stop.sh <issue> <reason> <value> <limit> "<what was done>"
 ```
 
 `<reason>` is `attempts`, `duration` or `codex-review` for a bound; `reviewer-unavailable`
@@ -257,7 +276,7 @@ are the bound's, or `-` when no bound is involved. `<what was done>` names the b
 commits, the pull request if any, the last step reached, and the `Run plan:` comment step 2
 posted, if any. The format of the comment is
 fixed in `declare-stop.sh`.
-`.claude/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
+`${CLAUDE_PLUGIN_ROOT}/hooks/run-bounds.test.sh` tests the hook, the count and the stop's arguments.
 
 ## Agreement review (steps 2 and 7)
 
@@ -265,17 +284,17 @@ A step that needs approval advances without the maintainer on the decision of th
 agreement rule, within two cycles (ADR-ORG-010; ADR-ORG-011 for the diff review's second
 cycle; ADR-ORG-012 for the plan review's second cycle and for escalated findings). What makes a finding blocking, its
 priority and its disposition are defined there and in `AGENTS.md`; the output contract is
-`.claude-context/context/ai-os/review-output.schema.json`; `review.sh decide` gives the
+`${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/review-output.schema.json`; `review.sh decide` gives the
 decision of each cycle.
 
 The reviewers:
 
-- the `reviewer` project subagent (`.claude/agents/reviewer.md`, limited to `Read`,
+- the plugin's `reviewer` subagent (`agent-delivery:reviewer`, limited to `Read`,
   `Glob` and `Grep`);
 - the second reviewer, Codex, run only through `review.sh codex`.
 
 `review.sh` (next to this file) holds the mechanical checks, and `review.test.sh` tests
-them; below, `R=.claude/skills/fix-issue/review.sh`, run from the repository root.
+them; below, `R=${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/review.sh`, run from the repository root.
 
 ### Scratch directory
 
@@ -351,7 +370,7 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    start, its markers file removed, and marked again.
 2. The `reviewer` subagent:
    - `$R guard <dir>/<step>-c<n>-claude.before`;
-   - delegate to the `reviewer` subagent with this prompt, whatever the input's size, and
+   - delegate to the `agent-delivery:reviewer` subagent with this prompt, whatever the input's size, and
      nothing else: "Review the input in the file `<dir>/<step>-c<n>-claude.in`. Read all of
      it, in order, with as many Read calls as it takes, before you review." Never paste the
      input into the prompt (ADR-ORG-013);
@@ -372,8 +391,8 @@ A cycle is one evaluation by each reviewer. A step has at most two cycles.
    path that reaches the repository root, every other worktree of the repository and
    the common git directory, found from `/proc/self/mountinfo`, selected with
    `default_permissions`) and no `--sandbox`, which would drop the profile;
-   `--output-schema <copy>/.claude-context/context/ai-os/review-output.schema.json
-   -o <output> - < <input>`; removes the copy; and checks the output against the
+   `--output-schema <copy>/.fix-issue-review-output.schema.json
+   -o <output> - < <input>` (the plugin's schema, copied into the copy); removes the copy; and checks the output against the
    identifiers and the input's read markers. The repository path reaches Codex only through `-c`: never put it in an
    input. The scan also refuses (`9`), before anything reaches Codex, an input holding any
    path the profile denies, and names its lines.

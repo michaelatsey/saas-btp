@@ -3,10 +3,11 @@
 # /fix-issue, close, outcome, publication, idempotence, recovery) and
 # scripts/metrics/feature-report.sh. A stub `gh` stands in for GitHub: nothing is posted.
 #
-#   bash .claude/hooks/run-record.test.sh      # from the repository root
+#   bash plugins/agent-delivery/hooks/run-record.test.sh      # from the repository root
 set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-RR="$REPO/.claude/hooks/run-record.sh"
+PLUG="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
+RR="$PLUG/hooks/run-record.sh"
 FR="$REPO/scripts/metrics/feature-report.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 pass=0; fail=0

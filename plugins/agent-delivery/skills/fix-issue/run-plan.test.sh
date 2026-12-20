@@ -5,10 +5,10 @@
 # temporary directory; nothing reaches GitHub (latest --from, post --to).
 # Fake secret values are assembled at runtime, so that this file passes the scan.
 #
-#   bash .claude/skills/fix-issue/run-plan.test.sh      # from the repository root
+#   bash plugins/agent-delivery/skills/fix-issue/run-plan.test.sh      # from the repository root
 set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-S="$REPO/.claude/skills/fix-issue/run-plan.sh"
+S="$(cd "$(dirname "$(realpath "$0")")" && pwd)/run-plan.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 pass=0; fail=0
 expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi; }

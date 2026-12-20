@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-schema="${1:-.claude-context/context/ai-os/review-output.schema.json}"
+schema="${1:-plugins/agent-delivery/skills/fix-issue/review-output.schema.json}"
 [ $# -le 1 ] || { echo "usage: check-review-schema.sh [<schema.json>]" >&2; exit 2; }
 [ -f "$schema" ] || { echo "check-review-schema: no such file: $schema" >&2; exit 2; }
 jq -e . "$schema" > /dev/null 2>&1 || { echo "check-review-schema: not a JSON document: $schema" >&2; exit 2; }

@@ -30,7 +30,10 @@ set -euo pipefail
 
 die() { echo "attempts: $1" >&2; exit 2; }
 
-REPO_ROOT="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
+# The repository is the one the run works in (the hook's project, or the current work tree),
+# not the plugin's, which may be installed elsewhere (issue #460).
+REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
+[ -n "$REPO_ROOT" ] || die "not inside a git work tree"
 BOUNDS="${AGENT_PROFILE:-$REPO_ROOT/.claude/agent-profile.json}"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 

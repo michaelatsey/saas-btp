@@ -30,7 +30,7 @@ ADR-ORG-008), until it moves.
 cd ~/workspace/products/cloud-platform-dv1 \
   && git init -q -b main \
   && git remote add origin https://github.com/atseandco/cloud-platform.git \
-  && bash <saas-btp>/.claude/identity/github-app-token.sh setup \
+  && bash <saas-btp>/plugins/agent-delivery/identity/github-app-token.sh setup \
   && git fetch -q origin \
   && git checkout -q -B main origin/main \
   && git log --oneline -1
@@ -47,7 +47,7 @@ git configuration or the work tree.
 ```bash
 cd ~/workspace/products/cloud-platform-dv1 \
   && env -u GH_TOKEN -u GITHUB_TOKEN \
-     PATH="<saas-btp>/.claude/identity/bin:$PATH" \
+     PATH="<saas-btp>/plugins/agent-delivery/identity/bin:$PATH" \
      claude
 ```
 

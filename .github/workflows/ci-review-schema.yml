@@ -1,6 +1,6 @@
 name: CI review schema
 
-# The review output schema (.claude-context/context/ai-os/review-output.schema.json) against the
+# The review output schema (plugins/agent-delivery/skills/fix-issue/review-output.schema.json) against the
 # rules of OpenAI's Structured Outputs strict mode, which the second reviewer's run relies on
 # (`review.sh codex --output-schema`): a schema the API refuses makes every second review exit 6
 # (issue #436). Runs scripts/ci/check-review-schema.sh and its test. No path filter: the check

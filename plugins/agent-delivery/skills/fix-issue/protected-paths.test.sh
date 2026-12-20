@@ -4,10 +4,10 @@
 # with none, and the diff of a branch read from git. Every fixture is built at runtime in a
 # temporary directory; nothing reaches GitHub.
 #
-#   bash .claude/skills/fix-issue/protected-paths.test.sh      # from the repository root
+#   bash plugins/agent-delivery/skills/fix-issue/protected-paths.test.sh      # from the repository root
 set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-S="$REPO/.claude/skills/fix-issue/protected-paths.sh"
+S="$(cd "$(dirname "$(realpath "$0")")" && pwd)/protected-paths.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 # The table comes from the repository profile (issue #460); the git fixture of case 5 has none.
 export AGENT_PROFILE="$REPO/.claude/agent-profile.json"

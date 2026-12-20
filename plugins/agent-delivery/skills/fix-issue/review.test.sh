@@ -3,12 +3,13 @@
 # runtime in a temporary directory outside the repository; two tests create, then remove,
 # one file in the repository to show that the write guard sees it.
 #
-#   bash .claude/skills/fix-issue/review.test.sh      # from the repository root
+#   bash plugins/agent-delivery/skills/fix-issue/review.test.sh      # from the repository root
 #
 # Fake secret values are assembled at runtime, so that this file passes its own scan.
 set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-R="$REPO/.claude/skills/fix-issue/review.sh"
+HERE="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+R="$HERE/review.sh"
 W="$(mktemp -d)"; F="$W/fixtures"; mkdir -p "$F"
 export RUN_LOG_DIR="$W/runlog"   # keep the run record log of the tests out of the repository (#371)
 made_codex_dir=0; made_fixtures=0; made_worktree=0
@@ -123,8 +124,8 @@ done
 
 # 5. scan: the scanner's own source and SKILL.md hold no match -> 0
 bash "$R" scan "$R" >"$W/5.log" 2>&1; expect "scan own source" 0 $?
-bash "$R" scan "$REPO/.claude/skills/fix-issue/SKILL.md" >"$W/5b.log" 2>&1; expect "scan SKILL.md" 0 $?
-bash "$R" scan "$REPO/.claude/skills/fix-issue/review.test.sh" >"$W/5c.log" 2>&1; expect "scan review.test.sh" 0 $?
+bash "$R" scan "$HERE/SKILL.md" >"$W/5b.log" 2>&1; expect "scan SKILL.md" 0 $?
+bash "$R" scan "$HERE/review.test.sh" >"$W/5c.log" 2>&1; expect "scan review.test.sh" 0 $?
 
 # 6. codex: fake secret in the input -> stops with 3 before calling codex (stub records calls)
 mkdir -p "$W/bin"; cat > "$W/bin/codex" <<STUB
@@ -186,7 +187,7 @@ bash "$R" scan "$W/kebab.in" >"$W/13.log" 2>&1; expect "scan kebab-case path not
 
 # 14. check: a relative output path, run from outside the repository (code-review finding 3)
 cp "$F/valid-approve.json" "$W/rel-ok.json"
-(cd "$W" && bash "$R" check rel-ok.json) >"$W/14.log" 2>&1; expect "check relative valid output" 0 $?
+(cd "$W" && CLAUDE_PROJECT_DIR="$REPO" bash "$R" check rel-ok.json) >"$W/14.log" 2>&1; expect "check relative valid output" 0 $?
 
 # 15. codex: a relative output path resolves outside the repository, codex writes there (finding 2)
 cat > "$W/bin/codex" <<STUB
@@ -196,7 +197,7 @@ case "\$1" in --version) echo "codex-cli 0.0.0-stub";; login) echo "Logged in us
      cp "$F/valid-approve.json" "\$out";; esac
 STUB
 chmod +x "$W/bin/codex"
-(cd "$W" && PATH="$W/bin:$PATH" bash "$R" codex clean.in rel-out.json rel) >"$W/15.log" 2>&1; expect "codex relative paths" 0 $?
+(cd "$W" && CLAUDE_PROJECT_DIR="$REPO" PATH="$W/bin:$PATH" bash "$R" codex clean.in rel-out.json rel) >"$W/15.log" 2>&1; expect "codex relative paths" 0 $?
 [ -e "$REPO/rel-out.json" ] && { echo "FAIL codex wrote rel-out.json in the repository"; fail=$((fail+1)); rm -f "$REPO/rel-out.json"; } || { echo "PASS nothing written in the repository"; pass=$((pass+1)); }
 
 # 16. check: the validator itself fails (pnpm unavailable) -> tool failure 7, not the reviewer's 5 (finding 4)
@@ -284,9 +285,9 @@ rm -f "$ign" "$unt" "$lnk"; made_fixtures=0
 wt="$W/wt"
 if git -C "$REPO" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1; then
   made_worktree=1
-  cp "$R" "$wt/.claude/skills/fix-issue/review.sh"; rm -f "$W/args"
-  cp "$REPO/.claude-context/context/ai-os/review-output.schema.json" "$wt/.claude-context/context/ai-os/review-output.schema.json"
-  PATH="$W/bin:$PATH" bash "$wt/.claude/skills/fix-issue/review.sh" codex "$W/clean.in" "$W/wt-out.json" "$W/wtp" >"$W/24.log" 2>&1; expect "codex from a linked worktree" 0 $?
+  wr="$wt/plugins/agent-delivery/skills/fix-issue"; mkdir -p "$wr"
+  cp "$R" "$HERE/review-output.schema.json" "$wr/"; rm -f "$W/args"
+  (cd "$wt" && PATH="$W/bin:$PATH" bash "$wr/review.sh" codex "$W/clean.in" "$W/wt-out.json" "$W/wtp") >"$W/24.log" 2>&1; expect "codex from a linked worktree" 0 $?
   wfs="$(grep -m1 '^permissions\.fix-issue-review\.filesystem=' "$W/args" 2>/dev/null)"
   ok "linked worktree denied" 'grep -qF "\"$wt\"=\"deny\"" <<< "$wfs"'
   ok "main checkout denied from a linked worktree" 'grep -qF "\"$REPO\"=\"deny\"" <<< "$wfs"'
@@ -387,10 +388,10 @@ bash "$R" scan "$W/both.in" >"$W/33.log" 2>&1; expect "scan secret and root" 3 $
 wt="$W/wt"   # the path the EXIT trap removes; test 24 removed its own worktree
 if git -C "$REPO" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1; then
   made_worktree=1
-  cp "$R" "$wt/.claude/skills/fix-issue/review.sh"
+  wr="$wt/plugins/agent-delivery/skills/fix-issue"; mkdir -p "$wr"; cp "$R" "$wr/review.sh"
   printf 'at %s/apps\n' "$REPO" > "$W/main-from-wt.in"; printf 'at %s/apps\n' "$wt" > "$W/wt-own.in"
-  bash "$wt/.claude/skills/fix-issue/review.sh" scan "$W/main-from-wt.in" >"$W/34.log" 2>&1; expect "scan main checkout from a linked worktree" 9 $?
-  bash "$wt/.claude/skills/fix-issue/review.sh" scan "$W/wt-own.in" >"$W/34b.log" 2>&1; expect "scan linked worktree's own root" 9 $?
+  (cd "$wt" && bash "$wr/review.sh" scan "$W/main-from-wt.in") >"$W/34.log" 2>&1; expect "scan main checkout from a linked worktree" 9 $?
+  (cd "$wt" && bash "$wr/review.sh" scan "$W/wt-own.in") >"$W/34b.log" 2>&1; expect "scan linked worktree's own root" 9 $?
   git -C "$REPO" worktree remove --force "$wt"; made_worktree=0
 else
   echo "FAIL could not create a temporary worktree"; fail=$((fail+1))

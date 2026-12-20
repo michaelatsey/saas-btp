@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tests .claude/identity/github-app-token.sh and .claude/identity/bin/gh (issue #459): the
+# Tests the agent-delivery plugin's identity/github-app-token.sh and identity/bin/gh (issue #459): the
 # agents' GitHub App tokens. A throwaway RSA key, a fake Doppler and a fake GitHub (a `curl`
 # that checks the JWT's signature with the key's public half) live under mktemp -d; nothing
 # reaches Doppler or GitHub.
 #
-#   bash .claude/identity/github-app-token.test.sh   # from the repository root
+#   bash plugins/agent-delivery/identity/github-app-token.test.sh   # from the repository root
 set -u
 ID_DIR="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 HELPER="$ID_DIR/github-app-token.sh"

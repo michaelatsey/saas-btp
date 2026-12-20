@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests .claude/skills/fix-issue/verified-diff.sh (issue #494): the fingerprint of what step 6
+# Tests plugins/agent-delivery/skills/fix-issue/verified-diff.sh (issue #494): the fingerprint of what step 6
 # verified, so that step 7 runs step 6 again only when the work tree changed since its latest
 # output. Every repository lives under mktemp -d.
 #
-#   bash .claude/skills/fix-issue/verified-diff.test.sh   # from the repository root
+#   bash plugins/agent-delivery/skills/fix-issue/verified-diff.test.sh   # from the repository root
 set -u
-VD="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)/.claude/skills/fix-issue/verified-diff.sh"
+VD="$(cd "$(dirname "$(realpath "$0")")" && pwd)/verified-diff.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 pass=0; fail=0
 expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi; }

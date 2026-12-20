@@ -22,5 +22,5 @@ what the author changed for it; at the diff review, the plan review's verificati
 obligations, each under its identifier. Answer every identifier in `resolutions`.
 
 Your final message is the review and nothing else: one JSON document that follows
-`.claude-context/context/ai-os/review-output.schema.json`, with no code fence and no text
+`${CLAUDE_PLUGIN_ROOT}/skills/fix-issue/review-output.schema.json`, with no code fence and no text
 before or after it. The skill validates the message exactly as you write it.

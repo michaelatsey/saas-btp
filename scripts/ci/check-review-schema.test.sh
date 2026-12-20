@@ -9,7 +9,7 @@
 set -euo pipefail
 
 CHECK="$PWD/scripts/ci/check-review-schema.sh"
-SCHEMA="$PWD/.claude-context/context/ai-os/review-output.schema.json"
+SCHEMA="$PWD/plugins/agent-delivery/skills/fix-issue/review-output.schema.json"
 [ -f "$CHECK" ] || { echo "no such script: $CHECK" >&2; exit 2; }
 [ -f "$SCHEMA" ] || { echo "no such schema: $SCHEMA" >&2; exit 2; }
 

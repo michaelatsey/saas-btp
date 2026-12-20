@@ -659,7 +659,7 @@ cmd_next() {
            | "  #\(.number) blocked by " + ([.blocked_by[] | select(.state != "closed") | "\(.repository)#\(.number)"] | join(", "))),
           $waiting[]
         else
-          "next: /fix-issue \($set | sort_by([$rank[prios[0]], .number]) | .[0].number)", $waiting[]
+          "next: /agent-delivery:fix-issue \($set | sort_by([$rank[prios[0]], .number]) | .[0].number)", $waiting[]
         end
     end' "$g")"
   printf '%s\n' "$out"

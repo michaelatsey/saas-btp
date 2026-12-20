@@ -2,8 +2,8 @@
 #
 # gh for an agent session in an ATSE & Co repository (issue #459, ADR-ORG-015): runs the next gh
 # on PATH with GH_TOKEN set to an installation token of the App atseandco-dev-agents for the work
-# tree's repository, fresh at each call (.claude/identity/github-app-token.sh). Put this
-# directory first on PATH when launching the session (.claude/identity/README.md).
+# tree's repository, fresh at each call (../github-app-token.sh). Put this directory first on PATH when
+# launching the session (../README.md).
 
 set -uo pipefail
 

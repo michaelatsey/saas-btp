@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Duration bound of an agent run (issue #370). Claude Code runs it as a hook from
-# .claude/settings.json, with the hook's JSON input on stdin:
+# Duration bound of an agent run (issue #370). Claude Code runs it as a hook of the
+# agent-delivery plugin (hooks/hooks.json), with the hook's JSON input on stdin:
 #
 #   run-bounds.sh session-start   SessionStart: notes when the run started
 #   run-bounds.sh pre-tool-use    PreToolUse: refuses every tool call once the run has
 #                                 lasted minutes_per_run, except the command that
-#                                 declares the stop (.claude/skills/fix-issue/declare-stop.sh)
+#                                 declares the stop (skills/fix-issue/declare-stop.sh of the plugin)
 #
 # The limit comes from run_bounds of the repository profile, .claude/agent-profile.json
 # (AGENT_PROFILE overrides it, for tests).
@@ -20,7 +20,8 @@ set -uo pipefail
 ROOT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 BOUNDS="${AGENT_PROFILE:-$ROOT/.claude/agent-profile.json}"
 STATE="$ROOT/.claude/logs/runs"
-STOP_SCRIPT=".claude/skills/fix-issue/declare-stop.sh"
+PLUGIN="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$(realpath "$0")")/.." && pwd)}"
+STOP_SCRIPT="$PLUGIN/skills/fix-issue/declare-stop.sh"
 
 fail() { echo "run-bounds: $1" >&2; exit 2; }
 
@@ -60,7 +61,9 @@ case "${1:-}" in
     # of the script, with no shell control characters that could chain another command.
     tool="$(jq -r '.tool_name // empty' <<<"$input")"
     cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
-    if [ "$tool" = "Bash" ] && [[ "$cmd" =~ ^(bash[[:space:]]+)?(\./)?\.claude/skills/fix-issue/declare-stop\.sh[[:space:]] ]] \
+    # The script's path is the plugin's, quoted or not, alone or after "bash".
+    rest="${cmd#bash }"; rest="${rest#\"$STOP_SCRIPT\"}"; [ "$rest" = "${cmd#bash }" ] && rest="${rest#"$STOP_SCRIPT"}"
+    if [ "$tool" = "Bash" ] && [ "$rest" != "${cmd#bash }" ] && [[ "$rest" == [[:space:]]* ]] \
        && [[ "$cmd" != *[\;\&\|\`\<\>$'\n']* ]] && [[ "$cmd" != *'$('* ]]; then
       exit 0
     fi

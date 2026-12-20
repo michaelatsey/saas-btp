@@ -3,12 +3,13 @@
 # count (attempts.sh, from saved JSON) and the argument checks of declare-stop.sh. Every
 # fixture is built at runtime in a temporary directory; nothing reaches GitHub.
 #
-#   bash .claude/hooks/run-bounds.test.sh      # from the repository root
+#   bash plugins/agent-delivery/hooks/run-bounds.test.sh      # from the repository root
 set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-H="$REPO/.claude/hooks/run-bounds.sh"
-A="$REPO/.claude/skills/fix-issue/attempts.sh"
-D="$REPO/.claude/skills/fix-issue/declare-stop.sh"
+PLUG="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
+H="$PLUG/hooks/run-bounds.sh"
+A="$PLUG/skills/fix-issue/attempts.sh"
+D="$PLUG/skills/fix-issue/declare-stop.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 pass=0; fail=0
 expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi; }
@@ -17,7 +18,7 @@ ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1";
 P="$W/project"; mkdir -p "$P"
 printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
 hook() { # mode json [bounds]
-  CLAUDE_PROJECT_DIR="$P" AGENT_PROFILE="${3:-$W/bounds.json}" bash "$H" "$1" <<<"$2"
+  CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="$PLUG" AGENT_PROFILE="${3:-$W/bounds.json}" bash "$H" "$1" <<<"$2"
 }
 tool() { printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"command":%s}}' "$1" "$2" "$(jq -Rn --arg c "$3" '$c')"; }
 
@@ -43,13 +44,16 @@ ok "past the bound: the user sees it" 'jq -r .systemMessage "$W/4.out" | grep -q
 hook pre-tool-use '{"session_id":"s3","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"x"}}' >"$W/5.out"
 ok "past the bound: Edit refused" '[ "$(jq -r .hookSpecificOutput.permissionDecision "$W/5.out")" = deny ]'
 # 6. Past the bound, the declared stop still runs
-hook pre-tool-use "$(tool s3 Bash '.claude/skills/fix-issue/declare-stop.sh 270 duration "181 min" "180 min" "branch feat/x, step 6"')" >"$W/6.out"; expect "declare-stop allowed" 0 $?
+hook pre-tool-use "$(tool s3 Bash "$D 270 duration \"181 min\" \"180 min\" \"branch feat/x, step 6\"")" >"$W/6.out"; expect "declare-stop allowed" 0 $?
+ok "declare-stop allowed: no decision (plain path)" '[ ! -s "$W/6.out" ]'
+hook pre-tool-use "$(tool s3 Bash "bash \"$D\" 270 duration a b c")" >"$W/6.out"; expect "declare-stop allowed, quoted after bash" 0 $?
 ok "declare-stop allowed: no decision" '[ ! -s "$W/6.out" ]'
 # 7. ...but not chained with another command
-for c in '.claude/skills/fix-issue/declare-stop.sh 270 duration a b c; git push' \
-         '.claude/skills/fix-issue/declare-stop.sh 270 duration a b c && git push' \
-         '.claude/skills/fix-issue/declare-stop.sh 270 duration a b "$(git push)"' \
-         'echo .claude/skills/fix-issue/declare-stop.sh 270 duration a b c'; do
+for c in "$D 270 duration a b c; git push" \
+         "$D 270 duration a b c && git push" \
+         "$D 270 duration a b \"\$(git push)\"" \
+         "echo $D 270 duration a b c" \
+         "/tmp/skills/fix-issue/declare-stop.sh 270 duration a b c"; do
   hook pre-tool-use "$(tool s3 Bash "$c")" >"$W/7.out"
   ok "refused: $c" '[ "$(jq -r .hookSpecificOutput.permissionDecision "$W/7.out")" = deny ]'
 done
