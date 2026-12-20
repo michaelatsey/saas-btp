@@ -15,7 +15,7 @@ expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); 
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 
 P="$W/project"; mkdir -p "$P"
-printf '{"run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
+printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
 hook() { # mode json [bounds]
   CLAUDE_PROJECT_DIR="$P" AGENT_PROFILE="${3:-$W/bounds.json}" bash "$H" "$1" <<<"$2"
 }
@@ -68,7 +68,11 @@ pr() { # number state merged_at body
     '{event:"cross-referenced", source:{issue:{number:$n, state:$s, body:$b, repository:{full_name:"o/r"},
       pull_request:{merged_at:(if $m == "" then null else $m end)}}}}'
 }
-cm() { jq -n --arg b "$1" --arg a "${2:-NONE}" '{body:$b, author_association:$a}'; }   # body [author_association]
+# body [author_association]: the login is the profile's maintainer for OWNER, its agent for
+# COLLABORATOR, someone else otherwise; the tooling trusts the login, not the association (#460)
+cm() { jq -n --arg b "$1" --arg a "${2:-NONE}" \
+  '{body:$b, author_association:$a, user:{login:(if $a == "OWNER" then "maint" elif $a == "COLLABORATOR" then "bot" else "someone" end)}}'; }
+cmu() { jq -n --arg b "$1" --arg l "$2" --arg a "$3" '{body:$b, user:{login:$l}, author_association:$a}'; }   # body login association
 attempts() { AGENT_PROFILE="$W/bounds.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270; }
 # 11. No earlier attempt
 echo '[]' > "$W/t.json"; echo '[]' > "$W/c.json"
@@ -164,15 +168,15 @@ jq -s . <(stop2) <(mm) > "$W/c.json"
 attempts >"$W/26.out"; expect "main moved beside two counted stops" 9 $?
 ok "main moved beside two counted stops: two counted" 'grep -qF "declared stops: 2" "$W/26.out"'
 # 27. With a free count of 0, every main-moved stop counts
-printf '{"run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 0, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds0.json"
+printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 0, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds0.json"
 jq -s . <(mm) > "$W/c.json"
 AGENT_PROFILE="$W/bounds0.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270 >"$W/27.out"; expect "free count 0" 0 $?
 ok "free count 0: the stop is counted" 'grep -qF "declared stops: 1" "$W/27.out"'
 # 28. A bounds file without the free count, or with a negative one, is refused
-printf '{"run_bounds": {"attempts_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds-nofree.json"
+printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds-nofree.json"
 AGENT_PROFILE="$W/bounds-nofree.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270 2>"$W/28.err" >/dev/null; expect "free count missing" 2 $?
 ok "free count missing: message" 'grep -qF "cannot read a non-negative integer main_moved_free_stops_per_issue" "$W/28.err"'
-printf '{"run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": -1, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds-neg.json"
+printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": -1, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds-neg.json"
 AGENT_PROFILE="$W/bounds-neg.json" ATTEMPTS_REPO=o/r bash "$A" --from "$W/t.json" "$W/c.json" 270 2>/dev/null >/dev/null; expect "free count negative" 2 $?
 # 29. declare-stop.sh accepts main-moved and posts it on the first line
 PATH="$W/bin:$PATH" GH_BODY_COPY="$W/29.body" bash "$D" 270 main-moved - - "step 9, rebase onto origin/main stopped on conflicts" >"$W/29.out" 2>&1
@@ -180,6 +184,14 @@ expect "declare-stop: main-moved accepted" 0 $?
 ok "declare-stop: main-moved on the first line" '[ "$(head -1 "$W/29.body" 2>/dev/null)" = "Run stopped: main-moved" ]'
 # 30. a reason that only starts with it is refused
 bash "$D" 270 main-moved-x - - "x" 2>/dev/null; expect "declare-stop: main-moved-x refused" 2 $?
+# 32. a grant is trusted by its author's login, the profile's maintainer, not by its association (#460)
+jq -s . <(stop2) <(cmu "Run attempts granted: 1" maint MEMBER) > "$W/c.json"
+attempts >"$W/32.out"; expect "grant by the maintainer as a member" 0 $?
+ok "grant by the maintainer as a member: counted" 'grep -qF "limit 3 (attempts_per_issue 2 in the repository profile, granted by the maintainer: 1)" "$W/32.out"'
+jq -s . <(stop2) <(cmu "Run attempts granted: 1" intruder OWNER) > "$W/c.json"
+attempts >"$W/33.out"; expect "grant by another owner-associated login" 9 $?
+ok "grant by another login: ignored" 'grep -qF "granted by the maintainer: 0); ignored grants: 1" "$W/33.out"'
+
 # 31. the repository's bounds file holds the free count, as a non-negative integer
 ok "repository bounds: main_moved_free_stops_per_issue set" 'jq -e ".run_bounds.main_moved_free_stops_per_issue | type == \"number\" and . >= 0 and . == floor" "$REPO/.claude/agent-profile.json" >/dev/null'
 

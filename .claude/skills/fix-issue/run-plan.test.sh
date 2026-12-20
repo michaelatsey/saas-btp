@@ -18,7 +18,9 @@ ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1";
 cm() { jq -n --argjson id "$1" --arg b "$2" --arg l "$3" --arg a "$4" --arg t "$5" \
   '{id:$id, body:$b, user:{login:$l}, author_association:$a, created_at:$t,
     html_url:("https://github.com/o/r/issues/363#issuecomment-" + ($id|tostring))}'; }
-latest() { bash "$S" latest --from "$W/c.json" bot 363; }
+# The accounts whose plans are trusted come from the repository profile (#460)
+jq -n '{logins: {agent: "bot", maintainer: "maint"}}' > "$W/profile.json"
+latest() { AGENT_PROFILE="$W/profile.json" bash "$S" latest --from "$W/c.json" 363; }
 
 # 1. No plan on the issue: 1, and it says so
 jq -s . <(cm 1 "Run stopped: review" bot COLLABORATOR 2026-12-07T19:00:00Z) > "$W/c.json"
@@ -58,8 +60,14 @@ latest >"$W/6.out"; expect "latest: malformed first lines" 0 $?
 ok "latest: CRLF plan read, malformed ones not" 'grep -q "crlf plan" "$W/6.out" && head -1 "$W/6.out" | grep -qF "comment 11"'
 ok "latest: the malformed plan is reported as ignored" 'head -1 "$W/6.out" | grep -qF "ignored: 1"'
 
+# 6b. trusted by login: the maintainer as a member is read; another owner-associated login is not
+jq -s . <(cm 12 $'Run plan: stop\n\n## Plan\nmember plan' maint MEMBER 2026-12-08T10:00:00Z) \
+        <(cm 13 $'Run plan: continue\n\n## Plan\nintruder plan' intruder OWNER 2026-12-08T11:00:00Z) > "$W/c.json"
+latest >"$W/6b.out"; expect "latest: by login" 0 $?
+ok "latest: the maintainer's plan read, the other login's ignored" 'grep -qx "member plan" "$W/6b.out" && head -1 "$W/6b.out" | grep -qF "ignored: 1"'
+
 # 7. Usage: a non-numeric issue
-bash "$S" latest --from "$W/c.json" bot abc 2>/dev/null; expect "latest: issue not a number" 2 $?
+AGENT_PROFILE="$W/profile.json" bash "$S" latest --from "$W/c.json" abc 2>/dev/null; expect "latest: issue not a number" 2 $?
 
 # Post, to a file in place of GitHub
 plan() { printf '## Plan\n%s\n\n## Obligations\nnone\n\n## Ledger\nnone\n' "$1" > "$W/plan.md"; }

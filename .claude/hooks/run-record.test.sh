@@ -14,7 +14,7 @@ expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); 
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 
 P="$W/dv2"; L="$W/runs"; G="$W/gh"; mkdir -p "$P" "$L" "$G/posts" "$W/bin"
-printf '{"run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
+printf '{"logins": {"agent": "bot", "maintainer": "maint"}, "run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
 echo '[]' > "$G/timeline.json"; echo '[]' > "$G/comments.json"
 # The stub answers the calls run-record.sh and attempts.sh make, from files in $G.
 cat > "$W/bin/gh" <<STUB
@@ -124,7 +124,7 @@ ok "attempts unavailable: the log names the issue" 'grep -qE "attempts.sh gave n
 rm -f "$G/fail-timeline"
 ok "attempts unavailable: the limit falls back to the bounds file" '[ "$(jq -r .attempt_limit "$(ls "$L"/run-s8-*.json | head -1)")" = 2 ]'
 # 12. A grant by the maintainer raises the recorded limit; one by an agent's account does not (#388)
-jq -n '[{body:"Run attempts granted: 1", author_association:"OWNER"}, {body:"Run attempts granted: 5", author_association:"COLLABORATOR"}]' > "$G/comments.json"
+jq -n '[{body:"Run attempts granted: 1", author_association:"OWNER", user:{login:"maint"}}, {body:"Run attempts granted: 5", author_association:"COLLABORATOR", user:{login:"bot"}}]' > "$G/comments.json"
 rr expansion <<<'{"session_id":"s9","command_name":"fix-issue","command_args":"276"}'; expect "granted: run starts" 0 $?
 ok "granted: the recorded limit is the granted one" '[ "$(jq -r .attempt_limit "$(ls "$L"/run-s9-*.json | head -1)")" = 3 ]'
 echo '[]' > "$G/comments.json"
