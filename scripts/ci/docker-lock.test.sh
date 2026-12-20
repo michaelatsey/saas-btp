@@ -104,5 +104,64 @@ rc=0; ( cd "$work/nogit" && env -u RUN_LOG_DIR GIT_CEILING_DIRECTORIES="$work" b
 expect "outside a work tree" 0 "$rc"
 ok "outside a work tree: no log" '[ ! -e "$work/nogit/.claude" ]'
 
+# 11. a targeted workload passes the full workloads queued before it, never the one holding (#495)
+export SAAS_BTP_DOCKER_LOCK="$work/priority.lock"
+order="$work/priority.order"; : > "$order"
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 2 &
+holder=$!; sleep 0.3
+note='echo "$0" >> "$1"'
+SAAS_BTP_DOCKER_LOCK_CLASS=full bash "$LOCK_SH" bash -c "$note" full-1 "$order" > "$work/f1.out" 2>&1 &
+f1=$!; sleep 0.3
+SAAS_BTP_DOCKER_LOCK_CLASS=full bash "$LOCK_SH" bash -c "$note" full-2 "$order" > "$work/f2.out" 2>&1 &
+f2=$!; sleep 0.3
+SAAS_BTP_DOCKER_LOCK_CLASS=targeted bash "$LOCK_SH" bash -c "$note" targeted "$order" > "$work/t.out" 2>&1 &
+t=$!
+wait "$holder" "$f1" "$f2" "$t" 2> /dev/null || true
+ok "the targeted workload ran first once the holder ended" '[ "$(sed -n 1p "$order")" = targeted ] && [ "$(wc -l < "$order")" = 3 ]'
+ok "the class is recorded" '[ "$(tail -3 "$RUN_LOG_DIR/docker-lock.jsonl" | jq -r .class | sort | paste -sd, -)" = "full,full,targeted" ]'
+ok "no waiter mark left behind" '[ -z "$(ls -A "$SAAS_BTP_DOCKER_LOCK.targeted.d" 2> /dev/null)" ]'
+
+# 12. a full workload still stops at the wait bound
+export SAAS_BTP_DOCKER_LOCK="$work/fullbound.lock"
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 4 &
+holder=$!; sleep 0.3
+start=$(date +%s)
+rc=0; SAAS_BTP_DOCKER_LOCK_CLASS=full SAAS_BTP_DOCKER_LOCK_WAIT=1 bash "$LOCK_SH" true > "$work/out" 2>&1 || rc=$?
+expect "full workload past the bound" 75 "$rc"
+ok "it stopped near the bound" '[ $(( $(date +%s) - start )) -lt 3 ]'
+kill "$holder" 2> /dev/null || true; wait "$holder" 2> /dev/null || true
+
+# 13. an unknown class is refused
+expect "unknown class" 2 "$(SAAS_BTP_DOCKER_LOCK_CLASS=urgent run true)"
+
+# 15. a full workload does not take a freed lock while a targeted workload is marked waiting,
+#     and takes it once the mark's process is gone (found by a mutation of the polling loop)
+export SAAS_BTP_DOCKER_LOCK="$work/marked.lock"
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 1 &
+holder=$!
+sleep 3 &
+waiter=$!
+mkdir -p "$SAAS_BTP_DOCKER_LOCK.targeted.d"; : > "$SAAS_BTP_DOCKER_LOCK.targeted.d/$waiter"
+sleep 0.3
+start=$(date +%s)
+rc=0; SAAS_BTP_DOCKER_LOCK_CLASS=full SAAS_BTP_DOCKER_LOCK_WAIT=10 bash "$LOCK_SH" true > "$work/out" 2>&1 || rc=$?
+elapsed=$(( $(date +%s) - start ))
+expect "full workload behind a marked waiter" 0 "$rc"
+ok "it waited for the marked waiter, not only the holder" '[ "$elapsed" -ge 2 ]'
+ok "the gone waiter's mark was dropped" '[ ! -e "$SAAS_BTP_DOCKER_LOCK.targeted.d/$waiter" ]'
+wait "$holder" "$waiter" 2> /dev/null || true
+
+# 14. test-api.sh decides the class from its arguments, whatever the caller set
+export SAAS_BTP_DOCKER_LOCK="$work/class.lock"
+api_class() { # args... -> the class of the line test-api.sh left
+  PATH="$work/bin:$PATH" SAAS_BTP_DOCKER_LOCK_CLASS="${CALLER_CLASS:-}" bash "$TEST_API" "$@" > "$work/api.out" 2>&1 || true
+  tail -1 "$RUN_LOG_DIR/docker-lock.jsonl" | jq -r .class
+}
+ok "test-api.sh --solution: full" '[ "$(api_class --solution SaasBtp.slnx)" = full ]'
+ok "test-api.sh --project: targeted" '[ "$(api_class --project a/b.csproj -c Release)" = targeted ]'
+ok "test-api.sh --project=: targeted" '[ "$(api_class --project=a/b.csproj)" = targeted ]'
+ok "test-api.sh --solution and --project: full" '[ "$(api_class --solution S.slnx --project a/b.csproj)" = full ]'
+ok "test-api.sh: a caller's class is ignored" '[ "$(CALLER_CLASS=targeted api_class --solution SaasBtp.slnx)" = full ]'
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

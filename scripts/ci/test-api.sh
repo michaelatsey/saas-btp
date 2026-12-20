@@ -17,4 +17,12 @@ if ! docker info > /dev/null 2>&1; then
   exit 1
 fi
 
-exec bash "$(dirname "$(realpath "$0")")/docker-lock.sh" dotnet test "$@"
+# A run limited to one project, without the solution, is a targeted workload: it passes the
+# full suites waiting for the lock (issue #495). The class comes from the arguments only.
+class=full; project=0; solution=0
+for a in "$@"; do
+  case "$a" in --project|--project=*) project=1 ;; --solution|--solution=*) solution=1 ;; esac
+done
+[ "$project" -eq 1 ] && [ "$solution" -eq 0 ] && class=targeted
+
+SAAS_BTP_DOCKER_LOCK_CLASS="$class" exec bash "$(dirname "$(realpath "$0")")/docker-lock.sh" dotnet test "$@"

@@ -22,6 +22,11 @@ scripts/ci/test-api.sh --solution SaasBtp.slnx -c Release --no-build
   script checks that Docker is reachable, then passes its arguments to `dotnet test`.
 - `dotnet test` runs on Microsoft Testing Platform: the solution is passed with
   `--solution`, a single project with `--project`.
+- While iterating, run one test project:
+  `scripts/ci/test-api.sh --project <path to its .csproj> -c Release --no-build`. A run given
+  `--project` without `--solution` passes the full suites waiting for the machine's Docker lock
+  (`scripts/ci/docker-lock.sh`, issue #495); it still waits for the workload holding it. The
+  verification before a review or a push runs the whole solution, as above.
 - The tests need Docker running: the integration tests start PostgreSQL through
   Testcontainers. When Docker is unreachable the script stops with `Docker is unavailable`
   and runs no test. That is the state of the machine, not a defect of the change being
