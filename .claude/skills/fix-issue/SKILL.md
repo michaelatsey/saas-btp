@@ -92,6 +92,10 @@ current code; a test that passes before the change tests something else. For a c
 with no behaviour to test (documentation, configuration), name the check that stands
 in for a test.
 
+While writing the tests and the change, run only the test projects they touch, when the
+application's `CLAUDE.md` gives a command for one project: such a run passes the full
+suites waiting for the machine's Docker lock. Step 6 runs the full commands.
+
 ## 6. Verify, and show the output
 
 List the applications the change touches. For each one, read its `CLAUDE.md`
