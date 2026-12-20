@@ -1,4 +1,5 @@
 using static SaasBtp.Identity.IntegrationTests.ContactAdditionTests;
+using static SaasBtp.Identity.IntegrationTests.ErasureTests;
 using static SaasBtp.Identity.IntegrationTests.RecoveryEndings;
 
 namespace SaasBtp.Identity.IntegrationTests;
@@ -137,6 +138,72 @@ public sealed class RecoveryCancelTests(ReadinessDatabase database) : IClassFixt
         Assert.Equal((HttpStatusCode.Conflict, AlreadyTookEffect), (late.Status, Title(late.Body)));
         Assert.Equal((HttpStatusCode.NotFound, NothingToCancel), (another.Status, Title(another.Body)));
         Assert.Equal(before, await RowsAsync(bench, account, e1));
+    }
+
+    /// <summary>
+    /// BP002-AC-45 for a second recovery: one of E1's recoveries took effect and is still stored, and E1 has asked another
+    /// since. Its cancel ends the pending one, not refused for the earlier one: 204, every contact the account still holds
+    /// told, its notices ended. The last ended recovery is then the cancelled one, so a second cancel is 404 and not 409.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_45_ANewRecoveryAskedAfterOneTookEffectIsCancelledAndEveryContactIsTold()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 8);
+        var (p1, p2, e1) = (Phone(), Phone(), Email());
+        var account = await bench.SeedAsync(p1, p2, e1);
+        Assert.Equal(HttpStatusCode.Accepted, (await AskAsync(bench, await bench.SignInAsync(account, e1), p1)).Status);
+        bench.Clock.Advance(TimeSpan.FromDays(7));
+        await TakeEffectAsync(bench, account, p1);
+        bench.Clock.Advance(TimeSpan.FromMinutes(1));
+        var awa = await bench.SignInAsync(account, e1);
+        Assert.Equal(HttpStatusCode.Accepted, (await AskAsync(bench, awa, p2)).Status);
+
+        var cancelled = await CancelAsync(bench, awa);
+
+        Assert.Equal((HttpStatusCode.NoContent, ""), (cancelled.Status, cancelled.Body));
+        Assert.Equal(["took_effect|false|$system", $"cancelled|true|{account:D}"], await RecoveriesOfAsync(bench, account));
+        Assert.Equal(new[] { "recovery_cancelled|" + p2, "recovery_cancelled|" + e1 }.Order(StringComparer.Ordinal), await ToldAsync(bench, account));
+        await Bench.UntilAsync(() => bench.Stub.Sms.Any(sms => sms.To == p2 && sms.Body!.Contains("a été annulée", StringComparison.Ordinal)));
+        await Bench.UntilAsync(() => bench.Stub.Emails.Any(email => email.To.Contains(e1) && email.Subject == "Récupération annulée"));
+        Assert.Equal(["true"], await bench.ReadAsync(
+            """
+            select distinct (n.recovery_ended_at is not null)::text
+            from identity.notices n join identity.recoveries r on r.id = n.recovery_id
+            where r.account_id = @id and r.outcome = 'cancelled'
+            """,
+            ("id", account)));
+        Assert.Contains("\"recovery\":null", (await bench.SendAsync(awa, HttpMethod.Get, PersonRequests.Means, null)).Body, StringComparison.Ordinal);
+        Assert.Equal(new[] { p2, e1 }.Order(StringComparer.Ordinal), (await bench.ContactsOfAsync(account)).Order(StringComparer.Ordinal));
+
+        var again = await CancelAsync(bench, awa);
+        Assert.Equal((HttpStatusCode.NotFound, NothingToCancel), (again.Status, Title(again.Body)));
+    }
+
+    /// <summary>
+    /// contract.md §3.2 and ADR-ARCH-079 decision 5: the requester's cancel is 409 for as long as the recovery that took
+    /// effect is stored, still a minute before 90 days, and 404 once the scheduler has erased it, at 90 days.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_079_Decision5_TheCancelSaysTheRecoveryTookEffectUntilItIsErased()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 9);
+        var (p1, e1) = (Phone(), Email());
+        var account = await bench.SeedAsync(p1, e1);
+        Assert.Equal(HttpStatusCode.Accepted, (await AskAsync(bench, await bench.SignInAsync(account, e1), p1)).Status);
+        bench.Clock.Advance(TimeSpan.FromDays(7));
+        await TakeEffectAsync(bench, account, p1);
+
+        bench.Clock.Advance(TimeSpan.FromDays(90) - TimeSpan.FromMinutes(1));
+        await RunSchedulerAsync(database, bench);
+        Assert.Equal(["took_effect|false|$system"], await RecoveriesOfAsync(bench, account));
+        var stored = await CancelAsync(bench, await bench.SignInAsync(account, e1));
+        Assert.Equal((HttpStatusCode.Conflict, AlreadyTookEffect), (stored.Status, Title(stored.Body)));
+
+        bench.Clock.Advance(TimeSpan.FromMinutes(1));
+        await RunSchedulerAsync(database, bench);
+        Assert.Empty(await RecoveriesOfAsync(bench, account));
+        var erased = await CancelAsync(bench, await bench.SignInAsync(account, e1));
+        Assert.Equal((HttpStatusCode.NotFound, NothingToCancel), (erased.Status, Title(erased.Body)));
     }
 
     /// <summary>

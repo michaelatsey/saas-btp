@@ -27,7 +27,7 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
         Assert.Equal(HttpStatusCode.TooManyRequests, await bench.SignInCodeAsync(contact));
         Assert.Single(await bench.ChallengeRowsAsync(contact));
 
-        await RunSchedulerAsync(bench);
+        await RunSchedulerAsync(database, bench);
 
         Assert.Empty(await bench.ChallengeRowsAsync(contact));
         bench.Clock.Advance(TimeSpan.FromDays(1));
@@ -53,13 +53,13 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
         var code = bench.LastCodeTo(contact);
 
         bench.Clock.Advance(TimeSpan.FromHours(23));
-        await RunSchedulerAsync(bench);
+        await RunSchedulerAsync(database, bench);
         var awa = await bench.SignInAsync(account, phone);
         Assert.Equal(HttpStatusCode.Gone, (await bench.AddAsync(awa, contact, code)).Status);
         Assert.Equal(["0"], await bench.FailuresAsync(contact));
 
         bench.Clock.Advance(TimeSpan.FromHours(1));
-        await RunSchedulerAsync(bench);
+        await RunSchedulerAsync(database, bench);
         Assert.Empty(await bench.ChallengeRowsAsync(contact));
         awa = await bench.SignInAsync(account, phone);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await bench.AddAsync(awa, contact, code)).Status);
@@ -80,7 +80,7 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await bench.AddAsync(awa, contact, wrong)).Status);
 
         bench.Clock.Advance(TimeSpan.FromDays(2));
-        await RunSchedulerAsync(bench);
+        await RunSchedulerAsync(database, bench);
 
         Assert.Equal(["1"], await bench.FailuresAsync(contact));
         awa = await bench.SignInAsync(account, phone);
@@ -112,7 +112,7 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
         {
             requesting = bench.RequestCodeAsync(awa, contact, Pass());
             await bench.Person.WaitingAsync(application, 1);
-            await RunSchedulerAsync(bench);
+            await RunSchedulerAsync(database, bench);
             Assert.False(requesting.IsCompleted);
             Assert.Single(await bench.ChallengeRowsAsync(contact));
             await count.ReleaseAsync();
@@ -135,7 +135,7 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
         Assert.Equal(3, (await bench.NoticesOfAsync(account)).Count);
 
         bench.Clock.Advance(TimeSpan.FromDays(30));
-        await RunSchedulerAsync(bench);
+        await RunSchedulerAsync(database, bench);
 
         Assert.Equal(
             new[] { "contact_added|" + first, "contact_added|" + phone }.Order(StringComparer.Ordinal),
@@ -154,10 +154,10 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
     }
 
     /// <summary>
-    /// Runs the module's scheduler once at the bench's time, every job in its order, and returns once the last one has
-    /// committed: a used factor proof seeded before the run, which that job erases, is gone.
+    /// Runs the module's scheduler once at the bench's time, on <paramref name="database"/>, every job in its order, and
+    /// returns once the last one has committed: a used factor proof seeded before the run, which that job erases, is gone.
     /// </summary>
-    private async Task RunSchedulerAsync(Bench bench)
+    internal static async Task RunSchedulerAsync(ReadinessDatabase database, Bench bench)
     {
         var proof = Guid.CreateVersion7();
         await bench.ExecuteAsync(
