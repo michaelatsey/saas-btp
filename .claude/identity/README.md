@@ -37,8 +37,10 @@ cd ~/workspace/products/cloud-platform-dv1 \
 ```
 
 `setup` prints the repository and the bot account it commits as. `git config --local --list`
-then shows `credential.https://github.com.helper`, `user.name` and `user.email`; no token is
-written to the git configuration or the work tree.
+then shows an empty `credential.helper`, which resets the helpers set outside the work tree
+(the maintainer's, a desktop credential manager) so that none of them is asked, then
+`credential.https://github.com.helper`, `user.name` and `user.email`; no token is written to the
+git configuration or the work tree.
 
 ## Launch a session
 

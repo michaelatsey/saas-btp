@@ -160,7 +160,10 @@ setup() {
   api GET "/users/${slug}%5Bbot%5D" "$tok"
   [ "$STATUS" = 200 ] || die 1 "GET /users/${slug}[bot]: HTTP $STATUS"
   id="$(jq -r '.id // empty' <<<"$BODY")"; [ -n "$id" ] || die 1 "no id for ${slug}[bot]"
-  git -C "$TOP" config --local credential.https://github.com.helper "!bash $SELF git-credential"
+  # An empty helper resets the list built from the system and global configuration
+  # (gitcredentials(7)), so that no other helper, the maintainer's included, is asked.
+  git -C "$TOP" config --local --replace-all credential.helper ""
+  git -C "$TOP" config --local --replace-all credential.https://github.com.helper "!bash $SELF git-credential"
   git -C "$TOP" config --local user.name "${slug}[bot]"
   git -C "$TOP" config --local user.email "${id}+${slug}[bot]@users.noreply.github.com"
   echo "github-app-token: $TOP pushes to $OWNER/$REPO with the App's tokens and commits as ${slug}[bot]"
