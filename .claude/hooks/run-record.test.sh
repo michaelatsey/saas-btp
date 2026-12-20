@@ -54,6 +54,7 @@ ok "run: attempts before and limit" '[ "$(jq -r "[.attempts_before,.attempt_limi
 start="$(jq -r .started_at "$f")"; se="$(jq -r .started_epoch "$f")"
 # 4. Codex calls inside the run's window, one outside; a pull request opened during the run
 printf '{"at_epoch":%s,"step":"plan","cycle":1,"exit":0,"tokens":1200}\n{"at_epoch":%s,"step":"plan","cycle":2,"exit":0,"tokens":800}\n{"at_epoch":%s,"step":"diff","cycle":1,"exit":8,"tokens":null}\n{"at_epoch":1,"step":"plan","cycle":9,"exit":0,"tokens":99999}\n' "$se" "$se" "$se" > "$L/codex-calls.jsonl"
+printf '{"at_epoch":%s,"waited_s":600,"held_s":250,"exit":0,"command":"dotnet"}\n{"at_epoch":%s,"waited_s":30,"held_s":60,"exit":1,"command":"dotnet"}\n{"at_epoch":1,"waited_s":9999,"held_s":9999,"exit":0,"command":"docker"}\n' "$se" "$se" > "$L/docker-lock.jsonl"
 jq -n --arg t "$start" '[{event:"cross-referenced", source:{issue:{number:375, state:"open", created_at:$t, body:"Closes #270", repository:{full_name:"o/r"}, pull_request:{merged_at:null}}}}]' > "$G/timeline.json"
 rr statusline <<<'{"session_id":"s1","model":{"display_name":"Opus"},"cost":{"total_cost_usd":1.92,"total_duration_ms":2520000}}' >/dev/null
 # 5. SessionEnd closes the run and publishes it
@@ -65,6 +66,7 @@ ok "record: schema and outcome" '[ "$(jq -r "[.schema,.outcome,.pull_request,.en
 ok "record: cost is the run's share" '[ "$(jq -r "[.claude_cost.estimated_usd,.claude_cost.status]|join(\" \")" "$j")" = "1.42 estimated" ]'
 ok "record: review cycles per step" '[ "$(jq -c .review_cycles "$j")" = "{\"diff\":1,\"plan\":2}" ]'
 ok "record: Codex calls in the window only" '[ "$(jq -r "[(.codex.calls|length),.codex.total_tokens]|join(\" \")" "$j")" = "3 2000" ]'
+ok "record: Docker workloads in the window only (#494)" '[ "$(jq -c .docker "$j")" = "{\"status\":\"measured\",\"workloads\":2,\"waited_seconds\":630,\"held_seconds\":310}" ]'
 ok "published: local record kept as published" '[ -z "$(runfile)" ] && ls "$L"/run-*.published.json >/dev/null 2>&1'
 # 6. Idempotent: the same record is not posted twice
 cp "$(ls "$L"/run-*.published.json | head -1)" "$W/again.json"
@@ -73,11 +75,12 @@ rr publish; expect "publish again" 0 $?
 ok "idempotent: still one comment" '[ "$(ls "$G/posts" | wc -l)" = 1 ]'
 rm -f "$L"/run-*.json
 # 7. A failed post leaves the record pending, retried at the next session start
-echo '[]' > "$G/timeline.json"; echo '[]' > "$G/comments.json"; rm -f "$L/codex-calls.jsonl"
+echo '[]' > "$G/timeline.json"; echo '[]' > "$G/comments.json"; rm -f "$L/codex-calls.jsonl" "$L/docker-lock.jsonl"
 rr expansion <<<'{"session_id":"s2","command_name":"fix-issue","command_args":"271"}'
 touch "$G/fail-post"
 rr session-end <<<'{"session_id":"s2","reason":"other"}' 2>"$W/7.err"; expect "session-end with a failed post" 0 $?
 ok "failed post: record pending" '[ "$(jq -r .status "$(runfile)")" = closed ]'
+ok "no Docker log: not read, never zero (#494)" '[ "$(jq -c .docker "$(runfile)")" = "{\"status\":\"not-read\",\"workloads\":null,\"waited_seconds\":null,\"held_seconds\":null}" ]'
 ok "failed post: said so" 'grep -qF "not published; they stay pending" "$W/7.err"'
 ok "failed post: cost not read is not zero" '[ "$(jq -r ".claude_cost.status + \" \" + (.claude_cost.estimated_usd|tostring)" "$(runfile)")" = "not-read null" ]'
 rm -f "$G/fail-post"
