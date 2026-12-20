@@ -9,6 +9,8 @@ set -u
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
 S="$REPO/.claude/skills/fix-issue/protected-paths.sh"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+# The table comes from the repository profile (issue #460); the git fixture of case 5 has none.
+export AGENT_PROFILE="$REPO/.claude/agent-profile.json"
 pass=0; fail=0
 expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi; }
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
@@ -37,6 +39,8 @@ ok "class 6: pull request template"      'protected .github/pull_request_templat
 ok "class 5: SECURITY.md"                'protected SECURITY.md'
 ok "class 4 under infra/: infra/**"      'protected infra/supabase/config.toml'
 ok "infra/**: any other infra path"      'protected infra/docker/compose.yml'
+ok "class 6: the plugin"                  'protected plugins/agent-delivery/skills/fix-issue/SKILL.md'
+ok "class 6: the marketplace"             'protected .claude-plugin/marketplace.json'
 
 # 2. Paths that are not protected, some of them close to a protected pattern
 ok "class 3: code"                       'free apps/api/src/Program.cs'
@@ -79,6 +83,16 @@ gitq add -A; gitq commit -qm work
 ok "git: renamed-out, deleted and added protected paths" '[ "$(sort "$W/5.out")" = "$(printf "%s\n" .claude/hooks/old.sh SECURITY.md docs/domain/new.md | sort)" ]'
 ok "git: only the branch's changes" '! grep -q apps/ "$W/5.out"'
 (cd "$G" && bash "$S" no-such-base) >/dev/null 2>&1; expect "git: unknown base" 2 $?
+
+# 5b. Another repository's profile: its own table, every path protected
+jq -n '{schema: "agent-profile/1", protected_paths: [{class: 9, patterns: ["**"]}]}' > "$W/all.json"
+ok "another profile: any path protected" '[ "$(printf "%s\n" main.tf modules/a/b.tf | AGENT_PROFILE="$W/all.json" bash "$S" - 2>/dev/null)" = "$(printf "%s\n" main.tf modules/a/b.tf)" ]'
+jq -n '{schema: "agent-profile/1", protected_paths: [{class: 6, patterns: [".github/**"]}]}' > "$W/gh.json"
+ok "another profile: its table only" '[ -z "$(printf "%s\n" .claude/x docs/domain/p.md | AGENT_PROFILE="$W/gh.json" bash "$S" - 2>/dev/null)" ]'
+printf '.claude/x\n' | AGENT_PROFILE="$W/none.json" bash "$S" - >/dev/null 2>"$W/5b.err"; expect "no profile: refused" 2 $?
+ok "no profile: says so" 'grep -qF "profile" "$W/5b.err"'
+jq -n '{schema: "agent-profile/1", protected_paths: []}' > "$W/empty.json"
+printf '.claude/x\n' | AGENT_PROFILE="$W/empty.json" bash "$S" - >/dev/null 2>&1; expect "no pattern: refused" 2 $?
 
 # 6. Usage
 bash "$S" >/dev/null 2>&1; expect "usage: no argument" 2 $?
