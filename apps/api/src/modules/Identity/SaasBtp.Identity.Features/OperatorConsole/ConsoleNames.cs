@@ -45,6 +45,14 @@ internal static class ConsoleNames
     /// <summary>The enrolment's creation options.</summary>
     public const string EnrolOptions = "/console/enrol/options";
 
+    /// <summary>The assisted request's page and its post (contract.md §3.4), and the check page's return URI for it.</summary>
+    public const string Assisted = "/console/assisted";
+
+    /// <summary>
+    /// The console's name as a client of the Turnstile check page, in <c>CheckPage:ReturnUris</c>. It is no OAuth client.
+    /// </summary>
+    public const string CheckClient = "saasbtp-console";
+
     /// <summary>The console's one script.</summary>
     public const string Script = "/console/passkey.js";
 }

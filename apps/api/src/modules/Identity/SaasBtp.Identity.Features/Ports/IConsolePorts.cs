@@ -58,6 +58,10 @@ internal abstract record ConsolePage
 
     /// <summary>The console's shell, for the operator signed in.</summary>
     public sealed record Shell(string DisplayName) : ConsolePage;
+
+    /// <summary>The page that records an assisted request (contract.md §3.4).</summary>
+    /// <param name="CheckPath">The check page's address, which returns a Turnstile token to this page.</param>
+    public sealed record Assisted(string CheckPath) : ConsolePage;
 }
 
 /// <summary>Reads the operator of a console principal.</summary>
@@ -66,4 +70,11 @@ internal static class ConsolePrincipal
     /// <summary>The operator's display name, from the principal's claim.</summary>
     public static string DisplayName(ClaimsPrincipal principal) =>
         principal.FindFirst(OperatorConsole.ConsoleNames.DisplayNameClaim)?.Value ?? string.Empty;
+
+    /// <summary>The operator's account, from the claim ASP.NET Core Identity's principal factory writes.</summary>
+    /// <exception cref="InvalidOperationException">The principal is not one of the console's policy.</exception>
+    public static Guid Account(ClaimsPrincipal principal) =>
+        Guid.TryParseExact(principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, "D", out var account)
+            ? account
+            : throw new InvalidOperationException("A console session names no account.");
 }

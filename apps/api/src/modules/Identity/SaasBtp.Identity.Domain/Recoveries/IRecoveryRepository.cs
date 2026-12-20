@@ -88,8 +88,8 @@ public sealed record PendingRecovery(
 /// <summary>A recovery that ended, as it is read.</summary>
 /// <param name="Id">Its identifier.</param>
 /// <param name="Outcome">How it ended.</param>
-/// <param name="RequesterContact">The normalized value of the contact the requesting session was signed in with.</param>
-public sealed record EndedRecovery(RecoveryId Id, RecoveryOutcome Outcome, string RequesterContact);
+/// <param name="RequesterContact">The normalized value of the contact the requesting session was signed in with; null for an assisted one.</param>
+public sealed record EndedRecovery(RecoveryId Id, RecoveryOutcome Outcome, string? RequesterContact);
 
 /// <summary>Who asked a recovery (ADR-ARCH-049, ADR-ARCH-056).</summary>
 public enum RecoveryKind

@@ -138,6 +138,23 @@ public sealed class ContactReader : IDomainService
     }
 
     /// <summary>
+    /// Reads <paramref name="text"/> as a contact an account may hold, only to look for it: as <see cref="Read"/> does, but
+    /// a phone number, written the same ways and valid, has neither its type nor its country checked, since a held number of
+    /// a country later removed from the list is still held (<see cref="Restore"/>). No code is ever sent to what it gives.
+    /// </summary>
+    /// <param name="text">The contact as entered; null counts as empty.</param>
+    /// <returns>The contact, marked as rebuilt from storage when <see cref="Read"/> refuses it, or <see cref="ContactErrors.NotUsable"/>.</returns>
+    public Result<Contact> ReadHeld(string? text)
+    {
+        var read = Read(text);
+        if (read.IsSuccess || ParsePhone((text ?? string.Empty).Trim()) is not { } number)
+            return read;
+
+        var written = Phones.Format(number, PhoneNumberFormat.E164);
+        return RestorePhone(written, written)?.AsRestored() is { } held ? held : read;
+    }
+
+    /// <summary>
     /// Reads a contact Identity holds, as <see cref="Read"/> recorded it: the contact equal to the one
     /// <see cref="Read"/> gave, marked as rebuilt from storage, which no new account accepts
     /// (<see cref="Accounts.Account.Create"/>).
@@ -243,23 +260,26 @@ public sealed class ContactReader : IDomainService
         return false;
     }
 
-    private Contact? ReadPhone(string trimmed)
+    /// <summary>The number <paramref name="trimmed"/> is written as, valid and with no extension, or null.</summary>
+    private static PhoneNumber? ParsePhone(string trimmed)
     {
         if (NumberCharactersOrNull(trimmed) is not { } written)
             return null;
 
-        PhoneNumber number;
         try
         {
-            number = Phones.Parse(written, DefaultRegion);
+            var number = Phones.Parse(written, DefaultRegion);
+            return number.HasExtension || !Phones.IsValidNumber(number) ? null : number;
         }
         catch (NumberParseException)
         {
             return null;
         }
+    }
 
-        if (number.HasExtension
-            || !Phones.IsValidNumber(number)
+    private Contact? ReadPhone(string trimmed)
+    {
+        if (ParsePhone(trimmed) is not { } number
             || Phones.GetNumberType(number) != PhoneNumberType.MOBILE
             || !_destinations.Contains(number.CountryCode))
         {

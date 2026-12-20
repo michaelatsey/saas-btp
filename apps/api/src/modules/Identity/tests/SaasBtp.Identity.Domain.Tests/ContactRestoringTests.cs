@@ -50,6 +50,43 @@ public sealed class ContactRestoringTests
         Assert.Equal("+33612345678", restored.Value);
     }
 
+    /// <summary>Looked for by someone who types it (#286), it is read however it is written, and no new account accepts it.</summary>
+    [Theory]
+    [InlineData("+33612345678")]
+    [InlineData(" +33 6 12 34 56 78 ")]
+    [InlineData("0033 6.12-34(56)78")]
+    public void AHeldNumberOfACountryNoLongerOnTheListIsReadAsHeld(string written)
+    {
+        var reader = Readers.InProduction();
+        Assert.True(reader.Read(written).IsFailure);
+
+        var held = reader.ReadHeld(written).Value;
+
+        Assert.Equal(Readers.InStaging().Read("+33612345678").Value, held);
+        Assert.Throws<ArgumentException>(() => Account.Create(held, Creator, Clock));
+    }
+
+    [Theory]
+    [InlineData("0747318432", "+2250747318432")]
+    [InlineData(" Awa.Kone@Example.com", "Awa.Kone@Example.com")]
+    public void AnyOtherContactIsReadAsHeldAsReadDoes(string written, string value)
+    {
+        var read = Readers.InProduction().ReadHeld(written).Value;
+
+        Assert.Equal((value, Readers.InProduction().Read(written).Value), (read.Value, read));
+        Assert.True(Account.Create(read, Creator, Clock).IsNew);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("+33 6 12")]
+    [InlineData("+33612345678 ext 5")]
+    [InlineData("call +33612345678")]
+    [InlineData("a <awa@example.com>")]
+    public void WhatIsNoContactIsNotReadAsHeld(string? written) =>
+        Assert.Equal(ContactErrors.NotUsable, Readers.InProduction().ReadHeld(written).Error);
+
     [Theory]
     [InlineData(ContactKind.Phone, "+225 07 47 31 84 32", "+225 07 47 31 84 32")]
     [InlineData(ContactKind.Phone, "0747318432", "0747318432")]

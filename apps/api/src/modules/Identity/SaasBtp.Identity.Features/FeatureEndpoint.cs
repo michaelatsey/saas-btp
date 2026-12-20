@@ -9,6 +9,7 @@ using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
+using SaasBtp.Identity.Features.Recoveries.Assisted;
 using SaasBtp.Identity.Features.Recoveries.Cancel;
 using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Operator.Read;
@@ -74,4 +75,10 @@ internal static class FeatureEndpoint
     /// the OpenAPI document, on the host's root route builder (#284, ADR-ARCH-080).
     /// </summary>
     public static IEndpointRouteBuilder MapStopPage(this IEndpointRouteBuilder endpoints) => endpoints.MapStop();
+
+    /// <summary>
+    /// Maps the page on which an assisted recovery's requester proves the new contact, unversioned, anonymous and absent
+    /// from the OpenAPI document, on the host's root route builder (#286, contract.md §3.4).
+    /// </summary>
+    public static IEndpointRouteBuilder MapAssistedPage(this IEndpointRouteBuilder endpoints) => endpoints.MapAssisted();
 }

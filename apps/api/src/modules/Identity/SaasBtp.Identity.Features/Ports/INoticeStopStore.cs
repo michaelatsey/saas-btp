@@ -58,7 +58,7 @@ internal interface INoticeStopStore
 /// <param name="Recipient">The contact it was sent to, which the stop code is sent to.</param>
 /// <param name="Account">The account whose recovery it is.</param>
 /// <param name="Recovery">The recovery.</param>
-/// <param name="RequesterContact">The normalized value of the contact the recovery was asked through.</param>
+/// <param name="RequesterContact">The normalized value of the contact the recovery was asked through; null for an assisted one.</param>
 /// <param name="RemovesFactor">Whether it removes the stronger factor, one of whose codes then stops it too.</param>
 /// <param name="Pending">Whether it was still pending.</param>
 /// <param name="TookEffectAt">When it took effect, or null when it did not.</param>
@@ -67,7 +67,7 @@ internal sealed record StopNotice(
     Contact Recipient,
     AccountId Account,
     RecoveryId Recovery,
-    string RequesterContact,
+    string? RequesterContact,
     bool RemovesFactor,
     bool Pending,
     DateTimeOffset? TookEffectAt)

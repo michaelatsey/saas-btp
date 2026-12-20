@@ -21,7 +21,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// code challenges (<see cref="CodeChallengeRecord"/>), the notices with their sends and daily counts
 /// (<see cref="NoticeRecord"/>, <see cref="NoticeSendRecord"/>, <see cref="DailyNoticeCountRecord"/>) and their stop
 /// secrets (<see cref="NoticeStopSecretRecord"/>), the recoveries with their removals and waits
-/// (<see cref="RecoveryRecord"/>, <see cref="RecoveryRemovalRecord"/>, <see cref="RecoveryWaitRecord"/>), and the
+/// (<see cref="RecoveryRecord"/>, <see cref="RecoveryRemovalRecord"/>, <see cref="RecoveryWaitRecord"/>), the assisted requests with
+/// their recoveries' records and waits (<see cref="AssistedRequestRecord"/>, <see cref="AssistedRecoveryRecord"/>,
+/// <see cref="AssistedRecoveryWaitRecord"/>), and the
 /// stronger factor with its codes, proofs and failed proofs (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>,
 /// <see cref="FactorProofRecord"/>, <see cref="FactorFailureRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
@@ -75,6 +77,9 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new RecoveryWaitConfiguration());
         builder.ApplyConfiguration(new NoticeStopSecretConfiguration());
         builder.ApplyConfiguration(new NoticeStopConfiguration());
+        builder.ApplyConfiguration(new AssistedRequestConfiguration());
+        builder.ApplyConfiguration(new AssistedRecoveryConfiguration());
+        builder.ApplyConfiguration(new AssistedRecoveryWaitConfiguration());
 
         StoreNames.Apply(builder);
     }

@@ -7,6 +7,7 @@ using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
 using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Features.Ports;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -156,6 +157,24 @@ internal sealed class SessionStore(
             cancellationToken).ConfigureAwait(false);
 
         return await EndAsync(person, others, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task EndAllAsync(AccountId account, CancellationToken cancellationToken = default)
+    {
+        var subject = account.Value.ToString("D");
+        var sessions = await sql.SqlQueryAsync<Guid>(
+            $"""
+            -- saasbtp: find every session of an account
+            select a.id as "Value" from identity.authorizations a
+            where a.subject = {subject} and a.status = {Statuses.Valid}
+            order by a.id
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        string[] ended = [.. sessions.Select(session => session.ToString("D"))];
+        await ((IdentityTokenStore)tokens).RevokeByAuthorizationIdsAsync(ended, cancellationToken).ConfigureAwait(false);
+        await ((IdentityAuthorizationStore)authorizations).RevokeByIdsAsync(ended, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> EndAsync(SignedInPerson person, IReadOnlyCollection<Guid> ended, CancellationToken cancellationToken)

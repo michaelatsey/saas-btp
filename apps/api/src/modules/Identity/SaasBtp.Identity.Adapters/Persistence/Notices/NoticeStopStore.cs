@@ -229,7 +229,7 @@ internal sealed partial class NoticeStopStore(
 
         public Guid RecoveryId { get; set; }
 
-        public string RequesterContact { get; set; } = "";
+        public string? RequesterContact { get; set; }
 
         public bool RemovesFactor { get; set; }
 

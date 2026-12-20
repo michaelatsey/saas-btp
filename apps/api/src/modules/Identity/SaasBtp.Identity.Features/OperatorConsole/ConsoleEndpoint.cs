@@ -1,18 +1,25 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
+using SaasBtp.Identity.Features.CheckPage;
 using SaasBtp.Identity.Features.Ports;
+using SaasBtp.Identity.Features.Recoveries.Assisted;
+using SaasBtp.Identity.Features.SignIn.RequestCode;
 
 namespace SaasBtp.Identity.Features.OperatorConsole;
 
 /// <summary>
 /// The operator console's endpoints (ADR-ARCH-050 decision 2, ADR-ARCH-074), unversioned and absent from the
 /// OpenAPI document (ADR-ARCH-057 decision 9). The sign-in's and the enrolment's pages and posts and the
-/// console's script are anonymous (ADR-ARCH-057 decision 3, extended by ADR-ARCH-074); the shell and the
-/// sign-out name the console's policy, and so its cookie scheme alone.
+/// console's script are anonymous (ADR-ARCH-057 decision 3, extended by ADR-ARCH-074); the shell, the
+/// assisted request's page and post (contract.md §3.4, #286) and the sign-out name the console's policy, and so its cookie
+/// scheme alone.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,6 +30,13 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// no body and logs a Warning naming <c>Messages</c>; any other failure answers 500 with no body, logged at
 /// Error (ADR-ARCH-040). Each endpoint takes only the <see cref="HttpContext"/> and resolves its services
 /// inside that handling, so that a host without the module's persistence answers that 500.
+/// </para>
+/// <para>
+/// The assisted request's code needs a Turnstile token, and a console page loads no other origin: its page opens the
+/// host's own check page, which returns the token in the fragment (ADR-ARCH-059 decision 7). The pair of
+/// <see cref="ConsoleNames.CheckClient"/> and that page's address is one of <c>CheckPage:ReturnUris</c>; without it the page
+/// answers 500 with no body and logs a Warning naming the setting. The post's answers are JSON, the French text the page
+/// shows: 202, 422 for a field that cannot be used, 403 for the check, 429 with <c>Retry-After</c>, 500 for a code not sent.
 /// </para>
 /// </remarks>
 internal static partial class ConsoleEndpoint
@@ -40,6 +54,8 @@ internal static partial class ConsoleEndpoint
         Anonymous(endpoints.MapPost(ConsoleNames.EnrolOptions, EnrolOptionsAsync));
         Anonymous(endpoints.MapPost(ConsoleNames.Enrol, EnrolAsync));
         endpoints.MapGet(ConsoleNames.Shell, ShellAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
+        endpoints.MapGet(ConsoleNames.Assisted, AssistedPageAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
+        endpoints.MapPost(ConsoleNames.Assisted, AssistedAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         endpoints.MapPost(ConsoleNames.SignOut, SignOutAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         return endpoints;
     }
@@ -48,11 +64,69 @@ internal static partial class ConsoleEndpoint
         endpoint.AllowAnonymous().ExcludeFromDescription();
 
     private static Task PageAsync(HttpContext context, ConsolePage page) =>
-        AnswerAsync(context, async (services, _) =>
+        AnswerAsync(context, (services, _) => RenderAsync(services, page));
+
+    private static async Task<IResult> RenderAsync(IServiceProvider services, ConsolePage page) =>
+        Results.Content(
+            await services.GetRequiredService<IConsolePageRenderer>().RenderAsync(page).ConfigureAwait(false), "text/html; charset=utf-8", Encoding.UTF8);
+
+    private static Task AssistedPageAsync(HttpContext context) =>
+        AnswerAsync(context, (services, _) =>
         {
-            var html = await services.GetRequiredService<IConsolePageRenderer>().RenderAsync(page).ConfigureAwait(false);
-            return Results.Content(html, "text/html; charset=utf-8", Encoding.UTF8);
+            var returnUri = services.GetRequiredService<IMessageSettingsSource>().Settings!.IdentityOrigin + ConsoleNames.Assisted;
+            if (services.GetRequiredService<ICheckReturnUris>().Read() is { } configured
+                && configured.Accepted.Contains(new CheckReturnUri(ConsoleNames.CheckClient, returnUri)))
+            {
+                var check = $"{CheckPageEndpoint.Path}?client_id={ConsoleNames.CheckClient}&return_uri={Uri.EscapeDataString(returnUri)}";
+                return RenderAsync(services, new ConsolePage.Assisted(check));
+            }
+
+            CheckUnconfigured(LoggerOf(services), CheckReturnUris.Setting, ConsoleNames.CheckClient);
+            return Task.FromResult(Results.StatusCode(StatusCodes.Status500InternalServerError));
         });
+
+    private static Task AssistedAsync(HttpContext context) =>
+        PostAsync(context, async (services, body, aborted) =>
+        {
+            if (ReadEntry(body) is not { } entry)
+                return Results.BadRequest();
+
+            var answer = await services.GetRequiredService<RequestAssistedRecoveryHandler>().RequestAsync(
+                entry,
+                ConsolePrincipal.Account(context.User),
+                context.Connection.RemoteIpAddress,
+                services.GetRequiredService<IMessageSettingsSource>().Settings!,
+                aborted,
+                services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopped).ConfigureAwait(false);
+            if (answer is RequestAssistedRecoveryAnswer.TooManyRequests { RetryAt: var retryAt })
+            {
+                var seconds = RetryAfter.Seconds(services.GetRequiredService<TimeProvider>().GetUtcNow(), retryAt);
+                context.Response.Headers.RetryAfter = HeaderUtilities.FormatNonNegativeInt64(seconds);
+            }
+
+            return Results.Json(new AssistedAnswerBody(ConsolePageTexts.Of(answer)), contentType: "application/json", statusCode: StatusOf(answer));
+        });
+
+    private static AssistedEntry? ReadEntry(string body)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AssistedEntry>(body, JsonSerializerOptions.Web);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int StatusOf(RequestAssistedRecoveryAnswer answer) => answer switch
+    {
+        RequestAssistedRecoveryAnswer.Recorded => StatusCodes.Status202Accepted,
+        RequestAssistedRecoveryAnswer.CheckFailed => StatusCodes.Status403Forbidden,
+        RequestAssistedRecoveryAnswer.TooManyRequests => StatusCodes.Status429TooManyRequests,
+        RequestAssistedRecoveryAnswer.NotSent => StatusCodes.Status500InternalServerError,
+        _ => StatusCodes.Status422UnprocessableEntity,
+    };
 
     private static Task ShellAsync(HttpContext context) =>
         PageAsync(context, new ConsolePage.Shell(ConsolePrincipal.DisplayName(context.User)));
@@ -87,20 +161,25 @@ internal static partial class ConsoleEndpoint
 
     /// <summary>A JSON post: 400 with no body for another content type or a body over <see cref="MaxBody"/>.</summary>
     private static Task PostAsync(HttpContext context, Func<ConsoleHandler, string, CancellationToken, Task<IResult>> operation) =>
+        PostAsync(context, (IServiceProvider services, string body, CancellationToken aborted) =>
+            operation(services.GetRequiredService<ConsoleHandler>(), body, aborted));
+
+    /// <inheritdoc cref="PostAsync(HttpContext, Func{ConsoleHandler, string, CancellationToken, Task{IResult}})"/>
+    private static Task PostAsync(HttpContext context, Func<IServiceProvider, string, CancellationToken, Task<IResult>> operation) =>
         AnswerAsync(context, async (services, aborted) =>
         {
             if (!context.Request.HasJsonContentType())
                 return Results.BadRequest();
-            var body = await ReadBodyAsync(context.Request, aborted).ConfigureAwait(false);
+            var body = await HardenedEndpoint.ReadBodyAsync(context.Request, MaxBody, aborted).ConfigureAwait(false);
             if (body is null)
                 return Results.BadRequest();
-            return await operation(services.GetRequiredService<ConsoleHandler>(), body, aborted).ConfigureAwait(false);
+            return await operation(services, body, aborted).ConfigureAwait(false);
         });
 
     private static async Task AnswerAsync(HttpContext context, Func<IServiceProvider, CancellationToken, Task<IResult>> operation)
     {
         var services = context.RequestServices;
-        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ConsoleEndpoint).FullName!);
+        var logger = LoggerOf(services);
         var aborted = context.RequestAborted;
         IResult result;
         try
@@ -133,23 +212,15 @@ internal static partial class ConsoleEndpoint
         await result.ExecuteAsync(context).ConfigureAwait(false);
     }
 
-    /// <summary>The body as text, or null past <see cref="MaxBody"/> bytes.</summary>
-    private static async Task<string?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
-    {
-        if (request.ContentLength > MaxBody)
-            return null;
-        using var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        int read;
-        while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
-        {
-            if (buffer.Length + read > MaxBody)
-                return null;
-            buffer.Write(chunk, 0, read);
-        }
+    private static ILogger LoggerOf(IServiceProvider services) =>
+        services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ConsoleEndpoint).FullName!);
 
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-    }
+    /// <summary>The answer to an assisted request.</summary>
+    /// <param name="Text">The text the page shows, in French.</param>
+    internal sealed record AssistedAnswerBody(string Text);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Operator console answered 500: the setting {Setting} has no entry of the client {Client} for the assisted request's page, or is not valid")]
+    private static partial void CheckUnconfigured(ILogger logger, string setting, string client);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Operator console answered 500: the Messages settings, whose origin is the passkeys' relying party, are not set")]
     private static partial void Unconfigured(ILogger logger);

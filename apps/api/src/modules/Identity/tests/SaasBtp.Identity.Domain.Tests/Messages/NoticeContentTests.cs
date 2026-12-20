@@ -7,8 +7,8 @@ namespace SaasBtp.Identity.Domain.Tests.Messages;
 /// <summary>
 /// A notice kept until it is sent (#275): its content, taken from a message of section 7 and restored from
 /// what was stored, renders the very text, subject and footer of the message it was taken from, for each
-/// of the twelve notices whose text carries no secret. The self-service recovery's notice with the stop link is kept
-/// without its link, which each send gives (#281, ADR-ARCH-077); the assisted recovery's and the codes are never kept.
+/// of the twelve notices whose text carries no secret. The two notices with the stop link, the self-service recovery's and
+/// the assisted one's (#286), are kept without their link, which each send gives (#281, ADR-ARCH-077); the codes are never kept.
 /// </summary>
 public sealed class NoticeContentTests
 {
@@ -26,20 +26,21 @@ public sealed class NoticeContentTests
     public static TheoryData<string> Notices() => new(KeptNotices().Keys);
 
     [Fact]
-    public void TheTwelveNoticesWithoutASecretAndTheStopLinkNoticeAreKept()
+    public void TheTwelveNoticesWithoutASecretAndTheTwoStopLinkNoticesAreKept()
     {
         Assert.Equal(
             [
                 MessageKind.ContactAdded, MessageKind.ContactRemoved, MessageKind.ContactChanged,
                 MessageKind.FactorRegistered, MessageKind.FactorReplaced, MessageKind.FactorRemoved,
-                MessageKind.RecoveryRequestedWithStopLink, MessageKind.RecoveryRequestedCancelOnly, MessageKind.RecoveryTookEffect,
+                MessageKind.RecoveryRequestedWithStopLink, MessageKind.RecoveryRequestedCancelOnly, MessageKind.AssistedRecoveryRequested,
+                MessageKind.RecoveryTookEffect,
                 MessageKind.RecoveryStopped, MessageKind.RecoveryCancelled, MessageKind.RecoveryDidNotTakeEffect, MessageKind.AccountEnded,
             ],
             NoticeContent.Kinds);
         Assert.Equal(
             NoticeContent.Kinds.Where(kind => !NoticeContent.CarriesStopLinkOf(kind)).Order(),
             KeptNotices().Values.Select(message => message.Kind).Distinct().Order());
-        Assert.Equal([MessageKind.RecoveryRequestedWithStopLink], NoticeContent.Kinds.Where(NoticeContent.CarriesStopLinkOf));
+        Assert.Equal([MessageKind.RecoveryRequestedWithStopLink, MessageKind.AssistedRecoveryRequested], NoticeContent.Kinds.Where(NoticeContent.CarriesStopLinkOf));
     }
 
     /// <summary>
@@ -68,6 +69,25 @@ public sealed class NoticeContentTests
         var renderer = new MessageRenderer(Settings);
         Assert.Equal(renderer.Sms(message).Text, renderer.Sms(restored.ToMessage(link)).Text);
         Assert.Equal(renderer.Email(message), renderer.Email(restored.ToMessage(link)));
+    }
+
+    /// <summary>ADR-ARCH-077, for the assisted recovery's notice (#286): kept with its two dates, rendered with the link a send gives.</summary>
+    [Fact]
+    public void ADR_ARCH_077_TheAssistedRecoverysNoticeIsKeptWithoutItsLink()
+    {
+        var link = StopLink.Create("https://id.btp.ci/stop#" + StopSecret.Draw().Text, Settings).Value;
+        var message = Message.AssistedRecoveryRequested(Requested, Effective, link);
+
+        var kept = NoticeContent.AssistedRecoveryRequested(Requested, Effective);
+
+        Assert.Equal(NoticeContent.Of(message), kept);
+        Assert.True(kept.CarriesStopLink);
+        Assert.Equal(["date", "échéance"], kept.Values.Keys.Order(StringComparer.Ordinal));
+        var restored = NoticeContent.Restore(kept.Kind, kept.Values.ToDictionary());
+        var renderer = new MessageRenderer(Settings);
+        Assert.Equal(renderer.Sms(message).Text, renderer.Sms(restored.ToMessage(link)).Text);
+        Assert.Equal(renderer.Email(message), renderer.Email(restored.ToMessage(link)));
+        Assert.Throws<InvalidOperationException>(() => restored.ToMessage());
     }
 
     [Fact]
@@ -109,19 +129,17 @@ public sealed class NoticeContentTests
         Assert.DoesNotContain(kept.Values.Values, value => value.Contains("0747318432", StringComparison.Ordinal));
     }
 
-    public static TheoryData<string> Refused() => new(["code", "stop code", "assisted recovery", "assisted request code"]);
+    public static TheoryData<string> Refused() => new(["code", "stop code", "assisted request code"]);
 
     [Theory]
     [MemberData(nameof(Refused))]
-    public void TheCodesAndTheAssistedRecoverysNoticeAreNeverKept(string name)
+    public void TheCodesAreNeverKept(string name)
     {
         var code = SignInCode.TryParse("48151623", out var parsed) ? parsed : throw new InvalidOperationException();
-        var link = StopLink.Create("https://id.btp.ci/stop#se~cret", Settings).Value;
         var message = name switch
         {
             "code" => Message.Code(code),
             "stop code" => Message.StopCode(code),
-            "assisted recovery" => Message.AssistedRecoveryRequested(Requested, Effective, link),
             "assisted request code" => Message.AssistedRequestCode(code, RequesterPage.Create("https://id.btp.ci/assisted", Settings).Value),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };

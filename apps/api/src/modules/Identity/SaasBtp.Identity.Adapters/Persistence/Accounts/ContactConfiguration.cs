@@ -46,7 +46,8 @@ internal sealed class ContactKindConverter() : ValueConverter<ContactKind, strin
     /// <summary>The longest token.</summary>
     public const int TokenLength = 5;
 
-    private static string ToToken(ContactKind kind) => kind switch
+    /// <summary>The token of <paramref name="kind"/>.</summary>
+    internal static string ToToken(ContactKind kind) => kind switch
     {
         ContactKind.Phone => "phone",
         ContactKind.Email => "email",

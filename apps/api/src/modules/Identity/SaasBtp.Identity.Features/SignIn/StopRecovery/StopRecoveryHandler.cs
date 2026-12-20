@@ -127,7 +127,7 @@ internal sealed partial class StopRecoveryHandler(
     /// <returns>Whether it was: false when it ended meanwhile, nothing written.</returns>
     private async Task<bool> EndAsync(Recovery read, CancellationToken cancellationToken)
     {
-        await recoveries.HoldSelfServiceWaitAsync(read.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await RecoveryEnding.HoldWaitAsync(recoveries, read.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         await notices.EndRecoveryAsync(read.Id, cancellationToken).ConfigureAwait(false);
         await accounts.HoldForChangeAsync(read.Account, cancellationToken).ConfigureAwait(false);
 

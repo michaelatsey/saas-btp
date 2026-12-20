@@ -65,16 +65,20 @@ public sealed partial class StopLinkNoticeTests(IdentityDatabase database)
 
     /// <summary>
     /// Still retried after 24 hours, never given up nor alerted; a new secret at each send, every earlier hash kept;
-    /// no longer claimed, and no secret drawn, once its recovery has ended.
+    /// no longer claimed, and no secret drawn, once its recovery has ended. The assisted recovery's notice is (#286).
     /// </summary>
-    [Fact]
-    public async Task ADR_ARCH_055_Decision6_TheStopLinkNoticeIsRetriedWithANewSecretUntilItsRecoveryEnds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADR_ARCH_055_Decision6_TheStopLinkNoticeIsRetriedWithANewSecretUntilItsRecoveryEnds(bool assisted)
     {
+        var notice = assisted ? NoticeContent.AssistedRecoveryRequested(Requested, Requested.AddDays(7)) : Notice;
         await using var bench = await StartAsync(database);
         var account = await bench.SeedAccountAsync(Phone);
         bench.FailEverySend();
 
-        await using (var recorded = await bench.RecordAsync(account, [Phone], Notice, Recovery))
+        await Assert.ThrowsAsync<ArgumentException>(() => bench.RecordAsync(account, [Phone], notice, null));
+        await using (var recorded = await bench.RecordAsync(account, [Phone], notice, Recovery))
             await recorded.SendAsync();
         var first = SecretIn(Assert.Single(bench.Stub.Sms).Body!);
         Assert.Equal(Hashes(first), await HashesAsync());
@@ -88,6 +92,7 @@ public sealed partial class StopLinkNoticeTests(IdentityDatabase database)
         Assert.NotEqual(first, second);
         Assert.Equal(Hashes(first, second), await HashesAsync());
         var row = Assert.Single(await bench.NoticesAsync());
+        Assert.Equal((assisted ? "assisted_recovery_requested" : "recovery_requested_stop_link", "recovery"), (row.Kind, row.RetryRule));
         Assert.Equal((2, (DateTimeOffset?)null, (DateTimeOffset?)null, (DateTimeOffset?)null), (row.Attempts, row.SentAt, row.GaveUpAt, row.AlertedAt));
         Assert.Empty(bench.OperatorAlerts);
 

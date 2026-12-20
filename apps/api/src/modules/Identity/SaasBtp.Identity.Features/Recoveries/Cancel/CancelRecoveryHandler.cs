@@ -66,7 +66,7 @@ internal sealed partial class CancelRecoveryHandler(
         if (_read is not { } id || await Recoveries.FindPendingAsync(id, cancellationToken).ConfigureAwait(false) is not { } recovery)
             return;
 
-        await Recoveries.HoldSelfServiceWaitAsync(recovery.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await RecoveryEnding.HoldWaitAsync(Recoveries, recovery.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         await notices.EndRecoveryAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
