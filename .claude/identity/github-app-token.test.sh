@@ -72,7 +72,8 @@ case "$method $url" in
     n=$(( $(cat "$S/minted" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/minted"
     tok="ghs_6290214_eyJfake$n.eyJpayload$n.sig$n"; echo "$tok" > "$S/token"
     exp="$(date -u -d "@$(( $(date +%s) + ${FAKE_EXPIRES_IN:-3600} ))" +%Y-%m-%dT%H:%M:%SZ)"
-    repos="${FAKE_REPOS:-[{\"name\":\"cloud-platform\",\"full_name\":\"atseandco/cloud-platform\"}]}"
+    repos='[{"name":"cloud-platform","full_name":"atseandco/cloud-platform"}]'
+    [ -n "${FAKE_REPOS:-}" ] && repos="$FAKE_REPOS"
     answer 201 "{\"token\":\"$tok\",\"expires_at\":\"$exp\",\"permissions\":{\"contents\":\"write\",\"issues\":\"write\",\"metadata\":\"read\",\"pull_requests\":\"write\",\"workflows\":\"write\"},\"repository_selection\":\"selected\",\"repositories\":$repos}" ;;
   "GET https://api.github.com/app")
     check_jwt; answer 200 '{"id":6290214,"slug":"atseandco-dev-agents"}' ;;
