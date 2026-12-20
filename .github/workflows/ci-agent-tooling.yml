@@ -1,0 +1,56 @@
+name: CI agent tooling
+
+# The agent tooling as ADR-ORG-016 decides (issue #460): the agent-delivery plugin lives in
+# atseandco/agent-delivery, which tests it and its review output schema; this repository pins
+# one of its commits in .claude/settings.json. This workflow fetches that commit, checks the pin,
+# the status line and this repository's profile against it (scripts/ci/check-agent-tooling.sh),
+# and runs this repository's own scripts that use the plugin or its records: /deliver-bp's
+# deliver.test.sh, with the plugin's bin/ on PATH, and scripts/metrics/feature-report.test.sh.
+# No path filter: the checks take about a minute, and report on every pull request.
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  agent-tooling:
+    name: agent-tooling
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the pinned commit of atseandco/agent-delivery
+        # Outside the work tree, by the commit the settings pin; the repository is public.
+        run: |
+          sha="$(jq -r '.extraKnownMarketplaces["atseandco-agents"].source.ref // empty' .claude/settings.json)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "no full commit SHA pinned: '$sha'"; exit 1; }
+          dir="$RUNNER_TEMP/agent-delivery"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/atseandco/agent-delivery.git "$sha"
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          echo "AGENT_DELIVERY=$dir" >> "$GITHUB_ENV"
+
+      - name: Test the pin check
+        run: bash scripts/ci/check-agent-tooling.test.sh
+
+      - name: Check the pin, the status line and the profile
+        run: bash scripts/ci/check-agent-tooling.sh "$AGENT_DELIVERY"
+
+      - name: Test /deliver-bp with the pinned plugin's commands
+        run: |
+          PATH="$AGENT_DELIVERY/plugins/agent-delivery/bin:$PATH" \
+            bash .claude/skills/deliver-bp/deliver.test.sh
+
+      - name: Test the feature report
+        run: bash scripts/metrics/feature-report.test.sh

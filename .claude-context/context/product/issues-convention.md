@@ -308,9 +308,11 @@ issues, readable by a script without AI; GitHub is their only register.
 A run is one `/agent-delivery:fix-issue <N>` invocation, with its own `run_id`; it differs from
 the Claude Code session it runs in, from the workspace, and from an attempt (`run_bounds` of the
 repository profile, issue #370). The agent never writes its record: the hooks of the
-`agent-delivery` plugin and its `skills/fix-issue/review.sh` collect it, and its
-`hooks/run-record.sh` closes
-it at the end of the session and posts it on issue `<N>`, once per `run_id`. A record that
+`agent-delivery` plugin (`atseandco/agent-delivery`, ADR-ORG-016) and its
+`skills/fix-issue/review.sh` collect it, and its `hooks/run-record.sh` closes it at the end of
+the session and posts it on issue `<N>`, once per `run_id`. The session's cost reaches it
+through the status line of `.claude/settings.json`, which runs that script from the installed
+copy of the pinned version. A record that
 could not be posted, or a run whose session ended without its `SessionEnd` hook, is
 published at the next session start in the same workspace.
 

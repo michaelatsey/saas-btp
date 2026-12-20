@@ -31,9 +31,10 @@ yourself before you review:
 
 ## How you answer
 
-- Unless the run imposes another output schema, your answer follows
-  `plugins/agent-delivery/skills/fix-issue/review-output.schema.json`, which the run also
-  passes to you as its output schema.
+- Unless the run imposes another output schema, your answer follows the agent-delivery
+  plugin's review output schema (`skills/fix-issue/review-output.schema.json` in
+  `atseandco/agent-delivery`, ADR-ORG-016), which the run passes to you as its output schema;
+  in the copy of the repository you review, it is `.fix-issue-review-output.schema.json`.
 - Read the whole input before you review. It holds read markers, lines of their own of the
   form `read-marker-` and ten digits: copy every one into `read_markers`, in the order the
   input gives them, and nothing else (ADR-ORG-013). Never write a marker you did not read.

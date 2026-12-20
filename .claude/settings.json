@@ -38,13 +38,14 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "\"${CLAUDE_PROJECT_DIR}\"/plugins/agent-delivery/hooks/run-record.sh statusline"
+    "command": "\"${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}\"/cache/atseandco-agents/agent-delivery/1.1.0/hooks/run-record.sh statusline"
   },
   "extraKnownMarketplaces": {
     "atseandco-agents": {
       "source": {
         "source": "github",
-        "repo": "michaelatsey/saas-btp"
+        "repo": "atseandco/agent-delivery",
+        "ref": "455f5314305ba9e1ddcceb46b690c42ea1d16417"
       }
     }
   },

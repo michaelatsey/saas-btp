@@ -208,16 +208,21 @@ stop. No review, no GitHub write.
 
 ## 7. Have the breakdown reviewed
 
-Apply the "Agreement review" section of `plugins/agent-delivery/skills/fix-issue/SKILL.md` as
-written, reading its `${CLAUDE_PLUGIN_ROOT}` as `plugins/agent-delivery` and its subagent as
-`agent-delivery:reviewer`:
+The review is the agent-delivery plugin's (ADR-ORG-016), installed outside this repository. Its
+`review.sh` is on the Bash tool's PATH as `agent-delivery-review`; the plugin's root is
+`$(dirname "$(dirname "$(realpath "$(command -v agent-delivery-review)")")")`. If
+`agent-delivery-review` is not found, stop: the plugin is not enabled in this session.
+
+Apply the "Agreement review" section of the plugin's `skills/fix-issue/SKILL.md`, under that
+root, as written, reading its `${CLAUDE_PLUGIN_ROOT}` as that root, its `review.sh` as
+`agent-delivery-review` and its subagent as `agent-delivery:reviewer`:
 scratch directory, cycles, the two reviewers, `review.sh` and its exit codes, the ledger,
 deciding, and stopping for the maintainer. Only these points differ:
 
 - The step is named `breakdown` (`breakdown-c1-claude.json`, `breakdown-c1-codex.json`, and
-  so on), and `decide` runs as `plugins/agent-delivery/skills/fix-issue/review.sh decide breakdown <cycle>
-  ...`. A breakdown has no verification obligations and no draft (ADR-ORG-010 §7): every P0
-  and P1 blocks, and after the second cycle anything but `continue` stops for the maintainer.
+  so on), and `decide` runs as `agent-delivery-review decide breakdown <cycle> ...`. A
+  breakdown has no verification obligations and no draft (ADR-ORG-010 §7): every P0 and P1
+  blocks, and after the second cycle anything but `continue` stops for the maintainer.
 - Each reviewer's input is, in this order: the task line "Review the issue breakdown below
   against BP-XXX's documents, the issues convention and the decisions index: coverage of the
   contract (contract.md), the features and their client parts, granularity, missing
@@ -230,9 +235,9 @@ deciding, and stopping for the maintainer. Only these points differ:
   each under the identifier `review.sh ids` gives it, with what the author changed for it;
   that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
   body: no issue exists yet.
-- The breakdown names no finding identifier either (`plugins/agent-delivery/skills/fix-issue/SKILL.md`, One
+- The breakdown names no finding identifier either (the plugin's `skills/fix-issue/SKILL.md`, One
   cycle, item 1). Before building the inputs of each cycle, run
-  `plugins/agent-delivery/skills/fix-issue/review.sh noids <scratch>/breakdown/manifest.json` followed by
+  `agent-delivery-review noids <scratch>/breakdown/manifest.json` followed by
   every body of `<scratch>/breakdown/`. Exit `10` names the identifiers, their lines and their
   files: rewrite those files without them, and go through step 5 again.
 - A revised breakdown goes through step 5 again before the second cycle, whose input carries
