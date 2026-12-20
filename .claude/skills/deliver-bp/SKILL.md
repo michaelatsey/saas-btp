@@ -20,7 +20,7 @@ lives in GitHub Issues), and printed by `deliver.sh mode`:
 - `mode: next`, the parent holds its features, or is closed: name the next sub-issue to run.
 
 Every run ends by printing one `next:` line, or by stopping for the maintainer, and then stops.
-The maintainer runs `/fix-issue N`, merges, and runs `/deliver-bp BP-XXX` again. This skill
+The maintainer runs `/agent-delivery:fix-issue N`, merges, and runs `/deliver-bp BP-XXX` again. This skill
 never runs `/fix-issue` (it cannot: `disable-model-invocation: true`), never merges and never
 closes an issue.
 
@@ -208,14 +208,21 @@ stop. No review, no GitHub write.
 
 ## 7. Have the breakdown reviewed
 
-Apply the "Agreement review" section of `.claude/skills/fix-issue/SKILL.md` as written:
+The review is the agent-delivery plugin's (ADR-ORG-016), installed outside this repository. Its
+`review.sh` is on the Bash tool's PATH as `agent-delivery-review`; the plugin's root is
+`$(dirname "$(dirname "$(realpath "$(command -v agent-delivery-review)")")")`. If
+`agent-delivery-review` is not found, stop: the plugin is not enabled in this session.
+
+Apply the "Agreement review" section of the plugin's `skills/fix-issue/SKILL.md`, under that
+root, as written, reading its `${CLAUDE_PLUGIN_ROOT}` as that root, its `review.sh` as
+`agent-delivery-review` and its subagent as `agent-delivery:reviewer`:
 scratch directory, cycles, the two reviewers, `review.sh` and its exit codes, the ledger,
 deciding, and stopping for the maintainer. Only these points differ:
 
 - The step is named `breakdown` (`breakdown-c1-claude.json`, `breakdown-c1-codex.json`, and
-  so on), and `decide` runs as `.claude/skills/fix-issue/review.sh decide breakdown <cycle>
-  ...`. A breakdown has no verification obligations and no draft (ADR-ORG-010 §7): every P0
-  and P1 blocks, and after the second cycle anything but `continue` stops for the maintainer.
+  so on), and `decide` runs as `agent-delivery-review decide breakdown <cycle> ...`. A
+  breakdown has no verification obligations and no draft (ADR-ORG-010 §7): every P0 and P1
+  blocks, and after the second cycle anything but `continue` stops for the maintainer.
 - Each reviewer's input is, in this order: the task line "Review the issue breakdown below
   against BP-XXX's documents, the issues convention and the decisions index: coverage of the
   contract (contract.md), the features and their client parts, granularity, missing
@@ -228,9 +235,9 @@ deciding, and stopping for the maintainer. Only these points differ:
   each under the identifier `review.sh ids` gives it, with what the author changed for it;
   that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
   body: no issue exists yet.
-- The breakdown names no finding identifier either (`.claude/skills/fix-issue/SKILL.md`, One
+- The breakdown names no finding identifier either (the plugin's `skills/fix-issue/SKILL.md`, One
   cycle, item 1). Before building the inputs of each cycle, run
-  `.claude/skills/fix-issue/review.sh noids <scratch>/breakdown/manifest.json` followed by
+  `agent-delivery-review noids <scratch>/breakdown/manifest.json` followed by
   every body of `<scratch>/breakdown/`. Exit `10` names the identifiers, their lines and their
   files: rewrite those files without them, and go through step 5 again.
 - A revised breakdown goes through step 5 again before the second cycle, whose input carries
@@ -300,7 +307,7 @@ issue number. Among the open sub-issues with no open blocker, in any repository,
 It never names another feature's sub-issue while (a) or (b) names one. A graph without
 features is (c) alone. It prints:
 
-- `next: /fix-issue N`;
+- `next: /agent-delivery:fix-issue N`;
 - `next: none, no open sub-issue of #P is unblocked`, followed by each open sub-issue and its
   open blockers;
 - `next: none, every sub-issue of #P is closed`: the BP's work is done; closing the features

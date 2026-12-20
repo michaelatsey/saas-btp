@@ -44,33 +44,33 @@ nx() { # fixture -> runs next with no gh reachable, output in $W/<fixture>.out
 # An open blocker: 301 (critical) is blocked by an open issue, so 302 (high) is named.
 graph open-blocker.json "$(sub 301 open prio:critical "[$(blk 250 open)]")" "$(sub 302 open prio:high)"
 nx open-blocker.json; expect "next open blocker" 0 $?
-line "$W/open-blocker.json.out" "next: /fix-issue 302" && ok "open blocker: blocked 301 skipped, 302 named" || ko "open blocker: $(cat "$W/open-blocker.json.out")"
+line "$W/open-blocker.json.out" "next: /agent-delivery:fix-issue 302" && ok "open blocker: blocked 301 skipped, 302 named" || ko "open blocker: $(cat "$W/open-blocker.json.out")"
 
 # A closed blocker counts as done: 301 (critical) is named.
 graph closed-blocker.json "$(sub 301 open prio:critical "[$(blk 250 closed)]")" "$(sub 302 open prio:high)"
 nx closed-blocker.json; expect "next closed blocker" 0 $?
-line "$W/closed-blocker.json.out" "next: /fix-issue 301" && ok "closed blocker: 301 named" || ko "closed blocker: $(cat "$W/closed-blocker.json.out")"
+line "$W/closed-blocker.json.out" "next: /agent-delivery:fix-issue 301" && ok "closed blocker: 301 named" || ko "closed blocker: $(cat "$W/closed-blocker.json.out")"
 
 # A blocker in another repository is read by its state like any other.
 graph other-repo.json "$(sub 301 open prio:critical "[$(blk 7 open other/repo)]")" "$(sub 305 open prio:low)"
-nx other-repo.json; line "$W/other-repo.json.out" "next: /fix-issue 305" && ok "blocker in another repository is honoured" || ko "other repo: $(cat "$W/other-repo.json.out")"
+nx other-repo.json; line "$W/other-repo.json.out" "next: /agent-delivery:fix-issue 305" && ok "blocker in another repository is honoured" || ko "other repo: $(cat "$W/other-repo.json.out")"
 
 # Priority beats issue number: 309 (high) before 303 (normal).
 graph prio-order.json "$(sub 303 open prio:normal)" "$(sub 309 open prio:high)" "$(sub 304 open prio:low)"
-nx prio-order.json; line "$W/prio-order.json.out" "next: /fix-issue 309" && ok "priority beats issue number" || ko "prio order: $(cat "$W/prio-order.json.out")"
+nx prio-order.json; line "$W/prio-order.json.out" "next: /agent-delivery:fix-issue 309" && ok "priority beats issue number" || ko "prio order: $(cat "$W/prio-order.json.out")"
 
 # A priority tie is broken by the lowest issue number, whatever the listing order.
 graph prio-tie.json "$(sub 312 open prio:high)" "$(sub 306 open prio:high)" "$(sub 310 open prio:high)"
 nx prio-tie.json; expect "next priority tie" 0 $?
-line "$W/prio-tie.json.out" "next: /fix-issue 306" && ok "priority tie: lowest number 306 named" || ko "prio tie: $(cat "$W/prio-tie.json.out")"
+line "$W/prio-tie.json.out" "next: /agent-delivery:fix-issue 306" && ok "priority tie: lowest number 306 named" || ko "prio tie: $(cat "$W/prio-tie.json.out")"
 
 # Every rank, from critical to low.
 graph ranks.json "$(sub 301 open prio:low)" "$(sub 302 open prio:normal)" "$(sub 303 open prio:high)" "$(sub 304 open prio:critical)"
-nx ranks.json; line "$W/ranks.json.out" "next: /fix-issue 304" && ok "critical ranks first" || ko "ranks: $(cat "$W/ranks.json.out")"
+nx ranks.json; line "$W/ranks.json.out" "next: /agent-delivery:fix-issue 304" && ok "critical ranks first" || ko "ranks: $(cat "$W/ranks.json.out")"
 
 # A closed sub-issue is never named, even unblocked and of a higher priority.
 graph closed-sub.json "$(sub 301 closed prio:critical)" "$(sub 302 open prio:low)"
-nx closed-sub.json; line "$W/closed-sub.json.out" "next: /fix-issue 302" && ok "closed sub-issue never named" || ko "closed sub: $(cat "$W/closed-sub.json.out")"
+nx closed-sub.json; line "$W/closed-sub.json.out" "next: /agent-delivery:fix-issue 302" && ok "closed sub-issue never named" || ko "closed sub: $(cat "$W/closed-sub.json.out")"
 
 # No open sub-issue is unblocked: none is named, and each open one is listed with its blockers.
 graph none-unblocked.json "$(sub 301 open prio:high "[$(blk 250 open)]")" "$(sub 302 open prio:high "[$(blk 301 open),$(blk 251 closed)]")" "$(sub 303 closed prio:high)"
@@ -97,7 +97,7 @@ nx two-prio.json; expect "next candidate with two priorities stops" 8 $?
 # A closed or blocked sub-issue without a priority does not prevent naming the candidate.
 graph closed-no-prio.json "$(sub 301 closed "")" "$(sub 302 open "" "[$(blk 250 open)]")" "$(sub 303 open prio:normal)"
 nx closed-no-prio.json; expect "next ignores labels of non-candidates" 0 $?
-line "$W/closed-no-prio.json.out" "next: /fix-issue 303" && ok "non-candidates without priority ignored" || ko "closed no prio: $(cat "$W/closed-no-prio.json.out")"
+line "$W/closed-no-prio.json.out" "next: /agent-delivery:fix-issue 303" && ok "non-candidates without priority ignored" || ko "closed no prio: $(cat "$W/closed-no-prio.json.out")"
 
 # No parent, and a parent with no sub-issue: stop (8), never "every sub-issue is closed".
 echo '{"parent":null}' > "$G/no-parent.json"
@@ -130,59 +130,59 @@ F2="[$(feat 400 open prio:high),$(feat 410 open prio:high)]"
 fgraph f-started.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:normal 400)" \
   "$(fsub 411 open prio:critical 410)" "$(fsub 405 open prio:critical)"
 nx f-started.json; expect "next feature in progress" 0 $?
-line "$W/f-started.json.out" "next: /fix-issue 402" && ok "feature in progress: its sub-issue named before another feature's" || ko "f-started: $(cat "$W/f-started.json.out")"
+line "$W/f-started.json.out" "next: /agent-delivery:fix-issue 402" && ok "feature in progress: its sub-issue named before another feature's" || ko "f-started: $(cat "$W/f-started.json.out")"
 
 # With no feature started, the first open feature is the one in progress.
 fgraph f-first.json "$F2" "$(fsub 402 open prio:low 400)" "$(fsub 411 open prio:normal 410)" "$(fsub 405 open prio:critical)"
-nx f-first.json; line "$W/f-first.json.out" "next: /fix-issue 402" && ok "no feature started: the first open feature's sub-issue named" || ko "f-first: $(cat "$W/f-first.json.out")"
+nx f-first.json; line "$W/f-first.json.out" "next: /agent-delivery:fix-issue 402" && ok "no feature started: the first open feature's sub-issue named" || ko "f-first: $(cat "$W/f-first.json.out")"
 
 # (b) The feature in progress is blocked by shared work: its shared blocker is named before an
 # unrelated shared sub-issue of a higher priority and before another feature's sub-issue.
 fgraph f-shared.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open)]")" \
   "$(fsub 405 open prio:normal)" "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:critical 410)"
 nx f-shared.json; expect "next shared blocker" 0 $?
-line "$W/f-shared.json.out" "next: /fix-issue 405" && ok "(b) the shared blocker of the feature in progress named" || ko "f-shared: $(cat "$W/f-shared.json.out")"
+line "$W/f-shared.json.out" "next: /agent-delivery:fix-issue 405" && ok "(b) the shared blocker of the feature in progress named" || ko "f-shared: $(cat "$W/f-shared.json.out")"
 
 # (b) Two levels deep: 402 waits on 405, which waits on 407; 407 is named.
 fgraph f-deep.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open)]")" \
   "$(fsub 405 open prio:high "" "[$(blk 407 open)]")" "$(fsub 407 open prio:low)" "$(fsub 406 open prio:critical)" \
   "$(fsub 411 open prio:critical 410)"
-nx f-deep.json; line "$W/f-deep.json.out" "next: /fix-issue 407" && ok "(b) a shared blocker two levels deep named" || ko "f-deep: $(cat "$W/f-deep.json.out")"
+nx f-deep.json; line "$W/f-deep.json.out" "next: /agent-delivery:fix-issue 407" && ok "(b) a shared blocker two levels deep named" || ko "f-deep: $(cat "$W/f-deep.json.out")"
 
 # (b) Among several shared blockers, priority then number.
 fgraph f-two.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 405 open),$(blk 408 open)]")" \
   "$(fsub 405 open prio:normal)" "$(fsub 408 open prio:high)" "$(fsub 406 open prio:critical)"
-nx f-two.json; line "$W/f-two.json.out" "next: /fix-issue 408" && ok "(b) shared blockers ranked by priority" || ko "f-two: $(cat "$W/f-two.json.out")"
+nx f-two.json; line "$W/f-two.json.out" "next: /agent-delivery:fix-issue 408" && ok "(b) shared blockers ranked by priority" || ko "f-two: $(cat "$W/f-two.json.out")"
 
 # (b) never names another feature's sub-issue: 402 waits on 411 (feature 410); (c) then ranks
 # 406 and 411, both critical, and names the lower number, 406.
 fgraph f-other.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 411 open)]")" \
   "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:critical 410)"
-nx f-other.json; line "$W/f-other.json.out" "next: /fix-issue 406" && ok "(b) never names another feature's sub-issue" || ko "f-other: $(cat "$W/f-other.json.out")"
+nx f-other.json; line "$W/f-other.json.out" "next: /agent-delivery:fix-issue 406" && ok "(b) never names another feature's sub-issue" || ko "f-other: $(cat "$W/f-other.json.out")"
 
 # (c) Nothing in (a) or (b): the fallback by priority and number, over every candidate.
 fgraph f-fallback.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 402 open prio:high 400 "[$(blk 250 open)]")" \
   "$(fsub 406 open prio:low)" "$(fsub 411 open prio:high 410)"
 nx f-fallback.json; expect "next fallback" 0 $?
-line "$W/f-fallback.json.out" "next: /fix-issue 411" && ok "(c) fallback by priority and number" || ko "f-fallback: $(cat "$W/f-fallback.json.out")"
+line "$W/f-fallback.json.out" "next: /agent-delivery:fix-issue 411" && ok "(c) fallback by priority and number" || ko "f-fallback: $(cat "$W/f-fallback.json.out")"
 
 # A feature whose sub-issues are all closed waits for the maintainer; the next feature is the
 # one in progress, and the waiting one is reported.
 fgraph f-done.json "$F2" "$(fsub 401 closed prio:high 400)" "$(fsub 406 open prio:critical)" "$(fsub 411 open prio:normal 410)"
-nx f-done.json; line "$W/f-done.json.out" "next: /fix-issue 411" && ok "a feature with every sub-issue closed is not in progress" || ko "f-done: $(cat "$W/f-done.json.out")"
+nx f-done.json; line "$W/f-done.json.out" "next: /agent-delivery:fix-issue 411" && ok "a feature with every sub-issue closed is not in progress" || ko "f-done: $(cat "$W/f-done.json.out")"
 has "$W/f-done.json.out" "feature #400: every sub-issue is closed" && ok "a feature awaiting the done rule is reported" || ko "f-done note: $(cat "$W/f-done.json.out")"
 
 # A feature blocked by an open feature is not in progress.
 fgraph f-blocked.json "[$(feat 400 open prio:high "[$(blk 410 open)]"),$(feat 410 open prio:high)]" \
   "$(fsub 402 open prio:critical 400)" "$(fsub 411 open prio:low 410)"
-nx f-blocked.json; line "$W/f-blocked.json.out" "next: /fix-issue 411" && ok "a feature blocked by an open feature is skipped" || ko "f-blocked: $(cat "$W/f-blocked.json.out")"
+nx f-blocked.json; line "$W/f-blocked.json.out" "next: /agent-delivery:fix-issue 411" && ok "a feature blocked by an open feature is skipped" || ko "f-blocked: $(cat "$W/f-blocked.json.out")"
 
 # A feature blocked by an open feature keeps its sub-issues out of the fallback too: 400 waits for
 # the maintainer (every sub-issue closed), 410 is blocked by it, so the shared 406 is named, not
 # 411.
 fgraph f-held.json "[$(feat 400 open prio:high),$(feat 410 open prio:high "[$(blk 400 open)]")]" \
   "$(fsub 401 closed prio:high 400)" "$(fsub 411 open prio:critical 410)" "$(fsub 406 open prio:low)"
-nx f-held.json; line "$W/f-held.json.out" "next: /fix-issue 406" && ok "(c) never names a sub-issue of a blocked feature" || ko "f-held: $(cat "$W/f-held.json.out")"
+nx f-held.json; line "$W/f-held.json.out" "next: /agent-delivery:fix-issue 406" && ok "(c) never names a sub-issue of a blocked feature" || ko "f-held: $(cat "$W/f-held.json.out")"
 
 # mode: what a run does, read from the graph.
 md() { PATH="$W/nogh:$PATH" bash "$D" mode "$G/$1" 2>&1; }
@@ -543,7 +543,7 @@ FG graph BP-777 "$W/g1.json" > "$W/g1.out" 2>&1; expect "graph with a parent" 0 
 [ "$(jq -c '[.parent.number, (.sub_issues | map(.number)), (.sub_issues[0].blocked_by | map("\(.number):\(.state)"))]' "$W/g1.json")" = '[42,[43,44],["184:closed","44:closed"]]' ] \
   && ok "graph: exact parent, every page of sub-issues and blockers, with their state" || ko "graph g1: $(cat "$W/g1.json")"
 [ "$(jq -c '.sub_issues[0].labels' "$W/g1.json")" = '["prio:high"]' ] && ok "graph: label objects reduced to names" || ko "graph labels: $(jq -c . "$W/g1.json")"
-FG next "$W/g1.json" | grep -qx 'next: /fix-issue 43' && ok "graph then next names #43" || ko "graph then next"
+FG next "$W/g1.json" | grep -qx 'next: /agent-delivery:fix-issue 43' && ok "graph then next names #43" || ko "graph then next"
 fresh g2 "[{\"number\":42,\"title\":\"$T\"},{\"number\":43,\"title\":\"$T\"}]"
 FG graph BP-777 "$W/g2.json" > "$W/g2.out" 2>&1; expect "graph with two parents stops" 2 $?
 fresh g3 "$(jq -nc '[range(1000) | {number: ., title: "x"}]')"
@@ -731,11 +731,17 @@ out() { # file verdict digest-hex [blocking-title]
 }
 # Issue #446: the review outputs built by out() follow the shared output schema, as the
 # reviewers' outputs must (review.sh check, without the breakdown's own agreement rules).
+# review.sh is the agent-delivery plugin's, called as agent-delivery-review: on the Bash tool's
+# PATH while the plugin is enabled, and on PATH in CI from a checkout of the pinned commit
+# (issue #460, ADR-ORG-016).
+REVIEW="$(command -v agent-delivery-review || true)"
+[ -n "$REVIEW" ] || ko "agent-delivery-review is on PATH (the agent-delivery plugin's bin/)"
+[ -n "$REVIEW" ] || REVIEW=false
 out "$W/schema-approve.json" approve "$(printf '%064d' 0)"
 out "$W/schema-block.json" block "$(printf '%064d' 0)" "A defect"
-bash "$REPO/.claude/skills/fix-issue/review.sh" check "$W/schema-approve.json" > "$W/schema-approve.out" 2>&1
+"$REVIEW" check "$W/schema-approve.json" > "$W/schema-approve.out" 2>&1
 expect "out(): an approval follows the review output schema" 0 $?
-bash "$REPO/.claude/skills/fix-issue/review.sh" check "$W/schema-block.json" > "$W/schema-block.out" 2>&1
+"$REVIEW" check "$W/schema-block.json" > "$W/schema-block.out" 2>&1
 expect "out(): a blocking review follows the review output schema" 0 $?
 xrun() { # name [create options...]  -> exit code in $rc, output in $W/<name>.out
   local name="$1"; shift
@@ -901,7 +907,7 @@ FG graph BP-776 "$RD/bp-issues.json" --parent "$(jq .parent "$RD/breakdown/creat
 [ "$(PATH="$W/nogh:$PATH" bash "$D" mode "$RD/bp-issues.json")" = "mode: next" ] && ok "run, step 9: the next run names sub-issues" || ko "run mode next"
 echo closed > "$GHS/state-184"; FG graph BP-776 "$RD/bp-issues.json" --parent 600 > /dev/null 2>&1
 PATH="$W/nogh:$PATH" bash "$D" next "$RD/bp-issues.json" > "$W/run-next.out" 2>&1
-line "$W/run-next.out" "next: /fix-issue 602" && ok "run, step 9: the first feature's server sub-issue named" || ko "run next: $(cat "$W/run-next.out")"
+line "$W/run-next.out" "next: /agent-delivery:fix-issue 602" && ok "run, step 9: the first feature's server sub-issue named" || ko "run next: $(cat "$W/run-next.out")"
 
 # In new mode the gate is optional, and verified when given.
 fresh f2 '[]'; C="$W/f2"; cp -r "$VF" "$C"; out "$W/f2-c.json" approve "$(printf '%064d' 0)"; out "$W/f2-x.json" approve "$(printf '%064d' 0)"

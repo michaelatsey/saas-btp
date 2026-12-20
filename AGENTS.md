@@ -31,8 +31,10 @@ yourself before you review:
 
 ## How you answer
 
-- Unless the run imposes another output schema, your answer follows
-  `.claude-context/context/ai-os/review-output.schema.json`.
+- Unless the run imposes another output schema, your answer follows the agent-delivery
+  plugin's review output schema (`skills/fix-issue/review-output.schema.json` in
+  `atseandco/agent-delivery`, ADR-ORG-016), which the run passes to you as its output schema;
+  in the copy of the repository you review, it is `.fix-issue-review-output.schema.json`.
 - Read the whole input before you review. It holds read markers, lines of their own of the
   form `read-marker-` and ten digits: copy every one into `read_markers`, in the order the
   input gives them, and nothing else (ADR-ORG-013). Never write a marker you did not read.
@@ -60,7 +62,7 @@ its step, not to find as many points as possible.
   approach can meet it unchanged, write it as a verification obligation, with the evidence
   the diff review must find (a test and what it shows, or an observed output). That
   evidence is one the diff review can see: in the diff, or in the verification output of
-  step 6 of `.claude/skills/fix-issue/SKILL.md`. Evidence that exists only once the pull
+  step 6 of `/agent-delivery:fix-issue`. Evidence that exists only once the pull
   request is opened or merged (its CI runs, an attestation, a deployment, staging, a
   device, or a build the agent's session cannot make) is not an obligation: write the
   point as a non-blocking finding, to be checked under the issue's Proof after the merge.

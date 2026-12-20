@@ -21,8 +21,9 @@
 # Each workload run leaves one line in docker-lock.jsonl, in RUN_LOG_DIR or else in the
 # .claude/logs/runs/ directory of the git work tree it runs in (issue #494): its start, the
 # seconds it waited for the lock and held it, its exit code and the command's name, which the
-# run records collect (.claude/hooks/run-record.sh). Outside a work tree nothing is recorded,
-# and a line that cannot be written never changes the exit code.
+# run records collect (hooks/run-record.sh of the agent-delivery plugin, in atseandco/agent-delivery).
+# Outside a work tree nothing is recorded, and a line that cannot be written never changes the
+# exit code.
 #
 # Exit: the command's code; 75 when the wait bound is reached, the command not run; 2 on usage,
 # or when flock is missing.

@@ -34,58 +34,22 @@
           }
         ]
       }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-bounds.sh session-start"
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-record.sh session-start",
-            "async": true
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-bounds.sh pre-tool-use"
-          }
-        ]
-      }
-    ],
-    "UserPromptExpansion": [
-      {
-        "matcher": "fix-issue",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-record.sh expansion"
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-record.sh session-end",
-            "timeout": 30
-          }
-        ]
-      }
     ]
   },
   "statusLine": {
     "type": "command",
-    "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/run-record.sh statusline"
+    "command": "\"${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}\"/cache/atseandco-agents/agent-delivery/1.1.0/hooks/run-record.sh statusline"
+  },
+  "extraKnownMarketplaces": {
+    "atseandco-agents": {
+      "source": {
+        "source": "github",
+        "repo": "atseandco/agent-delivery",
+        "ref": "455f5314305ba9e1ddcceb46b690c42ea1d16417"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "agent-delivery@atseandco-agents": true
   }
 }
