@@ -325,6 +325,7 @@ followed by a `json` code block with these fields:
 | `attempts_before`, `attempt_limit` | the attempts counted when the run started, and the bound |
 | `review_cycles` | the highest cycle reached per review step |
 | `codex` | `calls` (step, cycle, exit code, tokens Codex reported) and `total_tokens` |
+| `docker` | the Docker workloads this workspace ran through `scripts/ci/docker-lock.sh` in the run's window: `workloads`, `waited_seconds` (time waiting for the machine-wide lock) and `held_seconds` (time holding it); `status` is `measured`, or `not-read` when the workspace has no readable log, the counts then `null`, never zero. Added by #494 without a new schema version: a reader that does not know the field ignores it |
 | `claude_cost` | `estimated_usd`, the run's share of the session's cumulative cost the status line reports; `status` is `estimated`, `stale` (no update since the run started) or `not-read`, and an unread cost is never a zero; `baseline` is `snapshot` or `assumed-zero` (no update before the run started). A client-side estimate at list price, not a billed amount |
 
 A new version changes `schema`; a script reads only the versions it knows.

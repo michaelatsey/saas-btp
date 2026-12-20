@@ -14,7 +14,8 @@
 # A workspace, a Claude Code session, a run (one /fix-issue invocation, its run_id) and an
 # attempt (#370) are distinct. State lives in .claude/logs/runs/ (ignored by git;
 # RUN_LOG_DIR overrides it, for tests): <session>.cost.json, run-<run_id>.json,
-# codex-calls.jsonl (written by review.sh), and errors.log, where the standard error of gh
+# codex-calls.jsonl (written by review.sh), docker-lock.jsonl (written by
+# scripts/ci/docker-lock.sh, #494), and errors.log, where the standard error of gh
 # and attempts.sh is kept, since a hook's own output is not shown. A record is published
 # once, as a comment on
 # the run's issue: first line "Run record: <outcome> on #<N>, ...", then a JSON block in the
@@ -59,15 +60,26 @@ close_run() { # file end_epoch end_source
   if [ -s "$STATE/codex-calls.jsonl" ]; then
     calls="$(jq -s --argjson s "$start" --argjson e "$end" '[ .[] | select(.at_epoch >= $s and .at_epoch <= $e) ]' "$STATE/codex-calls.jsonl")"
   fi
+  # Docker workloads in the run's window, from scripts/ci/docker-lock.sh (#494); a log that is
+  # missing or unreadable is recorded as not read, never as zero.
+  local docker='{"status":"not-read","workloads":null,"waited_seconds":null,"held_seconds":null}' d
+  if [ -s "$STATE/docker-lock.jsonl" ]; then
+    d="$(jq -s -c --argjson s "$start" --argjson e "$end" '
+      [ .[] | select(.at_epoch >= $s and .at_epoch <= $e) ]
+      | {status: "measured", workloads: length,
+         waited_seconds: (map(.waited_s) | add // 0), held_seconds: (map(.held_s) | add // 0)}' \
+      "$STATE/docker-lock.jsonl" 2>>"$LOG")" && docker="$d" || log "unreadable docker-lock.jsonl"
+  fi
   local tmp; tmp="$(mktemp)"
   jq --argjson end "$end" --arg endiso "$(iso "$end")" --arg src "$src" --argjson share "$share" \
-     --arg status "$status" --argjson calls "$calls" '
+     --arg status "$status" --argjson calls "$calls" --argjson docker "$docker" '
     .status = "closed" | .ended_epoch = $end | .ended_at = $endiso | .end_source = $src
     | .duration_seconds = ($end - .started_epoch)
     | .codex = { calls: [ $calls[] | {step, cycle, exit, tokens} ],
                  total_tokens: ([ $calls[] | .tokens // 0 ] | add // 0) }
     | .review_cycles = ([ $calls[] | select(.step != null) ] | group_by(.step)
                         | map({ key: .[0].step, value: (map(.cycle) | max) }) | from_entries)
+    | .docker = $docker
     | .claude_cost = { estimated_usd: $share, status: $status, baseline: .cost_baseline,
                        note: "client-side estimate at list price from the status line; not a billed amount" }' \
      "$f" > "$tmp" && mv "$tmp" "$f"
@@ -124,7 +136,7 @@ publish() {
     jq --argjson o "$outcome" --arg repo "$repo" '. + $o + {repository: $repo}
       | {schema, run_id, repository, issue, workspace, session_id, started_at, ended_at, end_source,
          duration_seconds, outcome, pull_request, stop_reason, attempts_before, attempt_limit,
-         review_cycles, codex, claude_cost}' "$f" > "$tmp.json"
+         review_cycles, codex, docker, claude_cost}' "$f" > "$tmp.json"
     if [ "$existing" -eq 0 ]; then
       body="$(jq -r '"Run record: \(.outcome)\(if .pull_request then " #\(.pull_request)" elif .stop_reason then " (\(.stop_reason))" else "" end) on #\(.issue), \(.duration_seconds / 60 | floor) min, run \(.run_id)"' "$tmp.json")"
       { printf '%s\n\n```json\n' "$body"; jq . "$tmp.json"; printf '```\n'; } > "$tmp"

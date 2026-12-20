@@ -101,7 +101,9 @@ checks named in the issue's Proof.
 
 Show the output; do not assert that it passed. If anything fails, fix it and run
 again before going further. Keep the output in the scratch directory: step 7 sends it
-to the reviewers.
+to the reviewers. Once it passes, record what it verified:
+`bash .claude/skills/fix-issue/verified-diff.sh record <output>` (it marks every new,
+non-ignored file intent-to-add, as step 7 does).
 
 ## 7. Review the diff, for correctness and against the issue
 
@@ -125,7 +127,10 @@ test, nothing changed outside the issue's scope, and each verification obligatio
 A review that fails or does not come back is not a clean review: stop and say so. A
 `draft` decision goes on to step 8 and opens a draft pull request in step 9.
 
-Then run step 6 again.
+Then run `bash .claude/skills/fix-issue/verified-diff.sh check <latest output of step 6>`.
+If it exits `0`, the work tree has not changed since that output: say so, and go on with
+it, without running the suite again (the pull request's CI runs it on every push). Any
+other exit: run step 6 again.
 
 ## 8. Commit
 

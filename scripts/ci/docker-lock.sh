@@ -11,6 +11,12 @@
 # releases it when this script exits, killed or not. The command runs without the lock's file
 # descriptor, so that a process it leaves in the background does not keep the lock.
 #
+# Each workload run leaves one line in docker-lock.jsonl, in RUN_LOG_DIR or else in the
+# .claude/logs/runs/ directory of the git work tree it runs in (issue #494): its start, the
+# seconds it waited for the lock and held it, its exit code and the command's name, which the
+# run records collect (.claude/hooks/run-record.sh). Outside a work tree nothing is recorded,
+# and a line that cannot be written never changes the exit code.
+#
 # Exit: the command's code; 75 when the wait bound is reached, the command not run; 2 on usage,
 # or when flock is missing.
 
@@ -24,18 +30,33 @@ wait_s="${SAAS_BTP_DOCKER_LOCK_WAIT:-3600}"
 case "$wait_s" in ''|*[!0-9]*) echo "docker-lock: SAAS_BTP_DOCKER_LOCK_WAIT must be a number of seconds: $wait_s" >&2; exit 2 ;; esac
 holder() { cat "$lock.holder" 2> /dev/null || echo "holder not recorded"; }
 
+# Appends the workload's line; never fails the script.
+record() { # waited held exit
+  local dir root
+  if [ -n "${RUN_LOG_DIR:-}" ]; then dir="$RUN_LOG_DIR"
+  elif root="$(git rev-parse --show-toplevel 2> /dev/null)"; then dir="$root/.claude/logs/runs"
+  else return 0; fi
+  { mkdir -p "$dir" &&
+    printf '{"at_epoch":%s,"waited_s":%s,"held_s":%s,"exit":%s,"command":"%s"}\n' \
+      "$started" "$1" "$2" "$3" "$(basename -- "$cmd_name" | tr -dc 'A-Za-z0-9._-')" >> "$dir/docker-lock.jsonl"
+  } 2> /dev/null || true
+}
+cmd_name="$1"
+started=$(date +%s)
+
 exec 9>> "$lock"
 if ! flock -n 9; then
   echo "docker-lock: waiting for the Docker lock ($lock), held by: $(holder)" >&2
-  started=$(date +%s)
   if ! flock -w "$wait_s" 9; then
     echo "docker-lock: the Docker lock is still held after ${wait_s} s, by: $(holder); the command was not run" >&2
     exit 75
   fi
   echo "docker-lock: lock taken after $(( $(date +%s) - started )) s" >&2
 fi
+taken=$(date +%s)
 printf 'pid %s, %s, since %s\n' "$$" "$PWD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock.holder"
 
 rc=0
 "$@" 9>&- || rc=$?
+record "$(( taken - started ))" "$(( $(date +%s) - taken ))" "$rc"
 exit "$rc"
