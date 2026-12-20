@@ -83,7 +83,7 @@ ok "a branch, not a commit: named" 'says branch "full commit SHA"'
 R="$(root noref 'del(.extraKnownMarketplaces["atseandco-agents"].source.ref)')"
 expect "no ref: refused" 1 "$(run noref "$R")"
 
-R="$(root other --arg o "$OTHER" '.extraKnownMarketplaces["atseandco-agents"].source.ref = $o')"
+R="$(root other ".extraKnownMarketplaces[\"atseandco-agents\"].source.ref = \"$OTHER\"")"
 expect "a pin other than the checkout: refused" 1 "$(run other "$R")"
 ok "a pin other than the checkout: names both" 'says other "$OTHER" && says other "$SHA"'
 
