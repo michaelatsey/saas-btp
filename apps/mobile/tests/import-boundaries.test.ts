@@ -137,7 +137,9 @@ describe("accepts", () => {
 });
 
 it("finds nothing in the shipped code, comments that disable a rule ignored", async () => {
-  const strict = new ESLint({ ...options, allowInlineConfig: false });
+  // import/namespace is no boundary rule, and `lint` runs it: it parses each npm package a file imports
+  // (lucide-react-native, culori), which took most of this test's time.
+  const strict = new ESLint({ ...options, allowInlineConfig: false, ruleFilter: ({ ruleId }) => ruleId !== "import/namespace" });
   const files = ["app.config.ts", ...["src", "config"].flatMap((folder) => readdirSync(join(ROOT, folder), { recursive: true }).map((name) => join(folder, String(name))))].filter(
     (name) => /\.[cm]?[jt]sx?$/.test(name),
   );
