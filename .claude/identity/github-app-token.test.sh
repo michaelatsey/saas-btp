@@ -145,6 +145,13 @@ expect "setup" 0 "$(run setup)"
 ok "setup: credential helper" '[ "$(git -C "$WT" config --local --get credential.https://github.com.helper)" = "!bash $HELPER git-credential" ]'
 ok "setup: author name" '[ "$(git -C "$WT" config --local user.name)" = "atseandco-dev-agents[bot]" ]'
 ok "setup: author email" '[ "$(git -C "$WT" config --local user.email)" = "987654+atseandco-dev-agents[bot]@users.noreply.github.com" ]'
+# 7b. a credential helper set outside the work tree (the maintainer's, a desktop manager) is
+#     never asked: git gets the App's token
+printf '[credential]\n\thelper = "!f() { echo username=maintainer; echo password=maintainers-secret; }; f"\n' > "$W/global.gitconfig"
+fill="$(cd "$WT" && printf 'protocol=https\nhost=github.com\npath=atseandco/cloud-platform.git\n\n' \
+  | GIT_CONFIG_GLOBAL="$W/global.gitconfig" GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null)"
+ok "setup: another helper is never asked" '! grep -qF "maintainers-secret" <<<"$fill" && grep -qxF "password=$(cat "$W/gh-state/token")" <<<"$fill"'
+
 # 8. the gh shim gives gh a fresh token and runs the next gh on PATH
 rc=0; ( cd "$WT" && PATH="$ID_DIR/bin:$PATH" gh pr list ) > "$W/shim.out" 2>>"$W/all-output" || rc=$?
 expect "gh shim" 0 "$rc"
