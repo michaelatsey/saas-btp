@@ -14,9 +14,11 @@
 #
 # The limit is attempts_per_issue plus the attempts the maintainer granted on the issue
 # (issue #388): a comment whose first line is exactly "Run attempts granted: <n>", n a
-# positive integer, by the repository's owner (author_association OWNER). Agent sessions
-# write as a collaborator, so a grant they post is ignored and reported, as is a malformed
-# one. Only the maintainer posts a grant, himself.
+# positive integer, posted by the maintainer's login (logins.maintainer in the repository
+# profile, issue #460; an association such as OWNER is not read, since an organization's
+# repository gives none to its maintainer). A grant posted by anyone else, an agent's account
+# included, is ignored and reported, as is a malformed one. Only the maintainer posts a grant,
+# himself.
 #
 #   attempts.sh <issue>                                     reads GitHub through gh api
 #   attempts.sh --from <timeline.json> <comments.json> <issue>   reads saved JSON (tests)
@@ -53,6 +55,8 @@ case "$issue" in ''|*[!0-9]*) die "issue must be a number: $issue" ;; esac
 
 limit="$(jq -er '.run_bounds.attempts_per_issue | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
   || die "cannot read a positive attempts_per_issue from $BOUNDS"
+maintainer="$(jq -er '.logins.maintainer | select(type == "string" and length > 0)' "$BOUNDS" 2>/dev/null)" \
+  || die "cannot read logins.maintainer from the repository profile $BOUNDS"
 free_moved="$(jq -er '.run_bounds.main_moved_free_stops_per_issue | select(type == "number" and . >= 0 and . == floor)' "$BOUNDS" 2>/dev/null)" \
   || die "cannot read a non-negative integer main_moved_free_stops_per_issue from $BOUNDS"
 
@@ -75,10 +79,10 @@ moved="$(jq -r '
 free=$(( moved < free_moved ? moved : free_moved ))
 stops=$(( stops + moved - free ))
 
-grants="$(jq -r '
-  [ .[] | { line: ((.body // "") | split("\n")[0] | sub("\r$"; "")), who: (.author_association // "") }
+grants="$(jq -r --arg m "$maintainer" '
+  [ .[] | { line: ((.body // "") | split("\n")[0] | sub("\r$"; "")), who: (.user.login // "") }
         | select(.line | startswith("Run attempts granted:")) ] as $all
-  | [ $all[] | select(.who == "OWNER" and (.line | test("^Run attempts granted: [1-9][0-9]*$"))) ] as $valid
+  | [ $all[] | select(.who == $m and (.line | test("^Run attempts granted: [1-9][0-9]*$"))) ] as $valid
   | "\([ $valid[] | .line | ltrimstr("Run attempts granted: ") | tonumber ] | add // 0) \(($all | length) - ($valid | length))"' <<<"$comments")" \
   || die "unreadable comments"
 granted="${grants% *}"; ignored="${grants#* }"
@@ -86,6 +90,6 @@ granted="${grants% *}"; ignored="${grants#* }"
 prs=0; [ -n "$closed_prs" ] && prs=$(wc -w <<<"$closed_prs")
 total=$(( prs + stops ))
 base="$limit"; limit=$(( base + granted ))
-note=""; [ "$ignored" -eq 0 ] || note="; ignored grants: $ignored (not posted by the repository's owner, or malformed)"
+note=""; [ "$ignored" -eq 0 ] || note="; ignored grants: $ignored (not posted by the maintainer's login, or malformed)"
 echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops; main-moved stops: $moved, not counted: $free (main_moved_free_stops_per_issue $free_moved in the repository profile)); limit $limit (attempts_per_issue $base in the repository profile, granted by the maintainer: $granted)$note"
 [ "$total" -lt "$limit" ] || exit 9

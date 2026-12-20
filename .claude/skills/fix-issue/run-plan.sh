@@ -4,14 +4,14 @@
 #
 #   run-plan.sh latest <issue>
 #       prints the latest comment on the issue whose first line is exactly
-#       "Run plan: continue" or "Run plan: stop", posted by the repository's owner
-#       (author_association OWNER) or by the account the run authenticates as (gh api user).
-#       The repository is public: a plan posted by anyone else is ignored, and counted.
+#       "Run plan: continue" or "Run plan: stop", posted by the maintainer's or the agents'
+#       login (logins in the repository profile, issue #460; AGENT_PROFILE overrides it, for
+#       tests). A plan posted by anyone else is ignored, and counted.
 #       First line printed: "run-plan: latest of #<issue>: comment <id> by <login>
 #       (<association>) at <time>, <url>; ignored: <n>", then the comment's body.
 #       0 found, 1 none (said on one line), 2 usage or a failed read.
-#   run-plan.sh latest --from <comments.json> <login> <issue>
-#       the same from saved JSON, <login> standing for the run's account (tests).
+#   run-plan.sh latest --from <comments.json> <issue>
+#       the same from saved JSON (tests).
 #
 #   run-plan.sh post <issue> <continue|stop> <file>
 #       posts on the issue a comment whose first line is "Run plan: <decision>", then a
@@ -31,33 +31,41 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 
 number() { case "$1" in ''|*[!0-9]*) die "issue must be a number: $1" ;; esac; }
 
+profile() {
+  if [ -n "${AGENT_PROFILE:-}" ]; then printf '%s' "$AGENT_PROFILE"
+  else printf '%s/.claude/agent-profile.json' "$(git rev-parse --show-toplevel 2>/dev/null)"; fi
+}
+
 cmd_latest() {
-  local comments login issue
+  local comments login maintainer issue p
+  p="$(profile)"
+  login="$(jq -er '.logins.agent | select(type == "string" and length > 0)' "$p" 2>/dev/null)" \
+    || die "cannot read logins.agent from the repository profile $p"
+  maintainer="$(jq -er '.logins.maintainer | select(type == "string" and length > 0)' "$p" 2>/dev/null)" \
+    || die "cannot read logins.maintainer from the repository profile $p"
   if [ "${1:-}" = "--from" ]; then
-    [ $# -eq 4 ] || die "usage: run-plan.sh latest --from <comments.json> <login> <issue>"
+    [ $# -eq 3 ] || die "usage: run-plan.sh latest --from <comments.json> <issue>"
     comments="$(cat "$2")" || die "cannot read $2"
-    login="$3"; issue="$4"; number "$issue"
+    issue="$3"; number "$issue"
   else
     [ $# -eq 1 ] || die "usage: run-plan.sh latest <issue>"
     issue="$1"; number "$issue"
-    login="$(gh api user --jq '.login')" || die "cannot read the account the run authenticates as"
     comments="$(gh api --paginate --slurp "repos/{owner}/{repo}/issues/$issue/comments?per_page=100" | jq 'add // []')" \
       || die "cannot read the comments of #$issue"
   fi
-  [ -n "$login" ] || die "no account to accept plans from"
 
   local result
-  result="$(jq -c --arg login "$login" '
+  result="$(jq -c --arg login "$login" --arg m "$maintainer" '
     [ .[] | . + { line: ((.body // "") | split("\n")[0] | sub("\r$"; "")) }
           | select(.line | startswith("Run plan:")) ] as $all
     | [ $all[] | select(.line | test("^Run plan: (continue|stop)$"))
-               | select(.author_association == "OWNER" or .user.login == $login) ] as $valid
+               | select(.user.login == $m or .user.login == $login) ] as $valid
     | { ignored: (($all | length) - ($valid | length)),
         plan: ($valid | sort_by(.created_at) | last) }' <<<"$comments")" || die "unreadable comments"
 
   local ignored; ignored="$(jq -r '.ignored' <<<"$result")"
   if [ "$(jq -r '.plan == null' <<<"$result")" = true ]; then
-    echo "run-plan: no Run plan comment on #$issue by the repository's owner or $login; ignored: $ignored"
+    echo "run-plan: no Run plan comment on #$issue by $maintainer or $login; ignored: $ignored"
     return 1
   fi
   jq -r --arg n "$issue" --arg ignored "$ignored" '.plan

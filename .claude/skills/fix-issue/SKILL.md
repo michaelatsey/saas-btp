@@ -228,7 +228,7 @@ status line.
 - Attempts: step 1 counts, with `attempts.sh`, the pull requests closed without merge
   that close this issue and the stops declared on it. The maintainer can grant an issue
   more attempts with a comment of his own whose first line is `Run attempts granted: <n>`;
-  `attempts.sh` adds it to the limit only when the repository's owner wrote it. Never post
+  `attempts.sh` adds it to the limit only when the maintainer's login (the repository profile) wrote it. Never post
   such a comment, nor ask another session to.
 - Duration: the hooks in `.claude/settings.json` note when the run started and, once it
   has lasted its minutes, refuse every tool call with a reason that begins "Run bound
