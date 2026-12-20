@@ -134,6 +134,23 @@ kill "$holder" 2> /dev/null || true; wait "$holder" 2> /dev/null || true
 # 13. an unknown class is refused
 expect "unknown class" 2 "$(SAAS_BTP_DOCKER_LOCK_CLASS=urgent run true)"
 
+# 15. a full workload does not take a freed lock while a targeted workload is marked waiting,
+#     and takes it once the mark's process is gone (found by a mutation of the polling loop)
+export SAAS_BTP_DOCKER_LOCK="$work/marked.lock"
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 1 &
+holder=$!
+sleep 3 &
+waiter=$!
+mkdir -p "$SAAS_BTP_DOCKER_LOCK.targeted.d"; : > "$SAAS_BTP_DOCKER_LOCK.targeted.d/$waiter"
+sleep 0.3
+start=$(date +%s)
+rc=0; SAAS_BTP_DOCKER_LOCK_CLASS=full SAAS_BTP_DOCKER_LOCK_WAIT=10 bash "$LOCK_SH" true > "$work/out" 2>&1 || rc=$?
+elapsed=$(( $(date +%s) - start ))
+expect "full workload behind a marked waiter" 0 "$rc"
+ok "it waited for the marked waiter, not only the holder" '[ "$elapsed" -ge 2 ]'
+ok "the gone waiter's mark was dropped" '[ ! -e "$SAAS_BTP_DOCKER_LOCK.targeted.d/$waiter" ]'
+wait "$holder" "$waiter" 2> /dev/null || true
+
 # 14. test-api.sh decides the class from its arguments, whatever the caller set
 export SAAS_BTP_DOCKER_LOCK="$work/class.lock"
 api_class() { # args... -> the class of the line test-api.sh left
