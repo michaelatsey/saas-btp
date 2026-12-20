@@ -107,9 +107,10 @@ declare -A SHAPES=(
   [github-pat]="github_pat_$(rep C 30)"
   [private-key]="-----BEGIN RSA PRIV""ATE KEY-----"
   [jwt]="eyJ$(rep h 12).eyJ$(rep p 12).$(rep s 12)"
+  [github-app-token]="ghs""_6290214_eyJ$(rep h 30).eyJ$(rep p 300).$(rep s 170)"
 )
 mkdir -p "$W/bin"
-for shape in openai-key github-token github-pat private-key jwt; do
+for shape in openai-key github-token github-pat private-key jwt github-app-token; do
   printf '## Issue\ntext\n%s\n' "${SHAPES[$shape]}" > "$W/shape-$shape.in"
   bash "$R" scan "$W/shape-$shape.in" >"$W/4b-$shape.log" 2>&1; expect "scan $shape" 3 $?
   grep -q "^scan: $shape shape" "$W/4b-$shape.log" && { echo "PASS scan named $shape"; pass=$((pass+1)); } || { echo "FAIL scan did not name $shape"; fail=$((fail+1)); }
