@@ -27,7 +27,7 @@ internal sealed class RecoveryConfiguration : IEntityTypeConfiguration<RecoveryR
         builder.Property(recovery => recovery.AddedContactKind).HasConversion(new ContactKindConverter()).HasMaxLength(ContactKindConverter.TokenLength);
         builder.Property(recovery => recovery.AddedContactValue).HasMaxLength(ContactConfiguration.ValueLength);
         builder.Property(recovery => recovery.AddedContactNormalizedValue).HasMaxLength(ContactConfiguration.NormalizedValueLength);
-        builder.Property(recovery => recovery.RequesterContactNormalizedValue).HasMaxLength(ContactConfiguration.NormalizedValueLength).IsRequired();
+        builder.Property(recovery => recovery.RequesterContactNormalizedValue).HasMaxLength(ContactConfiguration.NormalizedValueLength);
         builder.Property(recovery => recovery.Outcome).HasMaxLength(OutcomeLength);
         builder.Property(recovery => recovery.CreatedBy).HasMaxLength(Actor.MaxLength).IsRequired();
         builder.Property(recovery => recovery.UpdatedBy).HasMaxLength(Actor.MaxLength);
@@ -70,8 +70,7 @@ internal sealed class RecoveryWaitConfiguration : IEntityTypeConfiguration<Recov
 }
 
 /// <summary>
-/// Who asked a recovery as its token, an explicit converter (sql.md "Closed sets"). Only the self-service kind has
-/// one: the assisted kind joins it, and the script's check, with the sub-issue that creates it (#286).
+/// Who asked a recovery as its token, an explicit converter (sql.md "Closed sets").
 /// </summary>
 internal sealed class RecoveryKindConverter() : ValueConverter<RecoveryKind, string>(kind => ToToken(kind), token => FromToken(token))
 {
@@ -81,12 +80,14 @@ internal sealed class RecoveryKindConverter() : ValueConverter<RecoveryKind, str
     private static string ToToken(RecoveryKind kind) => kind switch
     {
         RecoveryKind.SelfService => "self_service",
+        RecoveryKind.Assisted => "assisted",
         _ => throw new InvalidOperationException($"The recovery kind {kind} has no stored token."),
     };
 
     private static RecoveryKind FromToken(string token) => token switch
     {
         "self_service" => RecoveryKind.SelfService,
-        _ => throw new InvalidOperationException("A stored recovery kind is not the token self_service."),
+        "assisted" => RecoveryKind.Assisted,
+        _ => throw new InvalidOperationException("A stored recovery kind is neither self_service nor assisted."),
     };
 }

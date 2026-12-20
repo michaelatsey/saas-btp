@@ -118,6 +118,7 @@ internal sealed class NoticeKindConverter() : ValueConverter<MessageKind, string
         [MessageKind.FactorRemoved] = "factor_removed",
         [MessageKind.RecoveryRequestedWithStopLink] = "recovery_requested_stop_link",
         [MessageKind.RecoveryRequestedCancelOnly] = "recovery_requested_cancel_only",
+        [MessageKind.AssistedRecoveryRequested] = "assisted_recovery_requested",
         [MessageKind.RecoveryTookEffect] = "recovery_took_effect",
         [MessageKind.RecoveryStopped] = "recovery_stopped",
         [MessageKind.RecoveryCancelled] = "recovery_cancelled",

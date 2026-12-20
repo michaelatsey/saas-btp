@@ -11,7 +11,8 @@ namespace SaasBtp.Identity.Domain.Tests;
 /// Asking a self-service recovery (TSK-6; contract.md §3.2, "Ask for a self-service recovery"; BP002-R8 to BP002-R10):
 /// what it keeps of the request, when it is due, and each request it refuses, in the order the contract answers them.
 /// Then its effect (#282; BP002-R13, BP002-R14): once, from its due instant on, and what it changes of the account. Then its
-/// stop and its cancellation (#283; BP002-R11): once, at any time while it is pending.
+/// stop and its cancellation (#283; BP002-R11): once, at any time while it is pending. And the assisted recovery
+/// (TSK-9; contract.md §3.4; #286): what it replaces, and that nobody signed in asks it.
 /// </summary>
 public sealed class RecoveryTests
 {
@@ -230,7 +231,7 @@ public sealed class RecoveryTests
         var asked = Ask(Holding(Phone, Address), [Phone], true, Other, Address.NormalizedValue);
 
         var stored = Recovery.Restore(
-            asked.Id, asked.Account, asked.RemovedContacts, asked.RemovesFactor, asked.AddedContact, asked.RequesterSession,
+            asked.Id, asked.Account, asked.Kind, asked.RemovedContacts, asked.RemovesFactor, asked.AddedContact, asked.RequesterSession,
             asked.RequesterContact, asked.RequestedAt, asked.DueAt, asked.CreatedBy);
 
         Assert.Equal(
@@ -239,6 +240,50 @@ public sealed class RecoveryTests
         Assert.Equal(asked.RemovedContacts, stored.RemovedContacts);
         Assert.Equal((asked.RequestedAt, asked.DueAt, asked.CreatedAt, asked.CreatedBy), (stored.RequestedAt, stored.DueAt, stored.CreatedAt, stored.CreatedBy));
         Assert.Equal((null, null), (stored.Outcome, stored.UpdatedAt));
+        Assert.Equal(RecoveryKind.SelfService, stored.Kind);
+    }
+
+    /// <summary>BP002-R9, BP002-R10: an assisted recovery replaces every means by the new contact, after the same seven days.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BP002_R9_AnAssistedRecoveryReplacesEveryMeansByTheNewContact(bool hasFactor)
+    {
+        var account = Holding(Phone, Address);
+
+        var recovery = Recovery.RequestAssisted(account, hasFactor, Other, Actor.Anonymous, new FakeTimeProvider(RequestedAt));
+
+        Assert.Equal((RecoveryKind.Assisted, account.Id, hasFactor), (recovery.Kind, recovery.Account, recovery.RemovesFactor));
+        Assert.Equal([Phone, Address], recovery.RemovedContacts);
+        Assert.Equal(Other, recovery.AddedContact);
+        Assert.Equal((null, null), (recovery.RequesterSession, recovery.RequesterContact));
+        Assert.Equal((RequestedAt, RequestedAt.AddDays(7), Actor.Anonymous), (recovery.RequestedAt, recovery.DueAt, recovery.CreatedBy));
+        Assert.Equal([Phone, Address], account.Contacts.Select(held => held.Contact));
+
+        End(recovery, takesEffect: true, recovery.DueAt);
+        account.Recover(recovery);
+        Assert.Equal([Other], account.Contacts.Select(held => held.Contact));
+    }
+
+    [Fact]
+    public void AnAssistedRecoveryAddsNoContactTheAccountHolds() =>
+        Assert.Throws<BusinessRuleViolationException>(() =>
+            Recovery.RequestAssisted(Holding(Phone, Address), false, Address, Actor.Anonymous, new FakeTimeProvider(RequestedAt)));
+
+    /// <summary>A stored recovery names the session and contact that asked it exactly when it is a self-service one.</summary>
+    [Fact]
+    public void AStoredRecoveryNamesItsRequesterAsItsKindDoes()
+    {
+        var asked = Recovery.RequestAssisted(Holding(Phone, Address), true, Other, Actor.Anonymous, new FakeTimeProvider(RequestedAt));
+
+        var stored = Restored(RecoveryKind.Assisted, Other, null, null);
+        Assert.Equal((RecoveryKind.Assisted, null, null, Other), (stored.Kind, stored.RequesterSession, stored.RequesterContact, stored.AddedContact));
+        Assert.Throws<ArgumentException>(() => Restored(RecoveryKind.Assisted, Other, Session, Address.NormalizedValue));
+        Assert.Throws<ArgumentException>(() => Restored(RecoveryKind.Assisted, null, null, null));
+        Assert.Throws<ArgumentException>(() => Restored(RecoveryKind.SelfService, Other, null, null));
+
+        Recovery Restored(RecoveryKind kind, Contact? added, Guid? session, string? contact) => Recovery.Restore(
+            asked.Id, asked.Account, kind, asked.RemovedContacts, true, added, session, contact, asked.RequestedAt, asked.DueAt, asked.CreatedBy);
     }
 
     /// <summary>The account keeps its identifier (INV-ACCESS-01); the new contact was proved at the request, not at the effect.</summary>

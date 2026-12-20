@@ -1,0 +1,40 @@
+@* The assisted requester's page (contract.md §3.4) as one static HTML document: an HTML form, no script of any kind. Every
+   value is written as text or as an attribute, which Razor encodes; none as raw markup. *@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Document.Title</title>
+</head>
+<body>
+<main>
+    <h1>@Document.Title</h1>
+    @if (Document.Answer is not null)
+    {
+        <p role="status">@Document.Answer</p>
+    }
+    @if (Document.Form is { } form)
+    {
+        <p>@form.Lead</p>
+        <form method="post" action="@form.Action">
+            <p>
+                <label for="assisted-contact">@form.ContactLabel</label>
+                <input id="assisted-contact" name="contact" type="text" autocomplete="off" value="@form.Contact" required>
+            </p>
+            <p>
+                <label for="assisted-code">@form.CodeLabel</label>
+                <input id="assisted-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required>
+            </p>
+            <p><button type="submit">@form.Button</button></p>
+        </form>
+    }
+</main>
+</body>
+</html>
+
+@code {
+    /// <summary>The page.</summary>
+    [Parameter, EditorRequired]
+    public AssistedDocument Document { get; set; } = default!;
+}

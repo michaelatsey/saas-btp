@@ -6,8 +6,8 @@ using SaasBtp.Identity.Domain.Contacts;
 namespace SaasBtp.Identity.Domain.Recoveries;
 
 /// <summary>
-/// A recovery of an account (contract.md §2, "Recovery"; TSK-6; BP002-R8 to BP002-R15): what it removes, the
-/// contact it adds once it takes effect, who asked it, and when it is due. It is pending from its request until
+/// A recovery of an account (contract.md §2, "Recovery"; TSK-6, TSK-9; BP002-R8 to BP002-R15): what it removes, the
+/// contact it adds once it takes effect, who asked it, the person signed in or the platform operator for them, and when it is due. It is pending from its request until
 /// it takes effect, is stopped or is cancelled; at most one is pending per account (BP002-R12).
 /// </summary>
 /// <remarks>
@@ -25,26 +25,32 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
         DateTimeOffset requestedAt,
         Actor requestedBy,
         Account account,
+        RecoveryKind kind,
         IReadOnlyList<Contact> removed,
         bool removesFactor,
         Contact? added,
-        Guid requesterSession,
+        Guid? requesterSession,
         string? requesterContact)
         : base(id, requestedAt, requestedBy)
     {
         var held = account.Contacts.Select(contact => contact.Contact).ToList();
         CheckRule(new RecoveryRemovesSomethingRule(removed, removesFactor));
         CheckRule(new RecoveryRemovesHeldContactsRule(held, removed));
-        CheckRule(new RecoveryLeavesAContactRule(held, removed));
-        CheckRule(new RecoveryKeepsItsRequestersContactRule(held, removed, requesterContact));
+        if (kind == RecoveryKind.SelfService)
+        {
+            CheckRule(new RecoveryLeavesAContactRule(held, removed));
+            CheckRule(new RecoveryKeepsItsRequestersContactRule(held, removed, requesterContact));
+        }
+
         CheckRule(new RecoveryAddsAnUnheldContactRule(held, added));
 
         Account = account.Id;
+        Kind = kind;
         RemovedContacts = removed;
         RemovesFactor = removesFactor;
         AddedContact = added;
         RequesterSession = requesterSession;
-        RequesterContact = requesterContact!;
+        RequesterContact = requesterContact;
         RequestedAt = requestedAt;
         DueAt = requestedAt + Delay;
     }
@@ -52,17 +58,19 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     private Recovery(
         RecoveryId id,
         AccountId account,
+        RecoveryKind kind,
         IReadOnlyList<Contact> removed,
         bool removesFactor,
         Contact? added,
-        Guid requesterSession,
-        string requesterContact,
+        Guid? requesterSession,
+        string? requesterContact,
         DateTimeOffset requestedAt,
         DateTimeOffset dueAt,
         Actor requestedBy)
         : base(id, requestedAt, requestedBy)
     {
         Account = account;
+        Kind = kind;
         RemovedContacts = removed;
         RemovesFactor = removesFactor;
         AddedContact = added;
@@ -75,6 +83,9 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// <summary>The account it recovers.</summary>
     public AccountId Account { get; }
 
+    /// <summary>Who asked it: the person, signed in, or the platform operator for them.</summary>
+    public RecoveryKind Kind { get; }
+
     /// <summary>The contacts it removes, suspended while it is pending.</summary>
     public IReadOnlyList<Contact> RemovedContacts { get; }
 
@@ -84,11 +95,14 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// <summary>The contact it adds when it takes effect, proved at the request, or null.</summary>
     public Contact? AddedContact { get; }
 
-    /// <summary>The session that asked it, an authorization of the identity service.</summary>
-    public Guid RequesterSession { get; }
+    /// <summary>The session that asked it, an authorization of the identity service; null for an assisted one, which no session asks.</summary>
+    public Guid? RequesterSession { get; }
 
-    /// <summary>The normalized value of the contact that session was signed in with (ADR-ARCH-056 decision 1).</summary>
-    public string RequesterContact { get; }
+    /// <summary>
+    /// The normalized value of the contact that session was signed in with, whose requests a stop delays (ADR-ARCH-056
+    /// decision 1); null for an assisted one, whose budget is its new contact's.
+    /// </summary>
+    public string? RequesterContact { get; }
 
     /// <summary>When it was asked.</summary>
     public DateTimeOffset RequestedAt { get; }
@@ -135,7 +149,30 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
 
         var at = clock.GetUtcNow();
         return new Recovery(
-            RecoveryId.New(at), at, by, account, [.. removed], removesFactor, added, requesterSession, requesterContact);
+            RecoveryId.New(at), at, by, account, RecoveryKind.SelfService, [.. removed], removesFactor, added, requesterSession, requesterContact);
+    }
+
+    /// <summary>
+    /// Asks an assisted recovery of <paramref name="account"/>, pending from the instant the clock gives (TSK-9; BP002-R9,
+    /// BP002-R10; contract.md §3.4): it removes every contact and the factor if there is one, and adds the contact the
+    /// requester has just proved, the only one the account then keeps.
+    /// </summary>
+    /// <param name="account">The account, as read under its lock.</param>
+    /// <param name="hasFactor">Whether the account has a stronger factor.</param>
+    /// <param name="added">The new contact, proved now.</param>
+    /// <param name="by">The acting actor: the requester, who is not signed in.</param>
+    /// <param name="clock">The injected clock, read once.</param>
+    /// <exception cref="MicroKit.Domain.Exceptions.BusinessRuleViolationException">The account holds the new contact.</exception>
+    public static Recovery RequestAssisted(Account account, bool hasFactor, Contact added, Actor by, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(added);
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        var at = clock.GetUtcNow();
+        return new Recovery(
+            RecoveryId.New(at), at, by, account, RecoveryKind.Assisted, [.. account.Contacts.Select(held => held.Contact)], hasFactor, added, null, null);
     }
 
     /// <summary>
@@ -200,32 +237,42 @@ public sealed class Recovery : AuditableAggregateRoot<RecoveryId>
     /// </summary>
     /// <param name="id">Its identifier.</param>
     /// <param name="account">The account it recovers.</param>
+    /// <param name="kind">Who asked it.</param>
     /// <param name="removed">The contacts it removes.</param>
     /// <param name="removesFactor">Whether it removes the account's factor.</param>
     /// <param name="added">The contact it adds, or null.</param>
-    /// <param name="requesterSession">The session that asked it.</param>
-    /// <param name="requesterContact">The normalized value of the contact that session was signed in with.</param>
+    /// <param name="requesterSession">The session that asked it; null for an assisted one, and only for it.</param>
+    /// <param name="requesterContact">The normalized value of the contact that session was signed in with; null with it.</param>
     /// <param name="requestedAt">When it was asked, which is its creation.</param>
     /// <param name="dueAt">When it is due.</param>
     /// <param name="requestedBy">Who asked it.</param>
+    /// <exception cref="ArgumentException">The requester's session and contact are not those of the kind, or an assisted one adds nothing.</exception>
     public static Recovery Restore(
         RecoveryId id,
         AccountId account,
+        RecoveryKind kind,
         IReadOnlyCollection<Contact> removed,
         bool removesFactor,
         Contact? added,
-        Guid requesterSession,
-        string requesterContact,
+        Guid? requesterSession,
+        string? requesterContact,
         DateTimeOffset requestedAt,
         DateTimeOffset dueAt,
         Actor requestedBy)
     {
         ArgumentNullException.ThrowIfNull(removed);
-        ArgumentException.ThrowIfNullOrWhiteSpace(requesterContact);
         ArgumentNullException.ThrowIfNull(requestedBy);
+        var fits = kind switch
+        {
+            RecoveryKind.SelfService => requesterSession is not null && !string.IsNullOrWhiteSpace(requesterContact),
+            RecoveryKind.Assisted => requesterSession is null && requesterContact is null && added is not null,
+            _ => false,
+        };
+        if (!fits)
+            throw new ArgumentException($"A stored {kind} recovery does not name its requester and its new contact as its kind does.", nameof(kind));
 
         return new Recovery(
-            id, account, [.. removed], removesFactor, added, requesterSession, requesterContact, requestedAt, dueAt, requestedBy);
+            id, account, kind, [.. removed], removesFactor, added, requesterSession, requesterContact, requestedAt, dueAt, requestedBy);
     }
 
     private void AtItsDelay(DateTimeOffset at) => CheckRule(new RecoveryIsDueRule(DueAt, at));

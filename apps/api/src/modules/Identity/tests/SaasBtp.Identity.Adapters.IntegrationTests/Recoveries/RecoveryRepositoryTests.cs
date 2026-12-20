@@ -60,6 +60,43 @@ public sealed class RecoveryRepositoryTests(IdentityDatabase database)
         Assert.Null(await PendingAsync(module, other));
     }
 
+    /// <summary>
+    /// An assisted recovery (#286) is stored with no requester's session nor contact, read back pending and by its identifier,
+    /// and refused by the table when its row does not name its requester as its kind does.
+    /// </summary>
+    [Fact]
+    public async Task BP002_R9_AnAssistedRecoveryIsStoredWithNoRequestersSession()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var module = ModuleServices.Start(database.Identity);
+        var account = await SeedAsync(Phone, Address);
+        var recovery = await module.InUnitOfWorkAsync(async services =>
+        {
+            var held = await services.GetRequiredService<IAccountRepository>().FindByContactAsync(Phone, cancellationToken);
+            var asked = Recovery.RequestAssisted(held!, false, Added, Actor.Anonymous, new FakeTimeProvider(At));
+            await services.GetRequiredService<IRecoveryRepository>().AddAsync(asked, cancellationToken);
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(cancellationToken);
+            return asked;
+        });
+
+        var pending = await PendingAsync(module, account);
+        var found = await module.InUnitOfWorkAsync(services => services.GetRequiredService<IRecoveryRepository>().FindPendingAsync(recovery.Id, cancellationToken));
+
+        Assert.Equal((recovery.Id, RecoveryKind.Assisted), (pending!.Id, pending.Kind));
+        Assert.Equal((RecoveryKind.Assisted, null, null, Added), (found!.Kind, found.RequesterSession, found.RequesterContact, found.AddedContact));
+        Assert.Equal(new[] { Phone, Address }.ToHashSet(), found.RemovedContacts.ToHashSet());
+        foreach (var change in new[]
+                 {
+                     "kind = 'self_service'", "requester_session_id = gen_random_uuid()", "requester_contact_normalized_value = 'X'",
+                     "added_contact_kind = null, added_contact_value = null, added_contact_normalized_value = null",
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                IdentityDatabase.ExecuteAsync(database.Identity, $"update identity.recoveries set {change} where id = @id", ("id", recovery.Id.Value)));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
+        }
+    }
+
     /// <summary>BP002-R12: the unique key refuses a second pending recovery, and admits one once the first has ended.</summary>
     [Fact]
     public async Task BP002_R12_AnAccountHasAtMostOnePendingRecovery()

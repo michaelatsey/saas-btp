@@ -36,11 +36,11 @@ internal sealed class RecoveryRecord : IAggregateRoot
     /// <summary>Its normalized value; null with <see cref="AddedContactKind"/>.</summary>
     public string? AddedContactNormalizedValue { get; set; }
 
-    /// <summary>The session that asked it.</summary>
-    public Guid RequesterSessionId { get; set; }
+    /// <summary>The session that asked it; null for an assisted one.</summary>
+    public Guid? RequesterSessionId { get; set; }
 
-    /// <summary>The normalized value of the contact that session was signed in with.</summary>
-    public string RequesterContactNormalizedValue { get; set; } = "";
+    /// <summary>The normalized value of the contact that session was signed in with; null with <see cref="RequesterSessionId"/>.</summary>
+    public string? RequesterContactNormalizedValue { get; set; }
 
     /// <summary>When it was asked, at offset zero.</summary>
     public DateTimeOffset RequestedAt { get; set; }

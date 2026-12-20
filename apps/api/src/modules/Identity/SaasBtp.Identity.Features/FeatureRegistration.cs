@@ -10,6 +10,7 @@ using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Factor.Prove;
 using SaasBtp.Identity.Features.Factor.Register;
 using SaasBtp.Identity.Features.Means.Read;
+using SaasBtp.Identity.Features.Recoveries.Assisted;
 using SaasBtp.Identity.Features.Recoveries.Cancel;
 using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Recoveries.TakeEffect;
@@ -68,6 +69,8 @@ internal static class FeatureRegistration
         services.AddScoped<RequestRecoveryHandler>();
         services.AddScoped<CancelRecoveryHandler>();
         services.AddScoped<TakeRecoveryEffectHandler>();
+        services.AddScoped<RequestAssistedRecoveryHandler>();
+        services.AddScoped<ConfirmAssistedRequestHandler>();
         services.AddScoped<StopNotices>();
         services.AddScoped<RequestStopCodeHandler>();
         services.AddScoped<StopFromNoticeHandler>();

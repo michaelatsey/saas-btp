@@ -9,9 +9,20 @@ namespace SaasBtp.Identity.Features.Recoveries;
 internal static class RecoveryEnding
 {
     /// <summary>
-    /// Writes the end of <paramref name="recovery"/>, stopped or cancelled, counts it against the requesting contact
-    /// (ADR-ARCH-056 decision 1), and records <paramref name="notice"/> to every contact the account holds, those it
-    /// suspended included. The caller holds the contact's wait, has ended the recovery's notices
+    /// Takes class (c) for the end of a recovery: the wait of the contact it was asked through. An assisted recovery was
+    /// asked through none, and shares no budget with the self-service ones (ADR-ARCH-056 decision 1): nothing to hold.
+    /// </summary>
+    public static async Task HoldWaitAsync(
+        IRecoveryRepository recoveries, string? requesterContact, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (requesterContact is not null)
+            await recoveries.HoldSelfServiceWaitAsync(requesterContact, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes the end of <paramref name="recovery"/>, stopped or cancelled, counts it against the requesting contact,
+    /// when there is one (ADR-ARCH-056 decision 1), and records <paramref name="notice"/> to every contact the account holds, those it
+    /// suspended included. The caller holds the contact's wait (<see cref="HoldWaitAsync"/>), has ended the recovery's notices
     /// (<see cref="INotices.EndRecoveryAsync(RecoveryId, CancellationToken)"/>), and holds the account's row <c>for update</c>.
     /// </summary>
     public static async Task WriteAsync(
@@ -19,7 +30,8 @@ internal static class RecoveryEnding
     {
         var endedAt = recovery.EndedAt!.Value;
         await recoveries.EndAsync(recovery, cancellationToken).ConfigureAwait(false);
-        await recoveries.CountStopAsync(recovery.RequesterContact, endedAt, cancellationToken).ConfigureAwait(false);
+        if (recovery.RequesterContact is { } requester)
+            await recoveries.CountStopAsync(requester, endedAt, cancellationToken).ConfigureAwait(false);
         await notices.RecordAsync(
             account.Id, [.. account.Contacts.Select(held => held.Contact)], notice, endedAt, null, cancellationToken).ConfigureAwait(false);
     }

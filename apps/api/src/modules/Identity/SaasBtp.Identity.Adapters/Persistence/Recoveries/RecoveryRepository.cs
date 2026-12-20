@@ -71,6 +71,7 @@ internal sealed class RecoveryRepository(
         return Recovery.Restore(
             recovery,
             new AccountId(pending.AccountId),
+            pending.Kind,
             RemovedBy(pending),
             pending.RemovesFactor,
             pending.AddedContactKind is { } kind
@@ -149,7 +150,7 @@ internal sealed class RecoveryRepository(
         {
             Id = recovery.Id.Value,
             AccountId = recovery.Account.Value,
-            Kind = RecoveryKind.SelfService,
+            Kind = recovery.Kind,
             RemovesFactor = recovery.RemovesFactor,
             AddedContactKind = recovery.AddedContact?.Kind,
             AddedContactValue = recovery.AddedContact?.Value,

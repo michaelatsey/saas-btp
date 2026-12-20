@@ -46,7 +46,9 @@ internal sealed partial class Notices(
         if (heldBefore.Count == 0)
             throw new ArgumentException("A notice is sent to at least one contact.", nameof(heldBefore));
 
-        var forRecovery = content.Kind is MessageKind.RecoveryRequestedWithStopLink or MessageKind.RecoveryRequestedCancelOnly;
+        var forRecovery = content.Kind is MessageKind.RecoveryRequestedWithStopLink
+            or MessageKind.RecoveryRequestedCancelOnly
+            or MessageKind.AssistedRecoveryRequested;
         if (forRecovery != recovery.HasValue)
         {
             throw new ArgumentException(

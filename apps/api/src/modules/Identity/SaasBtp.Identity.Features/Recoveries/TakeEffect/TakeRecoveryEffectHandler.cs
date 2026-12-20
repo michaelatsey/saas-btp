@@ -108,7 +108,7 @@ internal sealed partial class TakeRecoveryEffectHandler(
         var ending = hasProfile ? null : holder;
         var othersRecovery = await PendingOfAsync(ending, cancellationToken).ConfigureAwait(false);
 
-        await recoveries.HoldSelfServiceWaitAsync(read.Recovery.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await RecoveryEnding.HoldWaitAsync(recoveries, read.Recovery.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         await notices.EndRecoveryAsync(othersRecovery is { } others ? [id, others] : [id], cancellationToken).ConfigureAwait(false);
         await AccountLocks.HoldBothForChangeAsync(accounts, account, holder, cancellationToken).ConfigureAwait(false);
 
@@ -156,7 +156,8 @@ internal sealed partial class TakeRecoveryEffectHandler(
             await factors.VoidProofsAsync(recovered.Id, cancellationToken).ConfigureAwait(false);
         }
 
-        await recoveries.ResetSelfServiceWaitAsync(recovery.RequesterContact, cancellationToken).ConfigureAwait(false);
+        if (recovery.RequesterContact is { } requester)
+            await recoveries.ResetSelfServiceWaitAsync(requester, cancellationToken).ConfigureAwait(false);
         await notices.RecordAsync(
             recovered.Id,
             heldBefore,

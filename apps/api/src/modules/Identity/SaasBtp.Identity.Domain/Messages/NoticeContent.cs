@@ -13,11 +13,10 @@ namespace SaasBtp.Identity.Domain.Messages;
 /// <para>
 /// It holds only the notices whose text carries no secret: a contact added, removed or replaced; the
 /// factor registered, replaced or removed; a recovery requested (to a kept contact, which may only cancel
-/// it, or with the stop link), taking effect, stopped, cancelled or not taking effect; an account ended. Its
+/// it, or with the stop link, an assisted one included), taking effect, stopped, cancelled or not taking effect; an account ended. Its
 /// values hold no recorded contact (each one is masked), no code and no link: the stop link of a notice that
 /// carries one holds a secret kept only as its SHA-256, so each send draws a new one and gives its link to
-/// <see cref="ToMessage(StopLink)"/> (ADR-ARCH-077). The codes, and the assisted recovery's notice, which comes
-/// with that recovery (#286), are refused.
+/// <see cref="ToMessage(StopLink)"/> (ADR-ARCH-077). The codes are refused.
 /// </para>
 /// <para>
 /// Two contents are equal when their kind and their values are. <see cref="ToString"/> prints the kind
@@ -41,6 +40,7 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
         [MessageKind.FactorRemoved] = (["date"], false),
         [MessageKind.RecoveryRequestedWithStopLink] = (["date", "échéance", "retraits"], true),
         [MessageKind.RecoveryRequestedCancelOnly] = (["date", "échéance", "retraits"], true),
+        [MessageKind.AssistedRecoveryRequested] = (["date", "échéance"], false),
         [MessageKind.RecoveryTookEffect] = (["date", "retraits"], true),
         [MessageKind.RecoveryStopped] = (["date"], false),
         [MessageKind.RecoveryCancelled] = (["date"], false),
@@ -67,7 +67,7 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
 
     /// <summary>The content of <paramref name="message"/>, a notice of one of <see cref="Kinds"/>.</summary>
     /// <remarks>A message with the stop link keeps every value but the link: <see cref="CarriesStopLink"/>.</remarks>
-    /// <exception cref="ArgumentException">The message is a code, or the assisted recovery's notice.</exception>
+    /// <exception cref="ArgumentException">The message is a code.</exception>
     public static NoticeContent Of(Message message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -95,11 +95,27 @@ public sealed class NoticeContent : IValueObject, IEquatable<NoticeContent>
             MessageKind.RecoveryRequestedWithStopLink,
             Of(Message.RecoveryRequestedCancelOnly(requestedAt, effectiveAt, removals, added))._values);
 
+    /// <summary>
+    /// The content of an assisted recovery's notice, before any send: the values of
+    /// <see cref="Message.AssistedRecoveryRequested"/> but its link, which each send draws (ADR-ARCH-077).
+    /// </summary>
+    /// <param name="requestedAt">When the recovery began.</param>
+    /// <param name="effectiveAt">When it takes effect unless stopped.</param>
+    public static NoticeContent AssistedRecoveryRequested(DateTimeOffset requestedAt, DateTimeOffset effectiveAt) =>
+        new(
+            MessageKind.AssistedRecoveryRequested,
+            new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["date"] = Message.DateOf(requestedAt),
+                ["échéance"] = Message.DateOf(effectiveAt),
+            });
+
     /// <summary>Whether each send of the notice draws a stop link of its own, given to <see cref="ToMessage(StopLink)"/>.</summary>
     public bool CarriesStopLink => CarriesStopLinkOf(Kind);
 
     /// <summary>Whether a notice of <paramref name="kind"/> carries a stop link.</summary>
-    public static bool CarriesStopLinkOf(MessageKind kind) => kind == MessageKind.RecoveryRequestedWithStopLink;
+    public static bool CarriesStopLinkOf(MessageKind kind) => 
+        kind is MessageKind.RecoveryRequestedWithStopLink or MessageKind.AssistedRecoveryRequested;
 
     /// <summary>
     /// The content of a notice of <paramref name="kind"/> as it was kept: the values must be named exactly

@@ -5,7 +5,8 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// <summary>
 /// The operator console's one script (ADR-ARCH-074 decision 7), served from the host's origin at
 /// <see cref="ConsoleNames.Script"/>: WebAuthn is reachable from script only. It reads the enrolment secret from
-/// the fragment and drops it from the address, and posts the ceremonies' JSON to the console's endpoints.
+/// the fragment and drops it from the address, and posts the ceremonies' JSON to the console's endpoints. On the assisted
+/// request's page (#286) the fragment holds the check page's token instead, posted once with the fields.
 /// </summary>
 internal static class ConsoleScript
 {
@@ -25,6 +26,12 @@ internal static class ConsoleScript
   // and removed from the address bar before anything else.
   const secret = location.hash.length > 1 ? location.hash.slice(1) : "";
   if (location.hash) history.replaceState(null, "", location.pathname);
+
+  // The assisted request's page: the fragment is the check page's, token=..., which serves one request.
+  const form = document.getElementById("assisted-form");
+  let token = form ? new URLSearchParams(secret).get("token") || "" : "";
+  const fields = document.getElementById("assisted-fields");
+  if (fields) fields.disabled = !token;
 
   const post = (path, body) => fetch(path, {
     method: "POST",
@@ -52,6 +59,24 @@ internal static class ConsoleScript
       location.assign("/console");
       return;
     }
+    if (action === "assisted") {
+      if (!form.reportValidity()) return;
+      const spent = token;
+      token = "";
+      const answer = await post("/console/assisted", {
+        formerContact: form.elements.former.value,
+        newContact: form.elements.added.value,
+        requester: form.elements.requester.value,
+        turnstileToken: spent,
+      });
+      if (answer.status === 422) token = spent;
+      else fields.disabled = true;
+      const type = answer.headers.get("Content-Type") || "";
+      if (!type.startsWith("application/json")) return fail();
+      status.textContent = (await answer.json()).text;
+      if (answer.ok) form.reset();
+      return;
+    }
     if (action === "enrol") {
       const options = await post("/console/enrol/options", { secret });
       if (!options.ok) return fail();
@@ -64,12 +89,14 @@ internal static class ConsoleScript
     }
   };
 
+  if (form) form.addEventListener("submit", (event) => { event.preventDefault(); button.click(); });
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "";
     try {
       await run(button.dataset.action);
     } catch {
+      if (fields) fields.disabled = !token;
       fail();
     } finally {
       button.disabled = false;

@@ -1,3 +1,5 @@
+using SaasBtp.Identity.Domain.Accounts;
+
 namespace SaasBtp.Identity.Features.Ports;
 
 /// <summary>
@@ -69,6 +71,15 @@ internal interface ISessionStore
     /// Whether the caller's session is active. False: it had ended, and the unit of work is to be rolled back.
     /// </returns>
     Task<bool> EndOthersAsync(SignedInPerson person, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends every session of <paramref name="account"/> for someone who is not signed in to it, an assisted recovery's
+    /// requester (TSK-9, BP002-AC-52), a sign-in whose code is not exchanged yet included: their tokens revoked, (f), then
+    /// their authorizations, (g).
+    /// </summary>
+    /// <param name="account">The account, whose row the caller holds <c>for update</c>: a sign-in, which creates a session, waits for it.</param>
+    /// <param name="cancellationToken">Cancels the ending.</param>
+    Task EndAllAsync(AccountId account, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

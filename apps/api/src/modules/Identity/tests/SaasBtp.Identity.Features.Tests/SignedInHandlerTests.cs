@@ -224,6 +224,8 @@ public sealed class SignedInHandlerTests
 
         public Task<bool> EndOthersAsync(SignedInPerson person, CancellationToken cancellationToken = default) => AnswerAsync("end others");
 
+        public Task EndAllAsync(AccountId account, CancellationToken cancellationToken = default) => AnswerAsync("end all");
+
         private Task<bool> AnswerAsync(string call)
         {
             Calls.Add(call);

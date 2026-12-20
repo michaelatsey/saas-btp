@@ -247,4 +247,6 @@ internal sealed class SignedInFakes(SignedInPerson person, string contact = Sign
     public Task<bool> EndAsync(SignedInPerson person, CancellationToken cancellationToken = default) => Task.FromResult(true);
 
     public Task<bool> EndOthersAsync(SignedInPerson person, CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+    public Task EndAllAsync(AccountId account, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

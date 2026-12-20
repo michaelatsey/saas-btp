@@ -125,7 +125,7 @@ internal sealed partial class RequestSignInCodeHandler(
     }
 
     /// <summary>Whether the provider did not, or could not, send the message: the code was never delivered.</summary>
-    private static bool IsDefinite(MicroKit.Result.IError error) =>
+    internal static bool IsDefinite(MicroKit.Result.IError error) =>
         error.Code == DeliveryErrors.Refused.Code
         || error.Code == DeliveryErrors.OffDestinationList.Code
         || error.Code == DeliveryErrors.NotConfigured.Code;

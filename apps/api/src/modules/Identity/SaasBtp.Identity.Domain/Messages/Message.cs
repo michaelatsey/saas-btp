@@ -183,7 +183,7 @@ public sealed class Message
         return kept.Append(Cut).ToString();
     }
 
-    private static string DateOf(DateTimeOffset at)
+    internal static string DateOf(DateTimeOffset at)
     {
         if (at == default)
             throw new ArgumentOutOfRangeException(nameof(at), at, "An instant cannot be default(DateTimeOffset).");

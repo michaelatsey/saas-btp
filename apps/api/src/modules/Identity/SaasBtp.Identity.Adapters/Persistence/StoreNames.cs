@@ -24,8 +24,9 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// (<c>0014__identity__create_factor.sql</c>), of its proofs and failed proofs
 /// (<c>0015__identity__create_factor_proofs.sql</c>), of the providers' delivery statuses
 /// (<c>0016__identity__create_delivery_statuses.sql</c>), of the recoveries, their removals, their waits
-/// and their notices' stop secrets (<c>0017__identity__create_recoveries.sql</c>) and of those notices' stop tries
-/// (<c>0018__identity__create_notice_stops.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
+/// and their notices' stop secrets (<c>0017__identity__create_recoveries.sql</c>), of those notices' stop tries
+/// (<c>0018__identity__create_notice_stops.sql</c>) and of the assisted requests, their recoveries' records and their waits
+/// (<c>0019__identity__create_assisted_recoveries.sql</c>), in <c>sql.md</c>'s conventions. ASP.NET Core
 /// Identity and OpenIddict map their entities under names of their own (<c>AspNetUsers</c>,
 /// <c>OpenIddictTokens</c>, PascalCase columns); this renames each table explicitly, and derives
 /// every column, key, foreign key and index name from it, so that a column the libraries add is
@@ -74,6 +75,9 @@ internal static class StoreNames
         [typeof(RecoveryWaitRecord)] = "recovery_waits",
         [typeof(NoticeStopSecretRecord)] = "notice_stop_secrets",
         [typeof(NoticeStopRecord)] = "notice_stops",
+        [typeof(AssistedRequestRecord)] = "assisted_requests",
+        [typeof(AssistedRecoveryRecord)] = "assisted_recovery_records",
+        [typeof(AssistedRecoveryWaitRecord)] = "assisted_recovery_waits",
     };
 
     /// <summary>

@@ -83,7 +83,7 @@ internal sealed class StopFromNoticeHandler(
     private async Task<StopPageAnswer?> StopAsync(
         StopNotice notice, Func<StopNotice, NoticeStop, CancellationToken, Task<StopPageAnswer?>> refusal, CancellationToken cancellationToken)
     {
-        await recoveries.HoldSelfServiceWaitAsync(notice.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await RecoveryEnding.HoldWaitAsync(recoveries, notice.RequesterContact, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         if (await stops.HoldAllAsync(notice, cancellationToken).ConfigureAwait(false) is not { } stop
             || !await accounts.HoldForChangeAsync(notice.Account, cancellationToken).ConfigureAwait(false)
             || await recoveries.FindPendingAsync(notice.Recovery, cancellationToken).ConfigureAwait(false) is not { } recovery)

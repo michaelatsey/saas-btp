@@ -20,6 +20,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/api/v1/operator",
         "/api/v1/sign-in/codes",
         "/api/v1/sign-in/stops",
+        "/assisted",
         "/check",
         "/connect/authorize",
         "/connect/token",
@@ -46,7 +47,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         ];
 
     /// <summary>The operator console's signed-in endpoints, which name its policy (ADR-ARCH-074 decision 8).</summary>
-    private static readonly string[] Console = ["/console", "/console/sign-out"];
+    private static readonly string[] Console = ["/console", "/console/assisted", "/console/sign-out"];
 
     /// <summary>A new endpoint that declares itself anonymous, or a person's that does, fails here.</summary>
     [Fact]
@@ -141,6 +142,9 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             (HttpMethod.Post, "/stop/notice", HttpStatusCode.BadRequest),
             (HttpMethod.Post, "/stop/code", HttpStatusCode.BadRequest),
             (HttpMethod.Post, "/stop", HttpStatusCode.BadRequest),
+            // The assisted requester's page, and its post with no body: never challenged (#286).
+            (HttpMethod.Get, "/assisted", HttpStatusCode.OK),
+            (HttpMethod.Post, "/assisted", HttpStatusCode.BadRequest),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
         ];

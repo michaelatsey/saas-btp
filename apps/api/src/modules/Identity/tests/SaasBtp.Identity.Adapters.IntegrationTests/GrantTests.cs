@@ -32,11 +32,14 @@ public sealed class GrantTests(IdentityDatabase database)
 
     /// <summary>
     /// The tables of <c>identity</c> a decision makes append-only, which <c>saasbtp_identity</c>
-    /// reads, inserts and deletes but does not update, each with the decision. None is append-only
-    /// today; the records of ADR-ARCH-050 decision 3 ("No row is updated, and none is deleted except
-    /// by the retention") are added here, with that decision, by the sub-issue that creates them.
+    /// reads, inserts and deletes but does not update, each with the decision: "No row is updated, and
+    /// none is deleted except by the retention" (#286).
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> AppendOnly = new Dictionary<string, string>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, string> AppendOnly = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["assisted_requests"] = "ADR-ARCH-050 decision 3",
+        ["assisted_recovery_records"] = "ADR-ARCH-050 decision 3",
+    };
 
     /// <summary>The commands <c>saasbtp_identity</c> runs on every table of <c>identity</c>.</summary>
     private static readonly string[] Commands = ["select", "insert", "update", "delete"];

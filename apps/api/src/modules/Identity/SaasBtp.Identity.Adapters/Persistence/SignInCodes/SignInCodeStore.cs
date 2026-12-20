@@ -88,9 +88,15 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
     /// signed-in code request (#276) runs it in its own recording, after the account and the session:
     /// <paramref name="onRefusal"/> runs on a refusal before the commit, before (h) for a contact refusal
     /// and as the only statement after (h) for the ceiling's, on the challenge's row already held.
+    /// <paramref name="withCode"/>, given the code's sending instant, adds to the change tracker what commits with the code
+    /// (the assisted request, #286): (h) is held, so it awaits nothing, and what it adds must insert without waiting on a lock.
     /// </summary>
     internal static async Task<CodeRecording> RecordInAsync(
-        IServiceProvider services, Contact contact, Func<CodeChallenge, CancellationToken, Task>? onRefusal, CancellationToken cancellationToken)
+        IServiceProvider services,
+        Contact contact,
+        Func<CodeChallenge, CancellationToken, Task>? onRefusal,
+        CancellationToken cancellationToken,
+        Action<DateTimeOffset>? withCode = null)
     {
         var ceiling = services.GetRequiredService<IDailyCeilingStore>();
         var challenge = await services.GetRequiredService<ICodeChallengeRepository>().HoldAsync(contact, cancellationToken).ConfigureAwait(false);
@@ -115,6 +121,7 @@ internal sealed class SignInCodeStore(IServiceScopeFactory scopes) : ISignInCode
                 }
 
                 var sent = IssueCodeHandler.Record(challenge, prepared, at, held.At);
+                withCode?.Invoke(challenge.Live!.SentAt);
                 await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(cancellationToken).ConfigureAwait(false);
                 await ceiling.CountHeldAsync(held, cancellationToken).ConfigureAwait(false);
                 return new CodeRecording.Recorded(sent.Code, prepared.Hash, challenge.Live!.SentAt);
