@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Counts the earlier attempts on an issue and checks them against attempts_per_issue in
-# .claude/run-bounds.json (issue #370), without AI, from GitHub:
+# run_bounds of the repository profile (issue #370, #460), without AI, from GitHub:
 #
 #   - a pull request of this repository, closed without merge, whose body closes the issue
 #     (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved #<issue>);
@@ -22,14 +22,14 @@
 #   attempts.sh --from <timeline.json> <comments.json> <issue>   reads saved JSON (tests)
 #
 # Exit 0 below the bound, 9 the bound is reached, 2 usage, unreadable bounds or a failed read.
-# RUN_BOUNDS_FILE overrides the bounds file, for tests.
+# AGENT_PROFILE overrides the repository profile (.claude/agent-profile.json), for tests.
 
 set -euo pipefail
 
 die() { echo "attempts: $1" >&2; exit 2; }
 
 REPO_ROOT="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
-BOUNDS="${RUN_BOUNDS_FILE:-$REPO_ROOT/.claude/run-bounds.json}"
+BOUNDS="${AGENT_PROFILE:-$REPO_ROOT/.claude/agent-profile.json}"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
 if [ "${1:-}" = "--from" ]; then
@@ -51,9 +51,9 @@ else
 fi
 case "$issue" in ''|*[!0-9]*) die "issue must be a number: $issue" ;; esac
 
-limit="$(jq -er '.attempts_per_issue | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
+limit="$(jq -er '.run_bounds.attempts_per_issue | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
   || die "cannot read a positive attempts_per_issue from $BOUNDS"
-free_moved="$(jq -er '.main_moved_free_stops_per_issue | select(type == "number" and . >= 0 and . == floor)' "$BOUNDS" 2>/dev/null)" \
+free_moved="$(jq -er '.run_bounds.main_moved_free_stops_per_issue | select(type == "number" and . >= 0 and . == floor)' "$BOUNDS" 2>/dev/null)" \
   || die "cannot read a non-negative integer main_moved_free_stops_per_issue from $BOUNDS"
 
 closed_prs="$(jq -r --arg repo "$repo" --arg n "$issue" '
@@ -87,5 +87,5 @@ prs=0; [ -n "$closed_prs" ] && prs=$(wc -w <<<"$closed_prs")
 total=$(( prs + stops ))
 base="$limit"; limit=$(( base + granted ))
 note=""; [ "$ignored" -eq 0 ] || note="; ignored grants: $ignored (not posted by the repository's owner, or malformed)"
-echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops; main-moved stops: $moved, not counted: $free (main_moved_free_stops_per_issue $free_moved in .claude/run-bounds.json)); limit $limit (attempts_per_issue $base in .claude/run-bounds.json, granted by the maintainer: $granted)$note"
+echo "attempts: $total on #$issue (pull requests closed without merge: $prs${closed_prs:+ ($closed_prs)}; declared stops: $stops; main-moved stops: $moved, not counted: $free (main_moved_free_stops_per_issue $free_moved in the repository profile)); limit $limit (attempts_per_issue $base in the repository profile, granted by the maintainer: $granted)$note"
 [ "$total" -lt "$limit" ] || exit 9

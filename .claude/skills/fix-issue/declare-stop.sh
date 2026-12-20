@@ -7,7 +7,7 @@
 #
 #   reason  attempts | duration | codex-review | review | reviewer-unavailable | main-moved
 #           | decision | failure
-#           attempts, duration and codex-review are the bounds of .claude/run-bounds.json;
+#           attempts, duration and codex-review are the run bounds of the repository profile;
 #           review is the review cap or a disagreement; reviewer-unavailable is a reviewer
 #           or its validator that could not run (review.sh exit 6 or 7, issue #445);
 #           main-moved is the rebase onto origin/main at step 9 stopped on a conflict, main

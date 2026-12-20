@@ -221,8 +221,8 @@ Do not merge. Report, in the pull request body and in the conversation:
 ## Bounds of a run
 
 A run is bounded by attempts per issue, by its duration and by the time of each call to
-the second reviewer. The values are in `.claude/run-bounds.json`, a protected path
-(ADR-ORG-009): never change it, nor any hook, to get past a bound. Nothing here reads the
+the second reviewer. The values are `run_bounds` in the repository profile
+(`.claude/agent-profile.json`), a protected path (ADR-ORG-009): never change it, nor any hook, to get past a bound. Nothing here reads the
 status line.
 
 - Attempts: step 1 counts, with `attempts.sh`, the pull requests closed without merge
@@ -250,7 +250,7 @@ issue, so that it counts as an attempt, unless its reason is `reviewer-unavailab
 for `review.sh` exit `6` or `7` (One cycle, item 4), the only stop that is not counted as
 an attempt besides `attempts` itself; `main-moved` for the rebase of step 9 stopped on a
 conflict, which counts as an attempt only beyond `main_moved_free_stops_per_issue` in
-`.claude/run-bounds.json` (issue #465); `review` for the review cap, a disagreement or a
+the repository profile (issue #465); `review` for the review cap, a disagreement or a
 reviewer that did not come back; `decision` for an open decision or a question only the
 maintainer or the client can answer; `failure` for anything else. `<value>` and `<limit>`
 are the bound's, or `-` when no bound is involved. `<what was done>` names the branch, the

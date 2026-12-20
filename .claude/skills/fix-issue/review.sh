@@ -61,7 +61,7 @@
 #       0 approve or block (read the verdict), 2 refused (a .codex/ entry, an unusable
 #       path, unreadable run bounds), 3 secret, 4 write, 5 invalid, 6 second reviewer
 #       unavailable, 7 validator failed, 8 the call exceeded minutes_per_codex_review
-#       (.claude/run-bounds.json, issue #370; RUN_BOUNDS_FILE overrides it, for tests),
+#       (run_bounds of the repository profile, issues #370 and #460; AGENT_PROFILE overrides it, for tests),
 #       9 the input holds a path of the repository (issue #381).
 #
 # Paths are resolved once, from the caller's directory. Every path this script writes or
@@ -74,7 +74,7 @@ set -euo pipefail
 
 REPO="$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)"
 SCHEMA=".claude-context/context/ai-os/review-output.schema.json"
-BOUNDS="${RUN_BOUNDS_FILE:-$REPO/.claude/run-bounds.json}"
+BOUNDS="${AGENT_PROFILE:-$REPO/.claude/agent-profile.json}"
 RUN_LOG="${RUN_LOG_DIR:-$REPO/.claude/logs/runs}/codex-calls.jsonl"
 
 die() { echo "review.sh: $2" >&2; exit "$1"; }
@@ -561,7 +561,7 @@ cmd_codex() {
   cmd_scan "$input" || return $?
 
   local minutes
-  minutes="$(jq -er '.minutes_per_codex_review | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
+  minutes="$(jq -er '.run_bounds.minutes_per_codex_review | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
     || die 2 "cannot read a positive minutes_per_codex_review from $BOUNDS"
 
   # The denied paths go to Codex as TOML keys, through -c only, never in the prompt. They

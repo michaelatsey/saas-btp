@@ -30,7 +30,7 @@ set -uo pipefail
 
 ROOT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 STATE="${RUN_LOG_DIR:-$ROOT/.claude/logs/runs}"
-BOUNDS="${RUN_BOUNDS_FILE:-$ROOT/.claude/run-bounds.json}"
+BOUNDS="${AGENT_PROFILE:-$ROOT/.claude/agent-profile.json}"
 ATTEMPTS="$(dirname "$(realpath "$0")")/../skills/fix-issue/attempts.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "run-record: jq is required" >&2; exit 1; }
@@ -180,7 +180,7 @@ case "$MODE" in
     # The limit attempts.sh applied, the maintainer's grants included (#388); the bounds
     # file's value only when attempts.sh gave no line.
     limit="$(sed -n 's/.*); limit \([0-9]*\) (.*/\1/p' <<<"$counted")"
-    [ -n "$limit" ] || limit="$(jq -r '.attempts_per_issue // empty' "$BOUNDS" 2>/dev/null)"
+    [ -n "$limit" ] || limit="$(jq -r '.run_bounds.attempts_per_issue // empty' "$BOUNDS" 2>/dev/null)"
     cstart="null"; base="assumed-zero"
     if [ -s "$STATE/$session.cost.json" ] && [ "$(jq -r '.cost_usd // empty' "$STATE/$session.cost.json")" != "" ]; then
       cstart="$(jq -r .cost_usd "$STATE/$session.cost.json")"; base="snapshot"

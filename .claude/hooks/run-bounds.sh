@@ -7,7 +7,8 @@
 #                                 lasted minutes_per_run, except the command that
 #                                 declares the stop (.claude/skills/fix-issue/declare-stop.sh)
 #
-# The limit comes from .claude/run-bounds.json (RUN_BOUNDS_FILE overrides it, for tests).
+# The limit comes from run_bounds of the repository profile, .claude/agent-profile.json
+# (AGENT_PROFILE overrides it, for tests).
 # The start of a run is kept per session in .claude/logs/runs/<session_id>.start, which git
 # ignores. Nothing here reads the status line.
 #
@@ -17,7 +18,7 @@
 set -uo pipefail
 
 ROOT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
-BOUNDS="${RUN_BOUNDS_FILE:-$ROOT/.claude/run-bounds.json}"
+BOUNDS="${AGENT_PROFILE:-$ROOT/.claude/agent-profile.json}"
 STATE="$ROOT/.claude/logs/runs"
 STOP_SCRIPT=".claude/skills/fix-issue/declare-stop.sh"
 
@@ -43,7 +44,7 @@ case "${1:-}" in
     exit 0
     ;;
   pre-tool-use)
-    limit="$(jq -er '.minutes_per_run | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
+    limit="$(jq -er '.run_bounds.minutes_per_run | select(type == "number" and . > 0)' "$BOUNDS" 2>/dev/null)" \
       || fail "cannot read a positive minutes_per_run from $BOUNDS"
     # A session whose SessionStart hook did not run is bounded from its first tool call.
     note_start
@@ -64,7 +65,7 @@ case "${1:-}" in
       exit 0
     fi
 
-    reason="Run bound reached: duration. This run has lasted $elapsed minutes; the limit is $limit minutes (minutes_per_run in .claude/run-bounds.json). Every tool call is now refused except one: declare the stop on the issue with $STOP_SCRIPT <issue> duration \"$elapsed min\" \"$limit min\" \"<what was done: branch, commits, pull request, last step reached>\". Then report the same in the conversation and stop."
+    reason="Run bound reached: duration. This run has lasted $elapsed minutes; the limit is $limit minutes (minutes_per_run in the repository profile). Every tool call is now refused except one: declare the stop on the issue with $STOP_SCRIPT <issue> duration \"$elapsed min\" \"$limit min\" \"<what was done: branch, commits, pull request, last step reached>\". Then report the same in the conversation and stop."
     jq -n --arg reason "$reason" --arg msg "Run bound reached: duration $elapsed min, limit $limit min. Tool calls are refused; the run declares its stop and stops." '{
       systemMessage: $msg,
       hookSpecificOutput: {
