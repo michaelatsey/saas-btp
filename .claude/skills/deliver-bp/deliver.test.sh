@@ -731,11 +731,17 @@ out() { # file verdict digest-hex [blocking-title]
 }
 # Issue #446: the review outputs built by out() follow the shared output schema, as the
 # reviewers' outputs must (review.sh check, without the breakdown's own agreement rules).
+# review.sh is the agent-delivery plugin's, called as agent-delivery-review: on the Bash tool's
+# PATH while the plugin is enabled, and on PATH in CI from a checkout of the pinned commit
+# (issue #460, ADR-ORG-016).
+REVIEW="$(command -v agent-delivery-review || true)"
+[ -n "$REVIEW" ] || ko "agent-delivery-review is on PATH (the agent-delivery plugin's bin/)"
+[ -n "$REVIEW" ] || REVIEW=false
 out "$W/schema-approve.json" approve "$(printf '%064d' 0)"
 out "$W/schema-block.json" block "$(printf '%064d' 0)" "A defect"
-bash "$REPO/plugins/agent-delivery/skills/fix-issue/review.sh" check "$W/schema-approve.json" > "$W/schema-approve.out" 2>&1
+"$REVIEW" check "$W/schema-approve.json" > "$W/schema-approve.out" 2>&1
 expect "out(): an approval follows the review output schema" 0 $?
-bash "$REPO/plugins/agent-delivery/skills/fix-issue/review.sh" check "$W/schema-block.json" > "$W/schema-block.out" 2>&1
+"$REVIEW" check "$W/schema-block.json" > "$W/schema-block.out" 2>&1
 expect "out(): a blocking review follows the review output schema" 0 $?
 xrun() { # name [create options...]  -> exit code in $rc, output in $W/<name>.out
   local name="$1"; shift
