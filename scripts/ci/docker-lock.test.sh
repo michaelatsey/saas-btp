@@ -14,6 +14,7 @@ command -v flock > /dev/null || { echo "flock is required to run these tests" >&
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2> /dev/null || true; rm -rf "$work"' EXIT
 export SAAS_BTP_DOCKER_LOCK="$work/docker.lock"
+export RUN_LOG_DIR="$work/runs"   # where the script records each workload (issue #494)
 pass=0; fail=0
 
 expect() { # name expected-exit actual-exit
@@ -78,6 +79,30 @@ ok "dotnet test got its arguments under the lock" 'grep -qF "dotnet: under the l
 
 # 7. usage: no command -> 2
 expect "no command" 2 "$(run)"
+
+# 8. each workload leaves one line: when, seconds waited and held, exit code, command (issue #494)
+export SAAS_BTP_DOCKER_LOCK="$work/record.lock"
+rm -rf "$RUN_LOG_DIR"
+before=$(date +%s)
+expect "a recorded workload" 3 "$(run bash -c 'sleep 1; exit 3')"
+rec="$RUN_LOG_DIR/docker-lock.jsonl"
+ok "one line recorded" '[ "$(wc -l < "$rec")" = 1 ]'
+ok "the line: command, exit, held at least 1 s, no wait" '[ "$(jq -r "[.command,.exit,(.held_s>=1),.waited_s]|join(\" \")" "$rec")" = "bash 3 true 0" ]'
+ok "the line: started when the script started" '[ "$(jq -r ".at_epoch >= $before" "$rec")" = true ]'
+flock "$SAAS_BTP_DOCKER_LOCK" sleep 2 &
+holder=$!; sleep 0.3
+expect "a workload that waited" 0 "$(run true)"
+wait "$holder" 2> /dev/null || true
+ok "the wait is recorded" '[ "$(tail -1 "$rec" | jq -r ".waited_s >= 1")" = true ]'
+# 9. a log that cannot be written never changes the exit code, nor stops the command
+rm -rf "$RUN_LOG_DIR"; printf 'not a directory\n' > "$RUN_LOG_DIR"
+expect "unwritable log" 4 "$(run bash -c 'exit 4')"
+rm -f "$RUN_LOG_DIR"
+# 10. outside a git work tree and without RUN_LOG_DIR, nothing is recorded and the command runs
+mkdir -p "$work/nogit"
+rc=0; ( cd "$work/nogit" && env -u RUN_LOG_DIR GIT_CEILING_DIRECTORIES="$work" bash "$LOCK_SH" true ) > "$work/out" 2>&1 || rc=$?
+expect "outside a work tree" 0 "$rc"
+ok "outside a work tree: no log" '[ ! -e "$work/nogit/.claude" ]'
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
