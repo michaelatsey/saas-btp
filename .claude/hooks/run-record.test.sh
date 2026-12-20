@@ -14,7 +14,7 @@ expect() { if [ "$2" = "$3" ]; then echo "PASS $1 (exit $3)"; pass=$((pass+1)); 
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 
 P="$W/dv2"; L="$W/runs"; G="$W/gh"; mkdir -p "$P" "$L" "$G/posts" "$W/bin"
-printf '{"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}\n' > "$W/bounds.json"
+printf '{"run_bounds": {"attempts_per_issue": 2, "main_moved_free_stops_per_issue": 2, "minutes_per_run": 180, "minutes_per_codex_review": 15}}\n' > "$W/bounds.json"
 echo '[]' > "$G/timeline.json"; echo '[]' > "$G/comments.json"
 # The stub answers the calls run-record.sh and attempts.sh make, from files in $G.
 cat > "$W/bin/gh" <<STUB
@@ -35,7 +35,7 @@ case "\$args" in
 esac
 STUB
 chmod +x "$W/bin/gh"
-rr() { CLAUDE_PROJECT_DIR="$P" RUN_LOG_DIR="$L" RUN_BOUNDS_FILE="$W/bounds.json" PATH="$W/bin:$PATH" bash "$RR" "$@"; }
+rr() { CLAUDE_PROJECT_DIR="$P" RUN_LOG_DIR="$L" AGENT_PROFILE="$W/bounds.json" PATH="$W/bin:$PATH" bash "$RR" "$@"; }
 runfile() { ls "$L"/run-*.json 2>/dev/null | grep -v published | head -1; }
 
 # 1. The status line writes the session's cost snapshot and prints a line
