@@ -95,6 +95,7 @@ outside_repo() {
 SECRET_PATTERNS=(
   'openai-key|(^|[^A-Za-z0-9_-])sk-(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}'
   'github-token|gh[pousr]_[A-Za-z0-9]{36,}'
+  'github-app-token|ghs_[0-9]+_[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+'
   'github-pat|github_pat_[A-Za-z0-9_]{22,}'
   'private-key|-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----'
   'jwt|eyJ[A-Za-z0-9_-]{10,}[.]eyJ[A-Za-z0-9_-]{10,}[.][A-Za-z0-9_-]{10,}'
