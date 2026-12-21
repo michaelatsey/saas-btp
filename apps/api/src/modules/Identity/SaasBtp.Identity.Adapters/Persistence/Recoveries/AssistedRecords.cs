@@ -41,12 +41,22 @@ internal sealed class AssistedRequestRecord
 
 /// <summary>
 /// A row of an assisted recovery's record (ADR-ARCH-050 decision 3), in <c>identity.assisted_recovery_records</c>,
-/// append-only: the request's, written with the recovery.
+/// append-only: the request's, written with the recovery, then its outcome's, written when it ends, which repeats the
+/// request's row with the outcome and its date (#287).
 /// </summary>
 internal sealed class AssistedRecoveryRecord
 {
-    /// <summary>The entry of the row written at the request, the one <c>ck_assisted_recovery_records__entry</c> admits.</summary>
+    /// <summary>The entry of the row written at the request.</summary>
     public const string Requested = "requested";
+
+    /// <summary>The entry of the outcome row of a recovery that took effect.</summary>
+    public const string TookEffect = "took_effect";
+
+    /// <summary>The entry of the outcome row of a recovery that did not take effect, or was deleted with its account.</summary>
+    public const string DidNotTakeEffect = "did_not_take_effect";
+
+    /// <summary>The entry of the outcome row of a recovery that was stopped.</summary>
+    public const string Stopped = "stopped";
 
     /// <summary>The row's UUIDv7.</summary>
     public Guid Id { get; set; }
@@ -72,7 +82,7 @@ internal sealed class AssistedRecoveryRecord
     /// <summary>The operator's account.</summary>
     public Guid OperatorId { get; set; }
 
-    /// <summary>When it was recorded, at offset zero.</summary>
+    /// <summary>When it was recorded, at offset zero: the request's instant, or the outcome's date.</summary>
     public DateTimeOffset RecordedAt { get; set; }
 
     /// <summary>The means it would replace, as JSON: <c>contacts</c>, each with its kind and value, and <c>factor</c>.</summary>

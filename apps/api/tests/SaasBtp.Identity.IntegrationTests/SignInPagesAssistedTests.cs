@@ -132,6 +132,184 @@ public sealed partial class SignInPagesTests
         Assert.Equal(HttpStatusCode.BadRequest, status);
     }
 
+    /// <summary>
+    /// BP002-AC-52, the effect (#287): Awa's account holds P1 only and owns her company. The assisted recovery naming P1 with
+    /// P2 takes effect once its delay has passed: signing in with P2 on the pages reaches her account, which holds P2 alone; P1
+    /// is told the recovery took effect; and the record holds its request and its outcome, dated at the effect.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_52_AfterTheDelayTheNewContactSignsInToTheSameAccount()
+    {
+        await using var run = await RunAsync(day: 1, month: 3);
+        var (p1, p2) = (Number("+2250759"), Number("+2250760"));
+        var account = await IdentityAccounts.SeedAsync(run.Superuser, DateTimeOffset.UtcNow, new SeededContact("phone", p1, p1));
+        await FoundCompanyAsync(run, account);
+        await AssistAsync(run, p1, p2);
+
+        await TakeEffectAsync(run);
+
+        Assert.Equal(account.ToString("D"), await SignInAsync(run, p2));
+        Assert.Equal([p2], await ReadAsync(run, "select value from identity.contacts where account_id = @id", ("id", account)));
+        Assert.Equal(["took_effect"], await ReadAsync(run, "select outcome from identity.recoveries where account_id = @id", ("id", account)));
+        Assert.Equal([$"recovery_took_effect|{p1}"], await ReadAsync(
+            run, "select kind || '|' || recipient_normalized_value from identity.notices where account_id = @id and recovery_id is null", ("id", account)));
+        Assert.Equal(["requested|false", "took_effect|true"], await RecordAsync(run, p2));
+    }
+
+    /// <summary>
+    /// INV-ACCESS-01 (contract.md §9): the access token of that sign-in names the account's <c>sub</c> from before the request,
+    /// and the profile, the company it owns and its membership, which Identity never writes, are as they were.
+    /// </summary>
+    [Fact]
+    public async Task INV_ACCESS_01_TheRecoveredAccountKeepsItsSubAndItsCompany()
+    {
+        await using var run = await RunAsync(day: 2, month: 3);
+        var (p1, p2) = (Number("+2250759"), Number("+2250760"));
+        var account = await IdentityAccounts.SeedAsync(run.Superuser, DateTimeOffset.UtcNow, new SeededContact("phone", p1, p1));
+        await FoundCompanyAsync(run, account);
+        var before = await AccessRowsAsync(run, account);
+        Assert.Equal(4, before.Count);
+        await AssistAsync(run, p1, p2);
+
+        await TakeEffectAsync(run);
+
+        Assert.Equal(account.ToString("D"), await SignInAsync(run, p2));
+        Assert.Equal(before, await AccessRowsAsync(run, account));
+    }
+
+    /// <summary>
+    /// BP002-AC-58, without a stop: P1 was given to someone else. Its new holder receives the assisted notice, and their correct
+    /// code signs nobody in during the delay. Nobody stops it: after the delay Awa signs in with P2 to her own account.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_58_TheNewHolderOfTheNumberIsRefusedAndAwaSignsInWithTheNewOne()
+    {
+        await using var run = await RunAsync(day: 3, month: 3);
+        var (p1, p2) = (Number("+2250759"), Number("+2250760"));
+        var account = await IdentityAccounts.SeedAsync(run.Superuser, DateTimeOffset.UtcNow, new SeededContact("phone", p1, p1));
+        await AssistAsync(run, p1, p2);
+
+        await ContactAdditionTests.Bench.UntilAsync(() => run.Stub.Sms.Any(sms => sms.To == p1));
+        Assert.Contains("l'opérateur a enregistré", Assert.Single(run.Stub.Sms, sms => sms.To == p1).Body!, StringComparison.Ordinal);
+        run.Clock.Advance(TimeSpan.FromDays(3));
+        var code = await run.RequestCodeAsync(p1);
+        var refused = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
+        Assert.Null(refused.Location);
+        Assert.Equal(0, await CountAsync(run, "select count(*) from identity.authorizations where subject = @id::text and status = 'valid'", account));
+
+        await TakeEffectAsync(run);
+
+        Assert.Equal(account.ToString("D"), await SignInAsync(run, p2));
+        Assert.Equal(["requested|false", "took_effect|true"], await RecordAsync(run, p2));
+    }
+
+    /// <summary>
+    /// BP002-AC-58, stopped: the new holder of P1 stops the recovery from the notice's link with the code sent to P1. The
+    /// recovery is stopped, Awa's account still holds P1 alone, and the record's outcome row says it was stopped.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_58_StoppedByTheNewHolderTheRecordSaysSo()
+    {
+        await using var run = await RunAsync(day: 4, month: 3);
+        var (p1, p2) = (Number("+2250759"), Number("+2250760"));
+        var account = await IdentityAccounts.SeedAsync(run.Superuser, DateTimeOffset.UtcNow, new SeededContact("phone", p1, p1));
+        await AssistAsync(run, p1, p2);
+        await ContactAdditionTests.Bench.UntilAsync(() => run.Stub.Sms.Any(sms => sms.To == p1));
+        var secret = StopLinkText().Match(Assert.Single(run.Stub.Sms, sms => sms.To == p1).Body!).Groups[1].Value;
+        run.Clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Equal("code_sent", await PostStopAsync(run, "/stop/code", new { secret }));
+        var stopCode = AssistedCode().Match(run.Stub.Sms.Last(sms => sms.To == p1).Body!).Value;
+        Assert.Equal("stopped", await PostStopAsync(run, "/stop", new { secret, code = stopCode }));
+
+        Assert.Equal(["stopped"], await ReadAsync(run, "select outcome from identity.recoveries where account_id = @id", ("id", account)));
+        Assert.Equal([p1], await ReadAsync(run, "select value from identity.contacts where account_id = @id", ("id", account)));
+        Assert.Equal(["requested|false", "stopped|true"], await RecordAsync(run, p2));
+    }
+
+    /// <summary>
+    /// Gives <paramref name="account"/> a profile that owns a company and is its member, as founding it does (BP-001), in one
+    /// statement so that the deferred keys between the company and its ownership hold at its commit.
+    /// </summary>
+    private static async Task FoundCompanyAsync(Run run, Guid account)
+    {
+        await using var connection = new NpgsqlConnection(run.Superuser);
+        await connection.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            """
+            with profile as (
+              insert into access.profiles (id, user_id, created_at, created_by, aggregate_version)
+              values (@profile, @user, now(), 'assisted-tests', 1) returning id),
+            ownership as (
+              insert into access.ownerships (id, profile_id, organization_id, created_at, created_by, aggregate_version)
+              select @ownership, id, @organization, now(), 'assisted-tests', 1 from profile returning id),
+            organization as (
+              insert into access.organizations (id, name, status, current_ownership_id, created_at, created_by, aggregate_version)
+              select @organization, 'Kouassi BTP', 'declared', id, now(), 'assisted-tests', 1 from ownership returning id)
+            insert into access.memberships (id, profile_id, organization_id, created_at, created_by, aggregate_version)
+            select @membership, profile.id, organization.id, now(), 'assisted-tests', 1 from profile, organization
+            """,
+            connection);
+        foreach (var (name, value) in new[] { ("profile", Guid.CreateVersion7()), ("user", account), ("ownership", Guid.CreateVersion7()), ("organization", Guid.CreateVersion7()), ("membership", Guid.CreateVersion7()) })
+            command.Parameters.AddWithValue(name, value);
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
+    /// <summary>Every column of the account's profile, of the company it owns, of its ownership and of its membership.</summary>
+    private static Task<List<string>> AccessRowsAsync(Run run, Guid account) =>
+        ReadAsync(
+            run,
+            """
+            select 'profile' || to_jsonb(p)::text from access.profiles p where p.user_id = @id
+            union all select 'ownership' || to_jsonb(o)::text from access.ownerships o join access.profiles p on p.id = o.profile_id where p.user_id = @id
+            union all select 'organization' || to_jsonb(g)::text from access.organizations g join access.ownerships o on o.id = g.current_ownership_id join access.profiles p on p.id = o.profile_id where p.user_id = @id
+            union all select 'membership' || to_jsonb(m)::text from access.memberships m join access.profiles p on p.id = m.profile_id where p.user_id = @id
+            order by 1
+            """,
+            ("id", account));
+
+    /// <summary>Moves the host's clock 7 days on, past the delay of a recovery asked since its start, and runs the module's scheduler once then.</summary>
+    private static async Task TakeEffectAsync(Run run)
+    {
+        run.Clock.Advance(TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
+        await SchedulerRuns.RunOnceAsync(run.Identity, run.Superuser, run.Clock.Now);
+    }
+
+    /// <summary>Signs in on the pages with <paramref name="contact"/>, in a browser of its own, and returns the token's <c>sub</c>.</summary>
+    private static async Task<string> SignInAsync(Run run, string contact)
+    {
+        var browser = new PagesBrowser(run.Client);
+        var signingIn = await run.RequestCodeAsync(contact, browser);
+        return await run.ExchangeAsync(Run.AssertRedirect(await browser.PostAsync(signingIn.Page.Fields("verify", ("code", signingIn.Code)))));
+    }
+
+    /// <summary>The entries of the assisted record whose new contact is <paramref name="added"/>, and whether each was recorded at the host's now.</summary>
+    private static Task<List<string>> RecordAsync(Run run, string added) =>
+        ReadAsync(
+            run,
+            "select entry || '|' || (recorded_at = @now)::text from identity.assisted_recovery_records where new_contact_value = @added order by recorded_at",
+            ("now", run.Clock.Now), ("added", added));
+
+    private static async Task<List<string>> ReadAsync(Run run, string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(run.Superuser);
+        await connection.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+            rows.Add(reader.GetString(0));
+        return rows;
+    }
+
+    private static async Task<string> PostStopAsync(Run run, string path, object body)
+    {
+        using var answer = await run.Client.PostAsync(new Uri(path, UriKind.Relative), JsonContent.Create(body), Token);
+        return JsonNode.Parse(await answer.Content.ReadAsStringAsync(Token))!["outcome"]!.GetValue<string>();
+    }
+
     private static string Number(string prefix) =>
         prefix + Random.Shared.Next(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 

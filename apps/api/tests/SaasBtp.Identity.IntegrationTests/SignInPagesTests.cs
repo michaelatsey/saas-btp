@@ -953,9 +953,10 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
     private static string Challenge(string verifier) => Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
-    private async Task<Run> RunAsync(int day, FailOnce? failure = null, bool messages = true, bool siteKey = true, Run? flowKeysOf = null)
+    private async Task<Run> RunAsync(
+        int day, FailOnce? failure = null, bool messages = true, bool siteKey = true, Run? flowKeysOf = null, int month = 1)
     {
-        var clock = new SignInCodeRequestTests.SettableClock(new DateTimeOffset(2027, 1, day, 10, 0, 0, TimeSpan.Zero));
+        var clock = new SignInCodeRequestTests.SettableClock(new DateTimeOffset(2027, month, day, 10, 0, 0, TimeSpan.Zero));
         var stub = await ProviderStub.StartAsync(Token);
         var host = new PagesHost(database.Identity, stub, clock, messages, failure, siteKey, flowKeysOf?.FlowKeys);
         var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
@@ -989,6 +990,9 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
         /// <summary>The database as its superuser, to read what the host wrote.</summary>
         public string Superuser => database.Superuser;
+
+        /// <summary>The database as the module's role, for the scheduler run outside the host.</summary>
+        public string Identity => database.Identity;
 
         public ProviderStub Stub => stub;
 

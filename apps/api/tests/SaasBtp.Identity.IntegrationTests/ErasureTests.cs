@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Time.Testing;
 using static SaasBtp.Identity.IntegrationTests.ContactAdditionTests;
 
 namespace SaasBtp.Identity.IntegrationTests;
@@ -155,42 +153,9 @@ public sealed class ErasureTests(ReadinessDatabase database) : IClassFixture<Rea
 
     /// <summary>
     /// Runs the module's scheduler once at the bench's time, on <paramref name="database"/>, every job in its order, and
-    /// returns once the last one has committed: a used factor proof seeded before the run, which that job erases, is gone.
+    /// returns once the last one has committed (<see cref="SchedulerRuns.RunOnceAsync"/>).
     /// </summary>
-    internal static async Task RunSchedulerAsync(ReadinessDatabase database, Bench bench)
-    {
-        var proof = Guid.CreateVersion7();
-        await bench.ExecuteAsync(
-            """
-            insert into identity.factor_proofs (id, account_id, session_id, operation, proved_at, used_at)
-            values (@id, @account, @id, 'removeFactor', @at, @at)
-            """,
-            ("id", proof), ("account", await bench.SeedAsync(Email())), ("at", bench.Clock.Now));
-
-        // The first run comes a minute after the start (Scheduler.Period).
-        var clock = new FakeTimeProvider(bench.Clock.Now - TimeSpan.FromMinutes(1));
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(clock);
-        services.AddIdentityModule(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:SaasBtp"] = database.Migrated.Database.IdentityConnectionString,
-                ["Contacts:Destinations:0"] = "+225",
-            })
-            .Build());
-        await using var provider = services.BuildServiceProvider();
-        var scheduler = Assert.Single(provider.GetServices<IHostedService>(), service => service.GetType().Name == "Scheduler");
-        await scheduler.StartAsync(Token);
-        try
-        {
-            clock.Advance(TimeSpan.FromMinutes(1));
-            await Bench.UntilAsync(async () => (await bench.ReadAsync(
-                "select id::text from identity.factor_proofs where id = @id", ("id", proof))).Count == 0);
-        }
-        finally
-        {
-            await scheduler.StopAsync(Token);
-        }
-    }
+    internal static Task RunSchedulerAsync(ReadinessDatabase database, Bench bench) =>
+        SchedulerRuns.RunOnceAsync(
+            database.Migrated.Database.IdentityConnectionString, database.Migrated.Database.SuperuserConnectionString, bench.Clock.Now);
 }
