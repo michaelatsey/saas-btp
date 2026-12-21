@@ -50,6 +50,20 @@ internal static class SignInPageTexts
     /// <summary>contract.md §7, « Contact held by another account » (BP002-AC-24, INV-ACCESS-10).</summary>
     public const string HeldByAnother = "Ce contact appartient déjà à un autre compte : il n'a pas été ajouté.";
 
+    /// <summary>
+    /// contract.md §7, « Contact suspended » (BP002-R10), with the offer to stop the recovery (#331). Its button, and the
+    /// answers after the stop, are the stop page's: <see cref="StopPage.StopPageTexts"/>.
+    /// </summary>
+    public const string Suspended =
+        "Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant.";
+
+    /// <summary>
+    /// contract.md §7, « Récupération déjà effectuée », as the sign-in pages show it after the stop at sign-in: without the
+    /// « le {date} » the stop page alone adds (<see cref="StopPage.StopPageTexts.TookEffect"/>).
+    /// </summary>
+    public const string TookEffect =
+        "Cette récupération a déjà pris effet. Si vous ne la reconnaissez pas, contactez l'opérateur au {tél} ou à {e-mail} pour la contester. Si vous n'avez plus aucun contact de ce compte, demandez-lui une récupération assistée.";
+
     public const string Add = "Ajouter";
 
     public const string Later = "Plus tard";

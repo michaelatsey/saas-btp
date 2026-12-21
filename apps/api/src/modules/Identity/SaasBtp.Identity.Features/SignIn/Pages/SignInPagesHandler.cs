@@ -7,14 +7,17 @@ using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
+using SaasBtp.Identity.Features.SignIn.StopRecovery;
 using SaasBtp.Identity.Features.SignIn.WithCode;
+using SaasBtp.Identity.Features.StopPage;
 
 namespace SaasBtp.Identity.Features.SignIn.Pages;
 
 /// <summary>
 /// The steps of the sign-in pages (#318; TSK-1, TSK-2; ADR-ARCH-059 decision 4; contract.md §3.1): the
 /// contact, the code request, the code, the creation question, then, right after a creation, the creation
-/// flow (#319, TSK-3, BP002-D2): the second contact offered, its code and its addition, or « Plus tard ».
+/// flow (#319, TSK-3, BP002-D2): the second contact offered, its code and its addition, or « Plus tard »; for a contact
+/// a pending recovery suspends, the offer to stop it, which the same code then stops (#331, TSK-7, BP002-R10).
 /// Every step is bound to the authorization request OpenIddict validated by the <c>flow</c> value, checked
 /// before anything else; the code step and the creation answer read the contact from that value only. The
 /// pages keep no state between steps.
@@ -32,6 +35,12 @@ namespace SaasBtp.Identity.Features.SignIn.Pages;
 /// code request and the addition are #276's handlers, through <see cref="ICreationContacts"/>; the redirect
 /// closes the creation flow (<see cref="IAuthorizationPass.CompleteCreationAsync"/>).
 /// </para>
+/// <para>
+/// The offer to stop (#331; contract.md §3.1 "Stop at sign-in") carries the code in a ticket bound to the flow, as the
+/// creation question does, and stops with the flow's contact and that code only, through the stop at sign-in's own
+/// handler (<see cref="ISignInStops"/>), which verifies the code again and signs nobody in. Once stopped, and when no
+/// recovery is left to stop, the contact step holds the contact with the stop page's texts, as contract.md §7 says.
+/// </para>
 /// </remarks>
 internal sealed partial class SignInPagesHandler(
     IAuthorizationPass pass,
@@ -41,6 +50,7 @@ internal sealed partial class SignInPagesHandler(
     ReadOperatorHandler operatorContact,
     ContactReader contacts,
     ICreationContacts creationContacts,
+    ISignInStops stops,
     TimeProvider clock,
     ILogger<SignInPagesHandler> logger)
 {
@@ -52,6 +62,9 @@ internal sealed partial class SignInPagesHandler(
     public const string ContactStep = "contact";
 
     public const string CreateStep = "create";
+
+    /// <summary>The offer to stop the recovery that suspends the flow's contact (#331): « Arrêter la récupération ».</summary>
+    public const string StopStep = "stop";
 
     /// <summary>The steps after a creation (#319): « Ajouter », a code for the second contact, its code, « Plus tard ».</summary>
     public const string AddStep = "add";
@@ -119,11 +132,15 @@ internal sealed partial class SignInPagesHandler(
         {
             case VerifyStep:
             case CreateStep:
+            case StopStep:
                 if (!flow.IsBound)
                     return new SignInPage.NoLongerValid();
-                return posted.Step == VerifyStep
-                    ? await VerifyAsync(flow, posted.Flow!, posted.Code, parameters, requestAborted).ConfigureAwait(false)
-                    : await CreateAsync(flow, posted, parameters, now, requestAborted).ConfigureAwait(false);
+                return posted.Step switch
+                {
+                    VerifyStep => await VerifyAsync(flow, posted.Flow!, posted.Code, parameters, now, requestAborted).ConfigureAwait(false),
+                    CreateStep => await CreateAsync(flow, posted, parameters, now, requestAborted).ConfigureAwait(false),
+                    _ => await StopAsync(flow, posted, parameters, now, requestAborted, hostStopped).ConfigureAwait(false),
+                };
 
             default:
                 // Past its first 30 minutes a bound flow accepts only the steps that use its code.
@@ -162,12 +179,11 @@ internal sealed partial class SignInPagesHandler(
     }
 
     private async Task<SignInPage> VerifyAsync(
-        SignInFlow flow, string flowValue, string? code, IReadOnlyList<KeyValuePair<string, string>> parameters, CancellationToken cancellationToken)
+        SignInFlow flow, string flowValue, string? code, IReadOnlyList<KeyValuePair<string, string>> parameters, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         var outcome = await pass.SignInAsync(flow.Contact!, code, flow.IssuedAt!.Value, CreationAnswer.None, cancellationToken).ConfigureAwait(false);
-        return outcome is SignInPass.Answered { Outcome: SignInWithCodeOutcome.CreationRequired }
-            ? new SignInPage.CreationQuestion(flowValue, protection.ProtectTicket(new SignInTicket(code!, clock.GetUtcNow()), flowValue), Masked(flow))
-            : Page(flow, flowValue, outcome, parameters);
+        return Answer(flow, flowValue, code, outcome, parameters, now);
     }
 
     private async Task<SignInPage> CreateAsync(
@@ -184,10 +200,54 @@ internal sealed partial class SignInPagesHandler(
             return new SignInPage.NoLongerValid();
 
         var outcome = await pass.SignInAsync(flow.Contact!, ticket.Code, flow.IssuedAt!.Value, answer, cancellationToken).ConfigureAwait(false);
-        return outcome is SignInPass.Answered { Outcome: SignInWithCodeOutcome.CreationRequired }
-            ? new SignInPage.CreationQuestion(posted.Flow!, protection.ProtectTicket(new SignInTicket(ticket.Code, now), posted.Flow!), Masked(flow))
-            : Page(flow, posted.Flow!, outcome, parameters);
+        return Answer(flow, posted.Flow!, ticket.Code, outcome, parameters, now);
     }
+
+    /// <summary>
+    /// The offer to stop (#331): the ticket read for this flow and within the code's lifetime, as the creation answer reads
+    /// it; then the stop at sign-in with the flow's contact and the ticket's code, in a unit of work of its own.
+    /// </summary>
+    private async Task<SignInPage> StopAsync(
+        SignInFlow flow, PostedStep posted, IReadOnlyList<KeyValuePair<string, string>> parameters, DateTimeOffset now,
+        CancellationToken requestAborted, CancellationToken hostStopped)
+    {
+        var ticket = protection.ReadTicket(posted.Ticket, posted.Flow!);
+        if (ticket is null || now - ticket.AskedAt >= SignInFlow.CodeLifetime || now < ticket.AskedAt)
+            return new SignInPage.NoLongerValid();
+
+        var outcome = await stops.StopAsync(flow.Contact!, ticket.Code, requestAborted, hostStopped).ConfigureAwait(false);
+        var unbound = protection.Protect(flow.Unbound(), parameters);
+        return outcome switch
+        {
+            StopRecoveryOutcome.Stopped => new SignInPage.Contact(unbound, new Notice(StopPageTexts.Stopped, null), flow.Contact),
+            StopRecoveryOutcome.NothingToStop => new SignInPage.Contact(unbound, new Notice(StopPageTexts.NothingToStop, null), flow.Contact),
+            StopRecoveryOutcome.AlreadyTookEffect => new SignInPage.TookEffect(unbound),
+            StopRecoveryOutcome.Wrong => new SignInPage.Code(posted.Flow!, new Notice(SignInPageTexts.WrongCode, null)),
+            StopRecoveryOutcome.Expired => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.ExpiredCode, null), flow.Contact),
+            StopRecoveryOutcome.Locked locked => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.Locked, locked.RetryAt), flow.Contact),
+
+            // The flow's contact and a ticket's code were read when the code was answered: only an altered value comes here.
+            StopRecoveryOutcome.Unusable => new SignInPage.NoLongerValid(),
+            _ => throw new InvalidOperationException($"A stop came to an outcome the pages do not answer: {outcome.GetType().Name}."),
+        };
+    }
+
+    /// <summary>
+    /// The page of a code's sign-in: the creation question and the offer to stop each carry the code in a ticket bound to
+    /// the flow, the code not used; any other outcome is <see cref="Page"/>'s.
+    /// </summary>
+    private SignInPage Answer(
+        SignInFlow flow, string flowValue, string? code, SignInPass outcome, IReadOnlyList<KeyValuePair<string, string>> parameters, DateTimeOffset now) =>
+        outcome switch
+        {
+            SignInPass.Answered { Outcome: SignInWithCodeOutcome.CreationRequired } =>
+                new SignInPage.CreationQuestion(flowValue, protection.ProtectTicket(new SignInTicket(code!, now), flowValue), Masked(flow)),
+
+            // Nobody is signed in and the code is not used (contract.md §3.1): the « Contact suspended » text and the offer.
+            SignInPass.Answered { Outcome: SignInWithCodeOutcome.Suspended } =>
+                new SignInPage.Suspended(flowValue, protection.ProtectTicket(new SignInTicket(code!, now), flowValue)),
+            _ => Page(flow, flowValue, outcome, parameters),
+        };
 
     /// <summary>
     /// A step after a creation (#319): the <c>created</c> value read for this flow and within its bound, the
@@ -311,8 +371,6 @@ internal sealed partial class SignInPagesHandler(
             SignInWithCodeOutcome.Wrong => new SignInPage.Code(flowValue, new Notice(SignInPageTexts.WrongCode, null)),
             SignInWithCodeOutcome.Expired => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.ExpiredCode, null), flow.Contact),
             SignInWithCodeOutcome.Locked locked => new SignInPage.Contact(unbound, new Notice(SignInPageTexts.Locked, locked.RetryAt), flow.Contact),
-            // Nobody is signed in. The text that says so and the offer to stop the recovery are #331's.
-            SignInWithCodeOutcome.Suspended => new SignInPage.Contact(unbound, null, flow.Contact),
             SignInWithCodeOutcome.Declined => new SignInPage.Declined(unbound, Masked(flow)),
             _ => throw new InvalidOperationException($"A sign-in came to an outcome the pages do not answer: {outcome.GetType().Name}."),
         };
@@ -364,6 +422,15 @@ internal abstract record SignInPage
 
     /// <summary>The alternatives after « Ne pas créer », and the way back to the contact step.</summary>
     internal sealed record Declined(string Flow, string MaskedContact) : SignInPage;
+
+    /// <summary>A contact a pending recovery suspends (#331): the « Contact suspended » text, the offer to stop it, with its ticket.</summary>
+    /// <param name="Flow">The bound flow value to post.</param>
+    /// <param name="Ticket">The ticket of the code entered, which the offer stops the recovery with.</param>
+    internal sealed record Suspended(string Flow, string Ticket) : SignInPage;
+
+    /// <summary>The offer came after the recovery took effect (#331): « Récupération déjà effectuée », and the way back to the contact step.</summary>
+    /// <param name="Flow">The unbound flow value to post.</param>
+    internal sealed record TookEffect(string Flow) : SignInPage;
 
     /// <summary>Right after a creation: the second contact offered, with « Ajouter » and « Plus tard » (#319).</summary>
     /// <param name="Flow">The flow value to post.</param>

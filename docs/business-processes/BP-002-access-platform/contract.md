@@ -213,10 +213,10 @@ Body: `contact`, `code`, the correct code the sign-in pages answered with the «
 
 | Status | When |
 |---|---|
-| 204 | The recovery that suspends the contact is stopped; the code used; the stop notified (BP002-R15) |
+| 204 | The recovery that suspends the contact is stopped; the code used; the stop notified (BP002-R15); the sign-in pages show the contact step, holding the contact, with « La récupération est arrêtée. Votre compte n'a pas changé. » of §7 |
 | 422, 410, 429 | Wrong, expired or replaced code, lock, the client address's limit on wrong codes (ADR-ARCH-076): as ADR-ARCH-057 decision 6, the same for every contact |
 | 409 | Correct code, and the recovery that suspended the contact has taken effect meanwhile: "The recovery has already taken effect."; the sign-in pages show « Récupération déjà effectuée » of §7 (TSK-7 Errors) |
-| 409 | Correct code, and no pending recovery suspends the contact otherwise: "There is no recovery to stop." |
+| 409 | Correct code, and no pending recovery suspends the contact otherwise: "There is no recovery to stop."; the code not used; the sign-in pages show the contact step, holding the contact, with « Il n'y a rien à arrêter. » of §7 |
 
 This path follows the contact's sign-in lock; the notice's stop page does not (ADR-ARCH-049
 decision 5).
@@ -549,7 +549,7 @@ d'arrêt à ce contact. Il fonctionne sans vous connecter, même si ce contact e
 | Contact locked (BP002-AC-16) | The sign-in pages | « Trop de codes incorrects. Réessayez après le {date}. » |
 | Sign-in request no longer valid (ADR-ARCH-059 decision 4) | The sign-in pages | « Cette demande de connexion n'est plus valable. Recommencez depuis l'application. » |
 | Every page | The sign-in pages | The code messages' sentence « L'opérateur ne vous demandera jamais un code : {tél}, {e-mail}. » Labels « Téléphone mobile ou adresse e-mail », « Code reçu »; buttons « Recevoir un code », « Valider », « Demander un nouveau code », « Utiliser un autre contact ». After « Ne pas créer », the creation question's two last sentences. |
-| Contact suspended (BP002-R10) | The sign-in pages | « Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant. » Button « Arrêter la récupération ». |
+| Contact suspended (BP002-R10) | The sign-in pages | « Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant. » Button « Arrêter la récupération ». After the stop at sign-in (§3.1), on the contact step holding the contact: stopped, « La récupération est arrêtée. Votre compte n'a pas changé. »; no recovery left to stop, « Il n'y a rien à arrêter. » |
 | Phone-only notice (BP002-D2), at creation and when the second contact is suggested | The sign-in pages at creation; both applications when the second contact is suggested again | « Votre compte n'a qu'un numéro de téléphone. Quiconque détient ce numéro peut se connecter à votre compte, et si vous le perdez, seule la récupération assistée par l'opérateur vous y ramènera. Ajoutez une adresse e-mail ou un second numéro. Vous pouvez aussi créer des codes de secours, qui ne dépendent d'aucun numéro. » |
 | Second contact offered (BP002-D2) | The sign-in pages at creation; both applications when it is suggested again | « Ajoutez un second contact : il vous permettra de récupérer votre compte si vous perdez le premier. » Buttons « Ajouter » and « Plus tard ». |
 | Adding a contact (BP002-R6) | The sign-in pages at creation; both applications | « N'ajoutez qu'un contact que vous seul contrôlez : quiconque le contrôle pourra se connecter à votre compte. N'ajoutez jamais le numéro d'un proche ou d'un collègue. » |
