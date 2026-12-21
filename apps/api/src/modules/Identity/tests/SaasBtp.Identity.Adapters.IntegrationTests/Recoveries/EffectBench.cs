@@ -48,10 +48,12 @@ internal sealed class EffectBench : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static async Task<EffectBench> StartAsync(IdentityDatabase database, Action<IServiceCollection>? configure = null)
+    /// <summary>Starts <see cref="NoticeBench"/>, its settings edited by <paramref name="edit"/>, the recoveries' tables emptied.</summary>
+    public static async Task<EffectBench> StartAsync(
+        IdentityDatabase database, Action<IServiceCollection>? configure = null, Action<Dictionary<string, string?>>? edit = null)
     {
         await IdentityDatabase.ExecuteAsync(database.Identity, "delete from identity.recoveries; delete from identity.recovery_waits");
-        return new EffectBench(database, await NoticeBench.StartAsync(database, configure: configure));
+        return new EffectBench(database, await NoticeBench.StartAsync(database, edit: edit, configure: configure));
     }
 
     /// <summary>Runs the effect job once, as a run of the scheduler runs it.</summary>

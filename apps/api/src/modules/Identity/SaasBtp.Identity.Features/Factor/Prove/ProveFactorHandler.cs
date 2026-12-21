@@ -3,6 +3,7 @@ using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Recoveries;
+using SaasBtp.Identity.Features.Contacts;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignedIn;
 
@@ -31,6 +32,15 @@ namespace SaasBtp.Identity.Features.Factor.Prove;
 /// wrong sign-in code that locks its contact is answered with the lock (<c>CodeChallenge</c>).
 /// </para>
 /// <para>
+/// The target of a <c>removeContact</c> proof may be a phone number whose country has left the destination list (#470):
+/// <see cref="ContactReader.Read"/> refuses it, but the account may still hold it, recorded before, and a proof sends
+/// nothing to its target. When every other field is usable, it is then read with <see cref="ContactReader.ReadHeld"/>.
+/// One the account does not hold is answered the 422 naming <c>target</c>, as <see cref="ContactReader.Read"/>'s
+/// refusal: read with no lock first in the unit of work, before the pending recovery (<see cref="RefusedByBodyAsync"/>),
+/// then again under the account's row, before the factor is read, so that no code is redeemed or counted for it. The
+/// target of every other operation, a new contact, is read with <see cref="ContactReader.Read"/> alone.
+/// </para>
+/// <para>
 /// No notice: a proof changes no means (contract.md §7 lists none). Every outcome is logged once by its class, never
 /// the code, the target or an account (contract.md §6).
 /// </para>
@@ -57,6 +67,7 @@ internal sealed partial class ProveFactorHandler(
 
     private FactorOperation _operation;
     private Contact? _target;
+    private bool _targetHeldOnly;
     private string? _code;
 
     /// <summary>Proves the factor with <paramref name="code"/> for <paramref name="operation"/> on <paramref name="target"/>.</summary>
@@ -88,6 +99,11 @@ internal sealed partial class ProveFactorHandler(
             else
             {
                 var reading = contacts.Read(target);
+
+                // A number off the list to remove may be held: whether it is, is read in the unit of work.
+                _targetHeldOnly = reading.IsFailure && named == FactorOperation.RemoveContact && FactorCode.IsWellFormed(code);
+                if (_targetHeldOnly)
+                    reading = contacts.ReadHeld(target);
                 if (reading.IsFailure)
                     fields.Add(TargetField);
                 else
@@ -110,12 +126,28 @@ internal sealed partial class ProveFactorHandler(
     protected override ProveFactorOutcome WhileRecoveryPending { get; } = new ProveFactorOutcome.RecoveryPending();
 
     /// <inheritdoc />
+    protected override async Task<ProveFactorOutcome?> RefusedByBodyAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        _targetHeldOnly && !await HeldContacts.HoldsAsync(Accounts, person.Account, _target!, cancellationToken).ConfigureAwait(false)
+            ? TargetNotUsable
+            : null;
+
+    /// <inheritdoc />
+    protected override bool WritesNothing(ProveFactorOutcome outcome) => outcome is ProveFactorOutcome.Unusable;
+
+    /// <summary>The 422 of a target that cannot be read, nothing else at fault.</summary>
+    private static ProveFactorOutcome TargetNotUsable => new ProveFactorOutcome.Unusable([TargetField]);
+
+    /// <inheritdoc />
     protected override async Task<bool> HoldAccountAsync(AccountId account, CancellationToken cancellationToken) =>
         await Accounts.HoldForChangeAsync(account, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     protected override async Task<ProveFactorOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
+        // Lost since the reading with no lock: answered as one the account never held, before the factor is read.
+        if (_targetHeldOnly && !await HeldContacts.HoldsUnderRowAsync(Accounts, person.Account, _target!, cancellationToken).ConfigureAwait(false))
+            return TargetNotUsable;
+
         if (await factors.RemainingAsync(person.Account, cancellationToken).ConfigureAwait(false) is null)
             return new ProveFactorOutcome.NoFactor();
 
