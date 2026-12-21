@@ -70,8 +70,8 @@ public sealed partial class MessageRenderingTests
     }
 
     /// <summary>
-    /// A contact outside GSM-7's basic set, a case section 7 does not state (reported, not settled
-    /// here): the renderer counts the text it renders, with the encoding it requires, and changes
+    /// A contact outside GSM-7's basic set, the case contract.md section 7 states and gives as its
+    /// example: the renderer counts the text it renders, with the encoding it requires, and changes
     /// nothing in it to fit.
     /// </summary>
     [Fact]

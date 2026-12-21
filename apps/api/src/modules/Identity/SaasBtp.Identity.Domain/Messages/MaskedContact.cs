@@ -23,8 +23,8 @@ namespace SaasBtp.Identity.Domain.Messages;
 /// The masking keeps the characters it shows, outside GSM-7 included. Such a contact makes an SMS
 /// UCS-2, and an extension character (a first character <c>{</c>, <c>|</c>, <c>}</c>, <c>~</c> or
 /// <c>^</c>, which an address may have) costs two septets: either can take an SMS past the count
-/// contract.md section 7 states, a case section 7 does not state. <see cref="SmsSegments"/> counts
-/// the text as it is rendered; nothing is changed to fit.
+/// contract.md section 7 gives, and section 7 states how such an SMS is sent and counted.
+/// <see cref="SmsSegments"/> counts the text as it is rendered; nothing is changed to fit.
 /// </para>
 /// </remarks>
 public sealed record MaskedContact : IValueObject

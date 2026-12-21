@@ -34,10 +34,9 @@ internal sealed class FakeCodeHasher : ICodeHasher
 }
 
 /// <summary>
-/// The delivery port's fake (BP-002 contract.md section 9: "Messages are delivered through a fake of
-/// the delivery port; the test reads what was sent, and to whom"): it records each send, the contact
-/// and the message, in order, and answers each with an identifier of its own (<c>fake-1</c>,
-/// <c>fake-2</c>, ...) or with the failure a test sets. What it recorded is read as sent with
+/// The delivery port's fake, through which the "Features" level delivers (BP-002 contract.md section
+/// 9): it records each send, the contact and the message, in order, and answers each with an
+/// identifier of its own (<c>fake-1</c>, <c>fake-2</c>, ...) or with the failure a test sets. What it recorded is read as sent with
 /// <see cref="Renderer"/>, on the settings of the test.
 /// </summary>
 internal sealed class FakeMessageDelivery : IMessageDelivery

@@ -345,8 +345,8 @@ public sealed class StartupRefusalTests
     }
 
     /// <summary>
-    /// The seam the host tests read what was sent through (BP-002 contract.md section 9, read as a fake
-    /// at the boundary): a Development host with both base addresses on a <see cref="ProviderStub"/>.
+    /// The seam the host tests read what was sent through (BP-002 contract.md section 9, the "Host
+    /// (identity)" level): a Development host with both base addresses on a <see cref="ProviderStub"/>.
     /// </summary>
     [Fact]
     public async Task InDevelopmentTheHostStartsWithTheProvidersOnALocalStub()

@@ -16,10 +16,10 @@ namespace SaasBtp.Testing;
 /// <summary>
 /// A local stub of the two providers of the identity service's delivery port (ADR-ARCH-045): an HTTP
 /// server on the loopback that answers Twilio's and Resend's send endpoints and records every request
-/// it receives, so that a test reads what was sent, and to whom (BP-002 contract.md section 9, read as
-/// a fake at the boundary). The identity host is pointed at it with
-/// <c>Delivery__Twilio__BaseAddress</c> and <c>Delivery__Resend__BaseAddress</c>, which it honours in
-/// Development only.
+/// it receives, so that a test reads what was sent, and to whom (BP-002 contract.md section 9: the
+/// "Integration" and "Host (identity)" levels deliver against it). The identity host is pointed at
+/// it with <c>Delivery__Twilio__BaseAddress</c> and <c>Delivery__Resend__BaseAddress</c>, which it
+/// honours in Development only.
 /// </summary>
 /// <remarks>
 /// By default it answers as the providers' documentation shapes a success, read on 2026-11-29: a
