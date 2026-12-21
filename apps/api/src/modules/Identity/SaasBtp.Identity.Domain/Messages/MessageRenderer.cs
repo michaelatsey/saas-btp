@@ -60,9 +60,9 @@ public sealed record RenderedEmail : IValueObject
 /// The SMS is the kind's text, each placeholder replaced by its value. Its segments are counted on
 /// the text rendered, with the encoding its characters require (<see cref="SmsSegments"/>): a text is
 /// never changed or cut to fit. Section 7's counts hold for every message at the maximums it states,
-/// in GSM-7's basic set; a contact or a configured value outside that set, a case section 7 does not
-/// state, makes the SMS UCS-2 (or longer, for an extension character), and its count is the one
-/// reported.
+/// in GSM-7's basic set; a contact or a configured value outside that set makes the SMS UCS-2 (or
+/// longer, for an extension character), and its count is the one reported, as section 7 states for
+/// such a value.
 /// </para>
 /// <para>
 /// The e-mail has the kind's subject; its body is the SMS text, then, for a notice of a pending
