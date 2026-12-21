@@ -281,10 +281,15 @@ internal sealed class NoticeBench : IAsyncDisposable
         Module.InUnitOfWorkAsync(services => services.GetRequiredService<INotices>().EndRecoveryAsync(recovery, TestContext.Current.CancellationToken));
 
     /// <summary>Deletes every row of the three tables, as <c>saasbtp_identity</c>.</summary>
-    public static Task<int> EmptyTablesAsync(IdentityDatabase database) =>
-        IdentityDatabase.ExecuteAsync(
+    public static async Task<int> EmptyTablesAsync(IdentityDatabase database)
+    {
+        // A dispute holds its notice (on delete restrict), and its policy keeps it from the identity role for 2 years: the
+        // superuser clears the disputes another test left (#288).
+        await IdentityDatabase.ExecuteAsync(database.Superuser, "delete from identity.dispute_records");
+        return await IdentityDatabase.ExecuteAsync(
             database.Identity,
             "delete from identity.notice_sends; delete from identity.notices; delete from identity.daily_notice_counts");
+    }
 
     /// <summary>Every notice, in ascending id, as the container's superuser.</summary>
     public async Task<List<NoticeRow>> NoticesAsync() =>

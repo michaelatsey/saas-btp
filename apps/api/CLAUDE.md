@@ -228,7 +228,10 @@ project in a deployment:
   state stays in its own cookie, so the anonymous options requests store nothing on the host. The passkeys'
   relying party is `Messages__IdentityOrigin`'s host; with the `Messages` group unset, every anonymous console
   endpoint answers 500 with no body and logs a Warning naming it, and `GET /console` and `POST /console/sign-out`
-  answer 401, since no sign-in can start.
+  answer 401, since no sign-in can start. Under the same cookie, `GET` and `POST /console/disputes` record a dispute
+  against the notice named by its recipient contact, subject and date (201 with the dispute's address, 404 when no
+  notice matches, 422 for a field), and `GET /console/disputes/{id}` reads the disputed account's notices and delivery
+  statuses, recipients masked (ADR-ARCH-081, #288).
 - The stop page (ADR-ARCH-049 decisions 3 and 4, ADR-ARCH-080, #284) is served at `GET /stop`, with its one script
   `GET /stop/page.js` and its JSON posts `POST /stop/notice`, `POST /stop/code` and `POST /stop`: anonymous,
   unversioned and absent from the OpenAPI document. A stop link carries its secret in the fragment, and the script
@@ -309,7 +312,9 @@ project in a deployment:
   `NoticeAlerts` e-mails the operator each notice given up and each UTC day above 200 SMS notices
   (ADR-ARCH-066), as the daily ceiling's alerts are sent; then they prune the past days' counts once none
   of their alerts is due; last, five jobs erase what no longer serves (ADR-ARCH-079, #406): the code
-  challenges, the recovery waits, the notices with their sends, secrets and statuses, the delivery statuses
+  challenges, the recovery waits, then, once `RecordRetention` has deleted the disputes, the assisted requests and
+  the finished assisted recoveries' records past their 2 years, 1,000 of each kind a pass, which the database's delete
+  policies alone admit (ADR-ARCH-081, #288), the notices with their sends, secrets and statuses, a disputed notice kept, the delivery statuses
   tied to no notice, and the factor proofs, factor failures and ended recoveries of the accounts, each batch
   `skip locked`, a row in use left to a later run. A job is
   added in the module with `AddScheduledJob`; one that calls a service outside the database, such as the

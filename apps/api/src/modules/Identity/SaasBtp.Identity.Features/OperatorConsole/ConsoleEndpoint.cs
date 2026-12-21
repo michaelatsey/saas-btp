@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 using SaasBtp.Identity.Features.CheckPage;
+using SaasBtp.Identity.Features.OperatorConsole.Disputes;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.Recoveries.Assisted;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
@@ -18,8 +19,8 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// The operator console's endpoints (ADR-ARCH-050 decision 2, ADR-ARCH-074), unversioned and absent from the
 /// OpenAPI document (ADR-ARCH-057 decision 9). The sign-in's and the enrolment's pages and posts and the
 /// console's script are anonymous (ADR-ARCH-057 decision 3, extended by ADR-ARCH-074); the shell, the
-/// assisted request's page and post (contract.md §3.4, #286) and the sign-out name the console's policy, and so its cookie
-/// scheme alone.
+/// assisted request's page and post (contract.md §3.4, #286), the dispute's page, post and read (contract.md §3.4, TSK-8,
+/// #288) and the sign-out name the console's policy, and so its cookie scheme alone.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -37,6 +38,12 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// <see cref="ConsoleNames.CheckClient"/> and that page's address is one of <c>CheckPage:ReturnUris</c>; without it the page
 /// answers 500 with no body and logs a Warning naming the setting. The post's answers are JSON, the French text the page
 /// shows: 202, 422 for a field that cannot be used, 403 for the check, 429 with <c>Retry-After</c>, 500 for a code not sent.
+/// </para>
+/// <para>
+/// A dispute's post answers JSON as well: 201 with the recorded dispute's page as <c>location</c>, 404 when no notice
+/// matches, nothing recorded, and 422 for a field that cannot be used. The read of a dispute answers 404 with no body for
+/// an id that is not a UUID or names no kept dispute. No dispute operation changes a means or a recovery: the handler
+/// writes the dispute record alone (ADR-ARCH-081).
 /// </para>
 /// </remarks>
 internal static partial class ConsoleEndpoint
@@ -56,6 +63,9 @@ internal static partial class ConsoleEndpoint
         endpoints.MapGet(ConsoleNames.Shell, ShellAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         endpoints.MapGet(ConsoleNames.Assisted, AssistedPageAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         endpoints.MapPost(ConsoleNames.Assisted, AssistedAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
+        endpoints.MapGet(ConsoleNames.Disputes, context => PageAsync(context, new ConsolePage.Dispute())).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
+        endpoints.MapPost(ConsoleNames.Disputes, DisputeAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
+        endpoints.MapGet(ConsoleNames.Disputes + "/{dispute}", DisputeReadAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         endpoints.MapPost(ConsoleNames.SignOut, SignOutAsync).RequireAuthorization(ConsoleNames.Policy).ExcludeFromDescription();
         return endpoints;
     }
@@ -107,11 +117,47 @@ internal static partial class ConsoleEndpoint
             return Results.Json(new AssistedAnswerBody(ConsolePageTexts.Of(answer)), contentType: "application/json", statusCode: StatusOf(answer));
         });
 
-    private static AssistedEntry? ReadEntry(string body)
+    private static Task DisputeAsync(HttpContext context) =>
+        PostAsync(context, async (services, body, aborted) =>
+        {
+            if (Read<DisputeEntryText>(body) is not { } entry)
+                return Results.BadRequest();
+
+            var answer = await services.GetRequiredService<RecordDisputeHandler>().RecordAsync(
+                entry, ConsolePrincipal.Account(context.User), aborted).ConfigureAwait(false);
+            return answer switch
+            {
+                RecordDisputeAnswer.Recorded recorded => Results.Json(
+                    new DisputeAnswerBody(ConsolePageTexts.Of(answer), $"{ConsoleNames.Disputes}/{recorded.Dispute:D}"),
+                    contentType: "application/json",
+                    statusCode: StatusCodes.Status201Created),
+                RecordDisputeAnswer.NoNoticeMatches => Results.Json(
+                    new DisputeAnswerBody(ConsolePageTexts.Of(answer), null), contentType: "application/json", statusCode: StatusCodes.Status404NotFound),
+                _ => Results.Json(
+                    new DisputeAnswerBody(ConsolePageTexts.Of(answer), null), contentType: "application/json", statusCode: StatusCodes.Status422UnprocessableEntity),
+            };
+        });
+
+    private static Task DisputeReadAsync(HttpContext context) =>
+        AnswerAsync(context, async (services, aborted) =>
+        {
+            if (!Guid.TryParseExact(context.Request.RouteValues["dispute"] as string, "D", out var dispute)
+                || await services.GetRequiredService<IDisputeStore>().ReadAsync(dispute, aborted).ConfigureAwait(false) is not { } view)
+            {
+                return Results.NotFound();
+            }
+
+            return await RenderAsync(services, new ConsolePage.DisputeRead(view)).ConfigureAwait(false);
+        });
+
+    private static AssistedEntry? ReadEntry(string body) => Read<AssistedEntry>(body);
+
+    private static T? Read<T>(string body)
+        where T : class
     {
         try
         {
-            return JsonSerializer.Deserialize<AssistedEntry>(body, JsonSerializerOptions.Web);
+            return JsonSerializer.Deserialize<T>(body, JsonSerializerOptions.Web);
         }
         catch (JsonException)
         {
@@ -214,6 +260,11 @@ internal static partial class ConsoleEndpoint
 
     private static ILogger LoggerOf(IServiceProvider services) =>
         services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ConsoleEndpoint).FullName!);
+
+    /// <summary>The answer to a dispute's post.</summary>
+    /// <param name="Text">The text the page shows, in French.</param>
+    /// <param name="Location">The recorded dispute's page, when it was recorded.</param>
+    internal sealed record DisputeAnswerBody(string Text, string? Location);
 
     /// <summary>The answer to an assisted request.</summary>
     /// <param name="Text">The text the page shows, in French.</param>

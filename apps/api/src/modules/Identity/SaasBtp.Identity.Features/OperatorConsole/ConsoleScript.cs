@@ -6,7 +6,8 @@ namespace SaasBtp.Identity.Features.OperatorConsole;
 /// The operator console's one script (ADR-ARCH-074 decision 7), served from the host's origin at
 /// <see cref="ConsoleNames.Script"/>: WebAuthn is reachable from script only. It reads the enrolment secret from
 /// the fragment and drops it from the address, and posts the ceremonies' JSON to the console's endpoints. On the assisted
-/// request's page (#286) the fragment holds the check page's token instead, posted once with the fields.
+/// request's page (#286) the fragment holds the check page's token instead, posted once with the fields. On the dispute's
+/// page (#288) it posts the fields, needing no token since a dispute sends nothing, and opens the recorded dispute.
 /// </summary>
 internal static class ConsoleScript
 {
@@ -32,6 +33,9 @@ internal static class ConsoleScript
   let token = form ? new URLSearchParams(secret).get("token") || "" : "";
   const fields = document.getElementById("assisted-fields");
   if (fields) fields.disabled = !token;
+
+  // The dispute's page: its fields are posted as they are; a recorded dispute is opened.
+  const dispute = document.getElementById("dispute-form");
 
   const post = (path, body) => fetch(path, {
     method: "POST",
@@ -77,6 +81,22 @@ internal static class ConsoleScript
       if (answer.ok) form.reset();
       return;
     }
+    if (action === "dispute") {
+      if (!dispute.reportValidity()) return;
+      const answer = await post("/console/disputes", {
+        contact: dispute.elements.contact.value,
+        subject: dispute.elements.subject.value,
+        date: dispute.elements.date.value,
+        reported: dispute.elements.reported.value,
+        path: dispute.elements.path.value,
+      });
+      const type = answer.headers.get("Content-Type") || "";
+      if (!type.startsWith("application/json")) return fail();
+      const body = await answer.json();
+      status.textContent = body.text;
+      if (answer.status === 201 && body.location) location.assign(body.location);
+      return;
+    }
     if (action === "enrol") {
       const options = await post("/console/enrol/options", { secret });
       if (!options.ok) return fail();
@@ -90,6 +110,7 @@ internal static class ConsoleScript
   };
 
   if (form) form.addEventListener("submit", (event) => { event.preventDefault(); button.click(); });
+  if (dispute) dispute.addEventListener("submit", (event) => { event.preventDefault(); button.click(); });
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "";

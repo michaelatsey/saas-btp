@@ -203,7 +203,8 @@ public sealed class IdentityModuleTests
     /// With a connection string, the module registers its scheduler as the one hosted service of that
     /// type, and its jobs in order: the revocation of the authorizations whose code was never exchanged
     /// (#272), the OpenIddict pruning and the Turnstile one (contract.md §5, #266), the daily ceiling's alerts,
-    /// the recoveries' effects (#282), the notices' retries and alerts (#275), then the past days' counts (ADR-ARCH-062, #269); without one,
+    /// the recoveries' effects (#282), the notices' retries and alerts (#275), the past days' counts (ADR-ARCH-062, #269), then the erasures (ADR-ARCH-079), the
+    /// records' retention right before the notices' erasure (ADR-ARCH-081); without one,
     /// neither, since a job runs in a unit of work. The identity host does not call
     /// the entry point while it generates its OpenAPI document (<c>Program.cs</c>), so the scheduler is
     /// not registered then either.
@@ -220,7 +221,8 @@ public sealed class IdentityModuleTests
                 nameof(Jobs.UnredeemedAuthorizationRevocation), nameof(Jobs.OpenIddictPruning),
                 nameof(Jobs.TurnstileTokenPruning), nameof(Jobs.DailyCeilingAlerts), nameof(Jobs.RecoveryEffects),
                 nameof(NoticeJobs.NoticeRetries), nameof(NoticeJobs.NoticeAlerts), nameof(Jobs.DailyCountPruning),
-                nameof(Jobs.CodeChallengeErasureJob), nameof(Jobs.RecoveryWaitErasureJob), nameof(Jobs.NoticeErasureJob),
+                nameof(Jobs.CodeChallengeErasureJob), nameof(Jobs.RecoveryWaitErasureJob), nameof(Jobs.RecordRetentionJob),
+                nameof(Jobs.NoticeErasureJob),
                 nameof(Jobs.DeliveryStatusErasureJob), nameof(Jobs.AccountRecordErasureJob),
             ],
             withDatabase.Select(service => service.ImplementationInstance).OfType<Jobs.ScheduledJob>().Select(job => job.Name));

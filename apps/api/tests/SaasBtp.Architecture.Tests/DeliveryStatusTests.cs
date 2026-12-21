@@ -9,7 +9,9 @@ namespace SaasBtp.Architecture.Tests;
 /// every module and host assembly, through ArchUnitNET, show that only the writer's own types reach the status's
 /// record, its store and its port, that both declare no method but the insert, and that only the erasures reach the
 /// type that deletes statuses, whose methods return a row count alone; and the Identity module's C# sources name the
-/// table in no statement but that insert and those two deletes (ADR-ARCH-079 decision 3).
+/// table in no statement but that insert, those two deletes (ADR-ARCH-079 decision 3) and the console's read of a
+/// disputed account's statuses, which shows them to the operator and decides no answer (ADR-ARCH-050 decision 2,
+/// ADR-ARCH-081).
 /// </summary>
 public sealed class DeliveryStatusTests
 {
@@ -49,6 +51,9 @@ public sealed class DeliveryStatusTests
         "SaasBtp.Identity.Adapters.Scheduling.DeliveryStatusErasureJob",
         "SaasBtp.Identity.Adapters.IdentityModule",
     ];
+
+    /// <summary>The one line of the dispute store's source that may name the table: the console's read, once (ADR-ARCH-081).</summary>
+    private const string DisputeReadLine = $"join identity.{Table} as status";
 
     /// <summary>The lines of the erasure's source that may name the table, each once: its two deletes and the pick of the second's batch.</summary>
     private static readonly string[] ErasureLines =
@@ -130,8 +135,9 @@ public sealed class DeliveryStatusTests
 
     /// <summary>
     /// Outside comments, the API's sources, every module and host, the identity host's own SQL included, name the
-    /// table only as <c>StoreNames</c> names it, in the store's one statement, an insert, and in the erasure's two
-    /// deletes: no other SQL text reads it. Test sources are not scanned.
+    /// table only as <c>StoreNames</c> names it, in the store's one statement, an insert, in the erasure's two
+    /// deletes, and in the console's read of a disputed account (ADR-ARCH-081): no other SQL text reads it. Test sources
+    /// are not scanned.
     /// </summary>
     [Fact]
     public void NoStatementButTheStoresInsertAndTheErasuresDeletesNamesTheTable()
@@ -140,6 +146,7 @@ public sealed class DeliveryStatusTests
         var separator = Path.DirectorySeparatorChar;
         var breaches = new List<string>();
         var inserts = 0;
+        var reads = 0;
         var erasures = new List<string>();
         foreach (var file in Solution.SourceFiles("*.cs").Where(file => file.StartsWith(directory, StringComparison.Ordinal)
             && !file.Contains($"{separator}tests{separator}", StringComparison.Ordinal)))
@@ -159,11 +166,14 @@ public sealed class DeliveryStatusTests
                     case "DeliveryStatusStore.cs" when code.Contains($"insert into identity.{Table} ", StringComparison.Ordinal):
                         inserts++;
                         break;
+                    case "DisputeStore.cs" when code.TrimEnd() == DisputeReadLine:
+                        reads++;
+                        break;
                     case "DeliveryStatusErasure.cs" when ErasureLines.Contains(code.TrimEnd(), StringComparer.Ordinal):
                         erasures.Add(code.TrimEnd());
                         break;
                     default:
-                        breaches.Add($"{place} names {Table} outside the store's insert and the erasure's deletes");
+                        breaches.Add($"{place} names {Table} outside the store's insert, the erasure's deletes and the console's read");
                         break;
                 }
             }
@@ -171,6 +181,8 @@ public sealed class DeliveryStatusTests
 
         if (inserts != 1)
             breaches.Add($"the store has {inserts} insert(s) into identity.{Table}, not one");
+        if (reads != 1)
+            breaches.Add($"the dispute store reads identity.{Table} in {reads} line(s), not one");
         if (!erasures.Order(StringComparer.Ordinal).SequenceEqual(ErasureLines.Order(StringComparer.Ordinal)))
             breaches.Add($"the erasure names identity.{Table} in {erasures.Count} line(s), not once in each of the {ErasureLines.Length} it may");
         Breaches.None(breaches);

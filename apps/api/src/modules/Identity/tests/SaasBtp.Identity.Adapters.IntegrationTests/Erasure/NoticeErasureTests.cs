@@ -1,4 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
+using SaasBtp.Identity.Adapters.Persistence;
 using SaasBtp.Identity.Adapters.IntegrationTests.Notices;
 using SaasBtp.Identity.Adapters.IntegrationTests.OpenIddictStores;
 using SaasBtp.Identity.Adapters.IntegrationTests.Scheduling;
@@ -12,7 +16,8 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests.Erasure;
 /// The erasure of the notices and of the delivery statuses (#406, ADR-ARCH-079 decisions 2 and 3): a notice is deleted
 /// 90 days after it was sent, given up or its recovery ended, the latest, with its recipient, its sends, its stop
 /// secrets and the statuses tied to it; one still due, whose alert is to be sent, whose recovery is pending or that a
-/// claim holds is kept; a status tied to no kept notice goes 90 days after it was received.
+/// claim holds is kept, as is one a kept dispute refers to (#288); a status tied to no kept notice goes 90 days after it was
+/// received.
 /// </summary>
 [Collection(Erasures.Name)]
 public sealed class NoticeErasureTests(IdentityDatabase database)
@@ -138,6 +143,145 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
         Assert.Equal(2, transactions.Started);
     }
 
+    /// <summary>A notice past its 90 days that a kept dispute refers to is kept, with all it holds (ADR-ARCH-079 decision 2, #288).</summary>
+    [Fact]
+    public async Task ADR_ARCH_079_Decision2_ANoticeAKeptDisputeRefersToIsKeptWithAllItHolds()
+    {
+        var notice = await InsertAsync(new Row(SentAt: Over));
+        await InsertDisputeAsync(notice.Id);
+
+        await RunAsync();
+
+        Assert.Equal(["notice", "secret", "send", "status", "stop"], await HeldAsync(notice));
+    }
+
+    /// <summary>
+    /// A dispute that the pick did not see, written once the pick had locked the batch and before the batch is erased,
+    /// keeps its notice: the erasure reads the disputes again in a statement of its own after the pick, and erases the
+    /// batch's other notices (ADR-ARCH-081). The dispute is written in the erasure's own transaction, the one place a
+    /// dispute can be written between the pick and the erasure once the pick holds the notice's row; without the second
+    /// read, the notice's delete would fail on the dispute's foreign key and erase nothing.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_081_ADisputeThePickDidNotSeeKeepsItsNoticeAndTheBatchsOthersAreErased()
+    {
+        var disputed = await InsertAsync(new Row(SentAt: Over));
+        var other = await InsertAsync(new Row(SentAt: Over));
+        await using var module = SchedulerHarness.Module(database.Identity, new FakeTimeProvider(At));
+
+        var erased = await module.InUnitOfWorkAsync(async services =>
+        {
+            var erasure = services.GetRequiredService<NoticeErasure>();
+            var picked = await erasure.PickAsync(TestContext.Current.CancellationToken);
+            Assert.Contains(disputed.Id, picked);
+            Assert.Contains(other.Id, picked);
+            await services.GetRequiredService<IdentityStoreDbContext>().Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                insert into identity.dispute_records (id, notice_id, reported, path, operator_id, recorded_at)
+                values ({Guid.CreateVersion7()}, {disputed.Id}, 'Inconnu', 'remove_contact', {Guid.CreateVersion7()}, {At})
+                """,
+                TestContext.Current.CancellationToken);
+            return await erasure.ErasePickedAsync(picked, TestContext.Current.CancellationToken);
+        });
+
+        Assert.True(erased >= 1);
+        Assert.Equal(["notice", "secret", "send", "status", "stop"], await HeldAsync(disputed));
+        Assert.Equal([], await HeldAsync(other));
+    }
+
+    /// <summary>
+    /// The race itself, on two connections (ADR-ARCH-081 decision 8): the erasure's pick takes its snapshot, a dispute of
+    /// one of its notices is committed by another transaction before the pick locks that notice, and the pick, which did
+    /// not see that dispute, locks and returns the notice; the erasure's second read sees the dispute, keeps the notice with
+    /// all it holds, and erases the batch's other notice. The pick is held inside that window by a gate of this test alone:
+    /// a restrictive row level security policy, for select, on <c>identity.notices</c>, whose function waits, on the
+    /// disputed notice's row only, for an advisory lock the test holds. A policy's qualifier is evaluated on a row the scan
+    /// reads, so after the statement's snapshot and before the row is locked. The notice is returned by the pick, so it was
+    /// not skipped as a locked row: its protection is the second read's.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_081_ADisputeCommittedBetweenThePicksSnapshotAndItsLockKeepsItsNotice()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var disputed = await InsertAsync(new Row(SentAt: Over));
+        var other = await InsertAsync(new Row(SentAt: Over));
+        const long gateKey = 288_081;
+        await IdentityDatabase.ExecuteAsync(
+            database.Superuser,
+            $$"""
+            create schema erasure_gate;
+            grant usage on schema erasure_gate to saasbtp_identity;
+            create function erasure_gate.pass(notice uuid) returns boolean language plpgsql volatile as $gate$
+            begin
+              if notice = '{{disputed.Id:D}}'::uuid then
+                perform pg_advisory_xact_lock_shared({{gateKey}});
+              end if;
+              return true;
+            end
+            $gate$;
+            grant execute on function erasure_gate.pass(uuid) to saasbtp_identity;
+            create policy notices__erasure_gate on identity.notices as restrictive for select to saasbtp_identity
+              using (erasure_gate.pass(id));
+            """);
+        try
+        {
+            await using var holder = new NpgsqlConnection(database.Superuser);
+            await holder.OpenAsync(token);
+            await using (var hold = new NpgsqlCommand($"select pg_advisory_lock({gateKey})", holder))
+                await hold.ExecuteNonQueryAsync(token);
+
+            await using var module = SchedulerHarness.Module(database.Identity, new FakeTimeProvider(At));
+            var erasure = module.InUnitOfWorkAsync(async services =>
+            {
+                var notices = services.GetRequiredService<NoticeErasure>();
+                var picked = await notices.PickAsync(token);
+                return (Picked: picked, Erased: await notices.ErasePickedAsync(picked, token));
+            });
+
+            await UntilAsync(async () => (await database.ReadAsSuperuserAsync(
+                "select count(*)::text from pg_locks where locktype = 'advisory' and objid::bigint = @key and not granted",
+                ("key", (long)gateKey))).Single() == "1", token);
+            Assert.False(erasure.IsCompleted);
+            await InsertDisputeAsync(disputed.Id).WaitAsync(TimeSpan.FromSeconds(30), token);
+            await using (var release = new NpgsqlCommand($"select pg_advisory_unlock({gateKey})", holder))
+                await release.ExecuteNonQueryAsync(token);
+            var (picked, erased) = await erasure.WaitAsync(TimeSpan.FromSeconds(30), token);
+
+            Assert.Contains(disputed.Id, picked);
+            Assert.Contains(other.Id, picked);
+            Assert.True(erased >= 1);
+            Assert.Equal(["notice", "secret", "send", "status", "stop"], await HeldAsync(disputed));
+            Assert.Equal([], await HeldAsync(other));
+        }
+        finally
+        {
+            await IdentityDatabase.ExecuteAsync(
+                database.Superuser,
+                "drop policy if exists notices__erasure_gate on identity.notices; drop schema if exists erasure_gate cascade;");
+        }
+    }
+
+    /// <summary>A dispute's insert for a notice already erased fails on its foreign key: it refers to nothing.</summary>
+    [Fact]
+    public async Task ADR_ARCH_079_Decision2_ADisputeOfAnErasedNoticeIsRefused()
+    {
+        var notice = await InsertAsync(new Row(SentAt: Over));
+        await RunAsync();
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => InsertDisputeAsync(notice.Id));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, refused.SqlState);
+    }
+
+    private Task<int> InsertDisputeAsync(Guid notice) =>
+        IdentityDatabase.ExecuteAsync(
+            database.Identity,
+            """
+            insert into identity.dispute_records (id, notice_id, reported, path, operator_id, recorded_at)
+            values (@id, @notice, 'Inconnu', 'remove_contact', @operator, now())
+            """,
+            ("id", Guid.CreateVersion7()), ("notice", notice), ("operator", Guid.CreateVersion7()));
+
     private static Dictionary<string, Row> Cases(bool erased) => erased
         ? new()
         {
@@ -163,6 +307,14 @@ public sealed class NoticeErasureTests(IdentityDatabase database)
             ["a running claim"] = new(SentAt: Over, ClaimedUntil: At.AddMicroseconds(1)),
             ["a running claim of its alert"] = new(GaveUpAt: Earlier, SentAt: Over, AlertClaimedUntil: At.AddMicroseconds(1)),
         };
+
+    private static async Task UntilAsync(Func<Task<bool>> condition, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!await condition())
+            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+    }
 
     /// <summary>One run of the two jobs, at <see cref="At"/>.</summary>
     private async Task RunAsync()

@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -329,8 +329,14 @@ Served by the identity host on HTTPS, signed in with a passkey and the console's
     pending on it (BP002-R12) and the assisted limit is not reached does a pending recovery begin:
     every means of that account suspended, every session ended, every contact notified.
 - The console then shows the operator one outcome, whatever account exists (BP002-AC-56).
-- **Record a dispute** (TSK-8), and read the notices and delivery statuses of the account a
-  recorded dispute's notice names, and of no other.
+- **Record a dispute** (TSK-8, ADR-ARCH-081): the operator enters the contact that received the
+  notice, its subject, chosen among the e-mail subjects of section 7, the date it shows, what the
+  person reports, and the path the person is directed to (remove the contact, recover alone, or
+  recover with the operator's help). The dispute is recorded against that contact's latest
+  matching notice, with the operator and the time; if none matches, the console answers « Aucun
+  avis ne correspond à ce contact, cet objet et cette date. Rien n'a été enregistré. » and records
+  nothing. Nothing of an account is shown before. Once it is recorded, the console reads the notices
+  and delivery statuses of the account that notice names, their recipients masked, and of no other.
 
 The console cannot add, remove or confirm a means, nor stop or speed up a recovery.
 
@@ -407,8 +413,10 @@ reading it. The proof compares whole responses with and without an account (ADR-
   identity host, in its single instance (ADR-ARCH-055 decision 4), runs every minute. Each run takes
   each recovery past its delay in a transaction of its own, under the order of ADR-ARCH-057 decision
   5; an effect that already ended, or a lock timeout (ADR-ARCH-054 decision 3), leaves it to the next
-  run, so a run is idempotent. The same service retries notices, deletes records past retention
-  (ADR-ARCH-050 decision 4), erases the code challenges, notices, delivery statuses, factor proofs,
+  run, so a run is idempotent. The same service retries notices, deletes the disputes, the assisted
+  requests and the assisted recoveries' records 2 years after their date, a recovery's record whole
+  and once its outcome is so dated, which the database's delete policies alone admit
+  (ADR-ARCH-050 decision 4, ADR-ARCH-081), then erases the code challenges, notices, delivery statuses, factor proofs,
   factor failures, ended recoveries and recovery waits that no longer serve, skipping a row in use
   (ADR-ARCH-079), revokes each authorization whose authorization code expired unredeemed,
   in a transaction of its own taking its (g) row `for update`, then revoking only if no other token
@@ -812,6 +820,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-078: `.claude-context/context/decisions/architecture/ADR-ARCH-078-code-pairs-per-factor-request.md`
 - ADR-ARCH-079: `.claude-context/context/decisions/architecture/ADR-ARCH-079-erasure-of-what-no-longer-serves.md`
 - ADR-ARCH-080: `.claude-context/context/decisions/architecture/ADR-ARCH-080-stop-page-script-and-stop-code-count.md`
+- ADR-ARCH-081: `.claude-context/context/decisions/architecture/ADR-ARCH-081-disputes-and-record-retention.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

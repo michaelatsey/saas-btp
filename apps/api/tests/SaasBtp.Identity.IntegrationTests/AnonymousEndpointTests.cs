@@ -47,7 +47,7 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         ];
 
     /// <summary>The operator console's signed-in endpoints, which name its policy (ADR-ARCH-074 decision 8).</summary>
-    private static readonly string[] Console = ["/console", "/console/assisted", "/console/sign-out"];
+    private static readonly string[] Console = ["/console", "/console/assisted", "/console/disputes", "/console/disputes/{dispute}", "/console/sign-out"];
 
     /// <summary>A new endpoint that declares itself anonymous, or a person's that does, fails here.</summary>
     [Fact]

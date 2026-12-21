@@ -28,8 +28,10 @@ using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
+using SaasBtp.Identity.Adapters.Persistence.Disputes;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.OpenIddictStores;
+using SaasBtp.Identity.Adapters.Persistence.Records;
 using SaasBtp.Identity.Adapters.Persistence.Recoveries;
 using SaasBtp.Identity.Adapters.Persistence.Sessions;
 using SaasBtp.Identity.Adapters.Persistence.SignInCodes;
@@ -387,6 +389,8 @@ public static class IdentityModule
         services.AddScoped<INoticeStopStore, NoticeStopStore>();
         // The assisted requests, their recoveries' record and the wait of their new contact (#286). Nothing else registers it.
         services.AddScoped<IAssistedRequestStore, AssistedRequestStore>();
+        // The disputes the console records and reads (#288, ADR-ARCH-081). Nothing else registers it.
+        services.AddScoped<IDisputeStore, DisputeStore>();
 
         // The providers' delivery status callbacks (#265, ADR-ARCH-075): each verified by its provider's reader, which
         // reads only settings, and recorded by the store, which reads nothing. Registered with the persistence only,
@@ -470,13 +474,15 @@ public static class IdentityModule
         // effects (#282), before the notices' so that a due recovery's own are not sent again, the notices'
         // retries, which first give up the notices unsent after 24 hours, and their alerts (#275,
         // ADR-ARCH-066), then the past days' counts; and, last, the erasures of what no longer serves its
-        // purpose (#406, ADR-ARCH-079), each on a store of its own.
+        // purpose (#406, ADR-ARCH-079), each on a store of its own, the records past their 2 years deleted before the
+        // notices' erasure, so that a notice a deleted dispute held is erased in the same run (#288, ADR-ARCH-081).
         // Nothing else registers any of them.
         services.AddScoped<CodeChallengeErasure>();
         services.AddScoped<RecoveryWaitErasure>();
         services.AddScoped<DeliveryStatusErasure>();
         services.AddScoped<NoticeErasure>();
         services.AddScoped<AccountRecordErasure>();
+        services.AddScoped<RecordRetention>();
         services.AddScheduler()
             .AddScheduledJob<UnredeemedAuthorizationRevocation>()
             .AddScheduledJobHeldBackBy<OpenIddictPruning, UnredeemedAuthorizationRevocation>()
@@ -488,6 +494,7 @@ public static class IdentityModule
             .AddScheduledJob<DailyCountPruning>()
             .AddScheduledJob<CodeChallengeErasureJob>()
             .AddScheduledJob<RecoveryWaitErasureJob>()
+            .AddScheduledJob<RecordRetentionJob>()
             .AddScheduledJob<NoticeErasureJob>()
             .AddScheduledJob<DeliveryStatusErasureJob>()
             .AddScheduledJob<AccountRecordErasureJob>();

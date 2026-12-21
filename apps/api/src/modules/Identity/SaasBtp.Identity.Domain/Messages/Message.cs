@@ -183,7 +183,8 @@ public sealed class Message
         return kept.Append(Cut).ToString();
     }
 
-    internal static string DateOf(DateTimeOffset at)
+    /// <summary>An instant as every message shows it, <c>{date}</c> (contract.md section 7): its UTC minute, in GMT.</summary>
+    public static string DateOf(DateTimeOffset at)
     {
         if (at == default)
             throw new ArgumentOutOfRangeException(nameof(at), at, "An instant cannot be default(DateTimeOffset).");

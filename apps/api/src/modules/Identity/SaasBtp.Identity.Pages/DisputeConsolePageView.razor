@@ -1,0 +1,60 @@
+@* The console's page that records a dispute (contract.md §3.4, TSK-8, ADR-ARCH-074 decision 7) as one static HTML document:
+   no interactive render mode, no Blazor script, no inline script; the console's one script, from the host's own origin,
+   posts the fields and opens the recorded dispute. Every value is written as text or as an attribute, which Razor encodes;
+   none as raw markup. *@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Document.Title</title>
+    <script src="@Document.Script" defer></script>
+</head>
+<body>
+<main>
+    <h1>@Document.Heading</h1>
+    <p>@Document.Lead</p>
+    <form id="dispute-form">
+        <p>
+            <label for="dispute-contact">@Document.ContactLabel</label>
+            <input id="dispute-contact" name="contact" type="text" autocomplete="off" required>
+        </p>
+        <p>
+            <label for="dispute-subject">@Document.SubjectLabel</label>
+            <select id="dispute-subject" name="subject" required>
+                @foreach (var subject in Document.Subjects)
+                {
+                    <option value="@subject">@subject</option>
+                }
+            </select>
+        </p>
+        <p>
+            <label for="dispute-date">@Document.DateLabel</label>
+            <input id="dispute-date" name="date" type="datetime-local" required>
+        </p>
+        <p>
+            <label for="dispute-reported">@Document.ReportedLabel</label>
+            <textarea id="dispute-reported" name="reported" maxlength="@Document.ReportedMaxLength" required></textarea>
+        </p>
+        <fieldset>
+            <legend>@Document.PathLabel</legend>
+            @foreach (var path in Document.Paths)
+            {
+                <p>
+                    <input id="dispute-path-@path.Token" name="path" type="radio" value="@path.Token" required>
+                    <label for="dispute-path-@path.Token">@path.Text</label>
+                </p>
+            }
+        </fieldset>
+        <p><button type="button" id="console-action" data-action="dispute" data-failure="@Document.Failure">@Document.Button</button></p>
+    </form>
+    <p id="console-status" role="status"></p>
+</main>
+</body>
+</html>
+
+@code {
+    /// <summary>The page.</summary>
+    [Parameter, EditorRequired]
+    public DisputeConsoleDocument Document { get; set; } = default!;
+}
