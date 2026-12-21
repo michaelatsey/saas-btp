@@ -13,9 +13,9 @@
 <main>
     <h1>@Document.Heading</h1>
     <p>@Document.Lead</p>
-    @if (Document.Link is not null)
+    @foreach (var link in Document.Links ?? [])
     {
-        <p><a href="@Document.Link">@Document.LinkText</a></p>
+        <p><a href="@link.Path">@link.Text</a></p>
     }
     <button type="button" id="console-action" data-action="@Document.Action" data-failure="@Document.Failure" data-success="@Document.Success">@Document.Button</button>
     <p id="console-status" role="status"></p>

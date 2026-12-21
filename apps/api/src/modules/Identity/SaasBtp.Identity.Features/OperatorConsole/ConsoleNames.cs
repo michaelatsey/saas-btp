@@ -48,6 +48,9 @@ internal static class ConsoleNames
     /// <summary>The assisted request's page and its post (contract.md §3.4), and the check page's return URI for it.</summary>
     public const string Assisted = "/console/assisted";
 
+    /// <summary>The dispute's page and its post (contract.md §3.4, TSK-8; #288); a recorded dispute is read under it, by its id.</summary>
+    public const string Disputes = "/console/disputes";
+
     /// <summary>
     /// The console's name as a client of the Turnstile check page, in <c>CheckPage:ReturnUris</c>. It is no OAuth client.
     /// </summary>

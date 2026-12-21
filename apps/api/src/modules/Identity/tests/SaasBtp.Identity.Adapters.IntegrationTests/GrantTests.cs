@@ -44,6 +44,7 @@ public sealed class GrantTests(IdentityDatabase database)
     {
         ["assisted_requests"] = "ADR-ARCH-050 decision 3",
         ["assisted_recovery_records"] = "ADR-ARCH-050 decision 3",
+        ["dispute_records"] = "ADR-ARCH-050 decision 3",
     };
 
     /// <summary>The commands <c>saasbtp_identity</c> runs on every table of <c>identity</c>.</summary>

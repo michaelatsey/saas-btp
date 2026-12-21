@@ -1,0 +1,52 @@
+@* The console's read of a recorded dispute (ADR-ARCH-050 decision 2, ADR-ARCH-081) as one static HTML document, with no
+   script: the dispute, then the notices of the account its notice names, and of no other, each recipient masked, with
+   their delivery statuses. Every value is written as text, which Razor encodes; none as raw markup. *@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Document.Title</title>
+</head>
+<body>
+<main>
+    <h1>@Document.Heading</h1>
+    <dl>
+        @foreach (var fact in Document.Facts)
+        {
+            <dt>@fact.Label</dt>
+            <dd>@fact.Value</dd>
+        }
+    </dl>
+    <h2>@Document.NoticesHeading</h2>
+    <table>
+        <thead>
+            <tr>
+                @foreach (var column in Document.Columns)
+                {
+                    <th scope="col">@column</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var notice in Document.Notices)
+            {
+                <tr>
+                    @foreach (var cell in notice)
+                    {
+                        <td>@cell</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><a href="@Document.Back.Path">@Document.Back.Text</a></p>
+</main>
+</body>
+</html>
+
+@code {
+    /// <summary>The page.</summary>
+    [Parameter, EditorRequired]
+    public DisputeReadDocument Document { get; set; } = default!;
+}

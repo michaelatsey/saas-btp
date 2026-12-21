@@ -16,6 +16,7 @@ using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Recoveries.TakeEffect;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.OperatorConsole;
+using SaasBtp.Identity.Features.OperatorConsole.Disputes;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
@@ -70,6 +71,7 @@ internal static class FeatureRegistration
         services.AddScoped<CancelRecoveryHandler>();
         services.AddScoped<TakeRecoveryEffectHandler>();
         services.AddScoped<RequestAssistedRecoveryHandler>();
+        services.AddScoped<RecordDisputeHandler>();
         services.AddScoped<ConfirmAssistedRequestHandler>();
         services.AddScoped<StopNotices>();
         services.AddScoped<RequestStopCodeHandler>();

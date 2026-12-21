@@ -6,6 +6,7 @@ using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
+using SaasBtp.Identity.Adapters.Persistence.Disputes;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Persistence.Recoveries;
@@ -78,6 +79,7 @@ internal static class StoreNames
         [typeof(AssistedRequestRecord)] = "assisted_requests",
         [typeof(AssistedRecoveryRecord)] = "assisted_recovery_records",
         [typeof(AssistedRecoveryWaitRecord)] = "assisted_recovery_waits",
+        [typeof(DisputeRecord)] = "dispute_records",
     };
 
     /// <summary>

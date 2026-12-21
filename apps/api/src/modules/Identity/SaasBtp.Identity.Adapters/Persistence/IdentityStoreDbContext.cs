@@ -5,6 +5,7 @@ using SaasBtp.Identity.Adapters.Persistence.Accounts;
 using SaasBtp.Identity.Adapters.Persistence.CodeChallenges;
 using SaasBtp.Identity.Adapters.Persistence.DailyCounts;
 using SaasBtp.Identity.Adapters.Persistence.DeliveryStatuses;
+using SaasBtp.Identity.Adapters.Persistence.Disputes;
 using SaasBtp.Identity.Adapters.Persistence.Factors;
 using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Adapters.Persistence.Recoveries;
@@ -23,7 +24,7 @@ namespace SaasBtp.Identity.Adapters.Persistence;
 /// secrets (<see cref="NoticeStopSecretRecord"/>), the recoveries with their removals and waits
 /// (<see cref="RecoveryRecord"/>, <see cref="RecoveryRemovalRecord"/>, <see cref="RecoveryWaitRecord"/>), the assisted requests with
 /// their recoveries' records and waits (<see cref="AssistedRequestRecord"/>, <see cref="AssistedRecoveryRecord"/>,
-/// <see cref="AssistedRecoveryWaitRecord"/>), and the
+/// <see cref="AssistedRecoveryWaitRecord"/>), the disputes (<see cref="DisputeRecord"/>), and the
 /// stronger factor with its codes, proofs and failed proofs (<see cref="FactorRecord"/>, <see cref="FactorCodeRecord"/>,
 /// <see cref="FactorProofRecord"/>, <see cref="FactorFailureRecord"/>). It never
 /// creates or alters the schema: the migration runner owns it, and <c>MappingMatchesMigratedSchema</c>
@@ -80,6 +81,7 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         builder.ApplyConfiguration(new AssistedRequestConfiguration());
         builder.ApplyConfiguration(new AssistedRecoveryConfiguration());
         builder.ApplyConfiguration(new AssistedRecoveryWaitConfiguration());
+        builder.ApplyConfiguration(new DisputeConfiguration());
 
         StoreNames.Apply(builder);
     }

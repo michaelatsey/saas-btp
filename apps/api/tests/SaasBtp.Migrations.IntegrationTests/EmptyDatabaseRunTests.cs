@@ -50,8 +50,9 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
     }
 
     /// <summary>
-    /// The Identity module's store tables and the session function the API reads (ADR-ARCH-053
-    /// decisions 2 and 5), in schema identity.
+    /// The Identity module's store tables, the session function the API reads (ADR-ARCH-053
+    /// decisions 2 and 5), and the trigger function that keeps an assisted recovery's record whole
+    /// (ADR-ARCH-081 decision 6), in schema identity.
     /// </summary>
     [Fact]
     public void TheFirstRunCreatesTheIdentityTablesAndFunction()
@@ -59,12 +60,12 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
         string[] tables =
         [
             "account_claims", "account_logins", "account_passkeys", "account_tokens", "accounts",
-            "applications", "authorizations", "contacts", "scopes", "tokens", "turnstile_tokens",
+            "applications", "authorizations", "contacts", "dispute_records", "scopes", "tokens", "turnstile_tokens",
         ];
 
         Assert.All(tables, table => Assert.Contains($"relation:{table}", run.IdentitySchemaAfterFirstRun));
         Assert.Equal(
-            ["function:session_is_active"],
+            ["function:assisted_recovery_record_kept_whole", "function:session_is_active"],
             run.IdentitySchemaAfterFirstRun.Where(name => name.StartsWith("function:", StringComparison.Ordinal)));
     }
 

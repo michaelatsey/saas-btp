@@ -62,6 +62,13 @@ internal abstract record ConsolePage
     /// <summary>The page that records an assisted request (contract.md §3.4).</summary>
     /// <param name="CheckPath">The check page's address, which returns a Turnstile token to this page.</param>
     public sealed record Assisted(string CheckPath) : ConsolePage;
+
+    /// <summary>The page that records a dispute (contract.md §3.4, TSK-8).</summary>
+    public sealed record Dispute : ConsolePage;
+
+    /// <summary>The read of a recorded dispute, with the disputed account's notices (ADR-ARCH-050 decision 2).</summary>
+    /// <param name="View">The dispute and what is read with it.</param>
+    public sealed record DisputeRead(DisputeView View) : ConsolePage;
 }
 
 /// <summary>Reads the operator of a console principal.</summary>
