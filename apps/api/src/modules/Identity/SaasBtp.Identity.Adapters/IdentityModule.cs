@@ -417,6 +417,9 @@ public static class IdentityModule
         // #276's handlers for the account a creation just made (#319, ADR-ARCH-073), each in a scope of its own
         // with that account as its caller: not a second ICaller, which stays TokenCaller alone.
         services.AddSingleton<ICreationContacts, CreationContacts>();
+        // The stop at sign-in for the pages' offer (#331), in a scope of its own: StopRecoveryHandler stays registered once,
+        // by the Features.
+        services.AddSingleton<ISignInStops, SignInStops>();
         services.AddSingleton<ISignInPageRenderer, RazorSignInPageRenderer>();
         services.AddSingleton<ISignInFlowProtection, SignInFlowProtection>();
         foreach (var descriptor in new[]

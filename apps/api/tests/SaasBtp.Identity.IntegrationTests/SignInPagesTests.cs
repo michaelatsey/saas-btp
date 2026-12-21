@@ -37,6 +37,16 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
     private const string CreationQuestionStart = "Aucun compte ne correspond à ";
 
+    /// <summary>contract.md §7, « Contact suspended ».</summary>
+    private const string ContactSuspended =
+        "Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant.";
+
+    /// <summary>contract.md §7, the sign-in pages once the stop at sign-in stopped the recovery.</summary>
+    private const string RecoveryStopped = "La récupération est arrêtée. Votre compte n'a pas changé.";
+
+    /// <summary>contract.md §7, the sign-in pages once no recovery is left to stop.</summary>
+    private const string NothingToStop = "Il n'y a rien à arrêter.";
+
     private static readonly Regex CodeText = new(@"votre code est (?<code>\d{8})\.", RegexOptions.CultureInvariant);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -200,9 +210,11 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
     /// <summary>
     /// BP002-AC-37 on the pages: during a recovery that removes P1, asked by someone signed in with E1, P1's correct code
-    /// signs nobody in: no redirect, so no authorization code, no authorization created, the code not used. A wrong code is
-    /// answered as any wrong code. The same code then stops the recovery, and P1 signs in again with a new one. The text and
-    /// the offer to stop are #331's.
+    /// signs nobody in: no redirect, so no authorization code, no authorization created, the code not used; the page shows
+    /// the « Contact suspended » text of contract.md §7 and its offer, which carries the code encrypted, never in clear. A
+    /// wrong code is answered as any wrong code. « Arrêter la récupération » then stops the recovery with that code, signing
+    /// nobody in: the contact step holding P1 with the stopped text, the code used, P1 and E1 told; P1 signs in again with a
+    /// new code.
     /// </summary>
     [Fact]
     public async Task BP002_AC_37_ASuspendedContactsCodeSignsNobodyInAndThenStopsTheRecovery()
@@ -221,15 +233,25 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
 
         Assert.Equal(HttpStatusCode.OK, suspended.Status);
         Assert.Null(suspended.Location);
-        Assert.Contains("data-action=\"sign_in_code\"", suspended.Body, StringComparison.Ordinal);
+        Assert.Contains(ContactSuspended, suspended.Text, StringComparison.Ordinal);
+        Assert.Contains(">Arrêter la récupération</button>", suspended.Text, StringComparison.Ordinal);
+        Assert.Contains(suspended.Forms, form => form.Contains(KeyValuePair.Create("step", "stop")) && form.Any(field => field.Key == "ticket"));
+        Assert.DoesNotContain(code.Code, suspended.Body, StringComparison.Ordinal);
         Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
         Assert.Equal(tokens, await run.CountAsync("select count(*) from identity.tokens"));
         Assert.Equal(["false|0"], await run.ChallengeAsync(p1));
 
-        using (var stopped = await run.Client.PostAsync(new Uri(PersonRequests.SignInStops, UriKind.Relative), JsonContent.Create(new { contact = p1, code = code.Code }), Token))
-            Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+        var stopped = await run.Browser.PostAsync(suspended.Fields("stop"));
 
+        Assert.Equal((HttpStatusCode.OK, null), (stopped.Status, stopped.Location));
+        Assert.Contains(RecoveryStopped, stopped.Text, StringComparison.Ordinal);
+        Assert.Contains($"value=\"{p1}\"", stopped.Text, StringComparison.Ordinal);
+        Assert.Contains("data-action=\"sign_in_code\"", stopped.Body, StringComparison.Ordinal);
         Assert.Equal(["true|0"], await run.ChallengeAsync(p1));
+        Assert.Equal(["stopped"], await run.ReadAsync($"select outcome from identity.recoveries where account_id = '{account}'"));
+        Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
+        await ContactAdditionTests.Bench.UntilAsync(() => run.Stub.Sms.Any(sms => sms.To == p1 && sms.Body!.Contains("a été stoppée", StringComparison.Ordinal)));
+        await ContactAdditionTests.Bench.UntilAsync(() => run.Stub.Emails.Any(email => email.To.Contains(e1) && email.Subject == "Récupération arrêtée"));
         run.Clock.Advance(TimeSpan.FromMinutes(2));
         var fresh = await run.RequestCodeAsync(p1);
         Assert.Equal(account.ToString(), await run.ExchangeAsync(Run.AssertRedirect(await run.Browser.PostAsync(fresh.Page.Fields("verify", ("code", fresh.Code))))));

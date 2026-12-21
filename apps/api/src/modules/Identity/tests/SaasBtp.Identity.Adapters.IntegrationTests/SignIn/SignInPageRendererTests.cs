@@ -6,6 +6,7 @@ using SaasBtp.Identity.Adapters.SignIn.Pages;
 using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
+using SaasBtp.Identity.Features.StopPage;
 
 namespace SaasBtp.Identity.Adapters.IntegrationTests.SignIn;
 
@@ -76,6 +77,8 @@ public sealed partial class SignInPageRendererTests
             new SignInPage.Code("f", new Notice(SignInPageTexts.WrongCode, null)),
             new SignInPage.CreationQuestion("f", "ticket", "a***@example.ci"),
             new SignInPage.Declined("f", "a***@example.ci"),
+            new SignInPage.Suspended("f", "ticket"),
+            new SignInPage.TookEffect("f"),
             new SignInPage.NoLongerValid(),
         ];
 
@@ -101,6 +104,46 @@ public sealed partial class SignInPageRendererTests
         Assert.Equal(2, hidden.Count(field => field == ("ticket", "the-ticket")));
         Assert.Contains(("creation", SignInPagesHandler.ConfirmCreation), hidden);
         Assert.Contains(("creation", SignInPagesHandler.DeclineCreation), hidden);
+    }
+
+    /// <summary>
+    /// A suspended contact (#331, contract.md §7 « Contact suspended »): its text, and the offer, a form of the stop step
+    /// that carries the ticket and the flow, with « Arrêter la récupération »; the way back to the contact step.
+    /// </summary>
+    [Fact]
+    public async Task TheSuspendedContactsPageCarriesTheOfferWithItsTicket()
+    {
+        var html = await RenderAsync(new SignInPageAnswer(new SignInPage.Suspended("the-flow", "the-ticket"), Parameters, Messages, "k"));
+
+        var text = WebUtility.HtmlDecode(html);
+        Assert.Contains(SignInPageTexts.Suspended, text, StringComparison.Ordinal);
+        Assert.Contains($">{StopPageTexts.Stop}</button>", text, StringComparison.Ordinal);
+        Assert.Contains($">{SignInPageTexts.OtherContact}</button>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("cf-turnstile", html, StringComparison.Ordinal);
+        Assert.Equal(
+            [("client_id", "saasbtp-field"), ("state", "s"), ("flow", "the-flow"), ("step", SignInPagesHandler.StopStep), ("ticket", "the-ticket"),
+             ("client_id", "saasbtp-field"), ("state", "s"), ("flow", "the-flow"), ("step", SignInPagesHandler.ContactStep)],
+            HiddenField().Matches(html).Select(match => (match.Groups["name"].Value, match.Groups["value"].Value)).ToList());
+    }
+
+    /// <summary>
+    /// A stop after the effect (#331): the page is « Récupération déjà effectuée », its text the sign-in pages' row of
+    /// contract.md §7, with no date and with the operator's contact information, and the way back to the contact step.
+    /// </summary>
+    [Fact]
+    public async Task ARecoveryThatTookEffectShowsItsHeadingAndTheOperatorsContact()
+    {
+        var html = await RenderAsync(new SignInPageAnswer(new SignInPage.TookEffect("the-flow"), Parameters, Messages, "k"));
+
+        var text = WebUtility.HtmlDecode(html);
+        Assert.Contains($"<title>{StopPageTexts.TookEffectHeading}</title>", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "Cette récupération a déjà pris effet. Si vous ne la reconnaissez pas, contactez l'opérateur au +2252722204000 ou à operateur@saasbtp.ci pour la contester.",
+            text,
+            StringComparison.Ordinal);
+        Assert.Contains($">{SignInPageTexts.OtherContact}</button>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{StopPageTexts.Stop}</button>", text, StringComparison.Ordinal);
+        Assert.Contains(("step", SignInPagesHandler.ContactStep), HiddenField().Matches(html).Select(match => (match.Groups["name"].Value, match.Groups["value"].Value)));
     }
 
     [Theory]

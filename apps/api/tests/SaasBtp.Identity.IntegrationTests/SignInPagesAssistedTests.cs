@@ -10,8 +10,8 @@ public sealed partial class SignInPagesTests
 {
     /// <summary>
     /// BP002-AC-53, the outcome: while the assisted recovery naming P1 is pending, P1's correct code signs nobody in: the
-    /// page asks for a contact again, with none of a refused code's texts, no session begins and the code is not used, so that
-    /// it can stop the recovery. The text that says the contact is suspended is the sign-in pages' (#331).
+    /// page shows the « Contact suspended » text of contract.md §7 and its offer to stop the recovery, with none of a refused
+    /// code's texts; no session begins and the code is not used, so that the offer can stop the recovery with it.
     /// </summary>
     [Fact]
     public async Task BP002_AC_53_DuringTheDelayACorrectCodeOfTheFormerContactSignsNobodyIn()
@@ -26,7 +26,9 @@ public sealed partial class SignInPagesTests
         var answer = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
 
         Assert.Null(answer.Location);
-        Assert.Contains("data-action=\"sign_in_code\"", answer.Body, StringComparison.Ordinal);
+        Assert.Contains(ContactSuspended, answer.Text, StringComparison.Ordinal);
+        Assert.Contains(">Arrêter la récupération</button>", answer.Text, StringComparison.Ordinal);
+        Assert.Contains(answer.Forms, form => form.Contains(KeyValuePair.Create("step", "stop")) && form.Any(field => field.Key == "ticket"));
         Assert.All(["Le code est incorrect", "Le code a expiré", "Trop de codes incorrects"], text => Assert.DoesNotContain(text, answer.Text, StringComparison.Ordinal));
         Assert.Equal(0, await CountAsync(run, "select count(*) from identity.authorizations where subject = @id::text and status = 'valid'", account));
         Assert.Equal(["false|0"], await run.ChallengeAsync(p1));
@@ -154,6 +156,46 @@ public sealed partial class SignInPagesTests
         Assert.Equal([$"recovery_took_effect|{p1}"], await ReadAsync(
             run, "select kind || '|' || recipient_normalized_value from identity.notices where account_id = @id and recovery_id is null", ("id", account)));
         Assert.Equal(["requested|false", "took_effect|true"], await RecordAsync(run, p2));
+    }
+
+    /// <summary>
+    /// BP002-AC-57 through the pages: Awa's account holds only P1 and owns "Kouassi BTP"; she signs in with her new number P2.
+    /// Its correct code asks the creation question, which offers the assisted recovery with the operator's phone and e-mail.
+    /// She creates the account anyway, which takes part in no company. The assisted recovery naming P1 with P2 is recorded on
+    /// the console and confirmed on the requester's page; nobody stops it. After the delay, P2 signs in to her own account,
+    /// which still owns the company, and the account created with P2 no longer exists.
+    /// </summary>
+    [Fact]
+    public async Task BP002_AC_57_ThePhoneOnlyDirectorWhoCreatedAnAccountWithHerNewNumberGetsHerOwnBack()
+    {
+        await using var run = await RunAsync(day: 5, month: 3);
+        var (p1, p2) = (Number("+2250759"), Number("+2250760"));
+        var account = await IdentityAccounts.SeedAsync(run.Superuser, DateTimeOffset.UtcNow, new SeededContact("phone", p1, p1));
+        await FoundCompanyAsync(run, account);
+        var before = await AccessRowsAsync(run, account);
+
+        var code = await run.RequestCodeAsync(p2);
+        var question = await run.Browser.PostAsync(code.Page.Fields("verify", ("code", code.Code)));
+
+        Assert.Contains(CreationQuestionStart, question.Text, StringComparison.Ordinal);
+        Assert.Contains(
+            "Si vous avez perdu tous vos contacts, demandez une récupération assistée à l'opérateur : +2252722204000, operateur@saasbtp.ci.",
+            question.Text,
+            StringComparison.Ordinal);
+        var offer = await run.Browser.PostAsync(question.Fields("create", ("creation", "confirm")));
+        var mistaken = Guid.Parse(await run.ExchangeAsync(Run.AssertRedirect(await run.Browser.PostAsync(offer.Fields("later")))));
+        Assert.NotEqual(account, mistaken);
+        Assert.Empty(await AccessRowsAsync(run, mistaken));
+
+        // Past the wait between two codes for P2, whose sign-in code was just sent.
+        run.Clock.Advance(TimeSpan.FromMinutes(2));
+        await AssistAsync(run, p1, p2);
+        await TakeEffectAsync(run);
+
+        Assert.Equal(account.ToString("D"), await SignInAsync(run, p2));
+        Assert.Equal(before, await AccessRowsAsync(run, account));
+        Assert.Empty(await ReadAsync(run, "select id::text from identity.accounts where id = @id", ("id", mistaken)));
+        Assert.Equal([p2], await ReadAsync(run, "select value from identity.contacts where account_id = @id", ("id", account)));
     }
 
     /// <summary>
@@ -313,12 +355,16 @@ public sealed partial class SignInPagesTests
     private static string Number(string prefix) =>
         prefix + Random.Shared.Next(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The whole assisted request: recorded by a new operator, its code entered on the requester's page.</summary>
+    /// <summary>
+    /// The whole assisted request: recorded by a new operator, its code entered on the requester's page. The code is the one
+    /// SMS the record sends to <paramref name="added"/>, which may have received a sign-in code before.
+    /// </summary>
     private static async Task AssistAsync(Run run, string former, string added)
     {
         var (console, _) = await AssistedRequests.OperatorAsync(run.Client, run.Services, run.Superuser);
+        var before = run.Stub.Sms.Count(sms => sms.To == added);
         Assert.Equal(HttpStatusCode.Accepted, (await AssistedRequests.RecordAsync(console, former, added)).Status);
-        var code = AssistedCode().Match(Assert.Single(run.Stub.Sms, sms => sms.To == added).Body!).Value;
+        var code = AssistedCode().Match(Assert.Single(run.Stub.Sms.Where(sms => sms.To == added).Skip(before)).Body!).Value;
         Assert.Contains(AssistedRequests.Recorded, (await AssistedRequests.ConfirmAsync(run.Client, added, code)).Text, StringComparison.Ordinal);
     }
 

@@ -5,6 +5,7 @@ using SaasBtp.Identity.Features.Contacts.RequestCode;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
+using SaasBtp.Identity.Features.StopPage;
 using SaasBtp.Identity.Pages;
 
 namespace SaasBtp.Identity.Adapters.SignIn.Pages;
@@ -85,6 +86,26 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
                 null,
                 SignInPageTexts.Fill(SignInPageTexts.Alternatives, settings, declined.MaskedContact),
                 [Form(declined.Flow, SignInPagesHandler.ContactStep, SignInPageTexts.OtherContact)],
+                footer),
+
+            // A suspended contact (#331): the offer posts the ticket that carries the code; no widget, no code field.
+            SignInPage.Suspended suspended => new SignInDocument(
+                SignInPageTexts.Title,
+                null,
+                null,
+                SignInPageTexts.Suspended,
+                [
+                    Form(suspended.Flow, SignInPagesHandler.StopStep, StopPageTexts.Stop, own: [new("ticket", suspended.Ticket)]),
+                    Form(suspended.Flow, SignInPagesHandler.ContactStep, SignInPageTexts.OtherContact),
+                ],
+                footer),
+
+            SignInPage.TookEffect effect => new SignInDocument(
+                StopPageTexts.TookEffectHeading,
+                null,
+                null,
+                SignInPageTexts.Fill(SignInPageTexts.TookEffect, settings, null),
+                [Form(effect.Flow, SignInPagesHandler.ContactStep, SignInPageTexts.OtherContact)],
                 footer),
 
             // Right after a creation (#319): every form carries the created value.
