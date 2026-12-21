@@ -63,6 +63,16 @@ namespace SaasBtp.Identity.Features.Contacts.ChangeContact;
 /// contact's code included (BP002-R12, contract.md §3.2's order): the base refuses it
 /// (<see cref="SignedInHandler{TOutcome}"/>).
 /// </para>
+/// <para>
+/// A former phone number whose country has left the destination list (#470): <see cref="ContactReader.Read"/> refuses
+/// it, but the account may still hold it, recorded before. When every other field is usable, it is then read with
+/// <see cref="ContactReader.ReadHeld"/> and replaced as any held former contact, with its code or a factor proof. One
+/// the account does not hold is answered the 422 naming <c>former.contact</c>, as <see cref="ContactReader.Read"/>'s
+/// refusal: read with no lock first in the unit of work, before the pending recovery and before any challenge is held
+/// or code verified (<see cref="RefusedByBodyAsync"/>), then again under the rows, before the codes' answers; that
+/// second refusal, reached only when the account lost the contact meanwhile, rolls back the codes' counts. The new
+/// contact is read with <see cref="ContactReader.Read"/> alone: a new number must be on the list.
+/// </para>
 /// <para>Every outcome is logged once by its class, never a contact, a code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class ChangeContactHandler(
@@ -87,6 +97,7 @@ internal sealed partial class ChangeContactHandler(
     public const string NewCodeField = "new.code";
 
     private Contact? _former;
+    private bool _formerHeldOnly;
     private Contact? _new;
     private string? _formerCode;
     private string? _newCode;
@@ -110,15 +121,23 @@ internal sealed partial class ChangeContactHandler(
     {
         var formerReading = contacts.Read(former);
         var newReading = contacts.Read(replacement);
+        var formerCodeMalformed = formerCode is not null && !SignInCode.TryParse(formerCode, out _);
+        var newCodeMalformed = !SignInCode.TryParse(replacementCode, out _);
+
+        // A former number off the list may be held: whether it is, is read in the unit of work.
+        _formerHeldOnly = formerReading.IsFailure && !formerCodeMalformed && newReading.IsSuccess && !newCodeMalformed;
+        if (_formerHeldOnly)
+            formerReading = contacts.ReadHeld(former);
+
         List<string> contactFields = [];
         List<string> codeFields = [];
         if (formerReading.IsFailure)
             contactFields.Add("former.contact");
-        if (formerCode is not null && !SignInCode.TryParse(formerCode, out _))
+        if (formerCodeMalformed)
             codeFields.Add(FormerCodeField);
         if (newReading.IsFailure)
             contactFields.Add("new.contact");
-        if (!SignInCode.TryParse(replacementCode, out _))
+        if (newCodeMalformed)
             codeFields.Add(NewCodeField);
         if (contactFields.Count > 0 || codeFields.Count > 0)
             return Came(new ChangeContactOutcome.Unusable(contactFields, codeFields));
@@ -143,6 +162,18 @@ internal sealed partial class ChangeContactHandler(
 
     /// <inheritdoc />
     protected override ChangeContactOutcome WhileRecoveryPending { get; } = new ChangeContactOutcome.RecoveryPending();
+
+    /// <inheritdoc />
+    protected override async Task<ChangeContactOutcome?> RefusedByBodyAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        _formerHeldOnly && !await HeldContacts.HoldsAsync(Accounts, person.Account, _former!, cancellationToken).ConfigureAwait(false)
+            ? FormerNotUsable
+            : null;
+
+    /// <inheritdoc />
+    protected override bool WritesNothing(ChangeContactOutcome outcome) => outcome is ChangeContactOutcome.Unusable;
+
+    /// <summary>The 422 of a former contact that cannot be read, nothing else at fault.</summary>
+    private static ChangeContactOutcome FormerNotUsable => new ChangeContactOutcome.Unusable(["former.contact"], []);
 
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)
@@ -199,6 +230,10 @@ internal sealed partial class ChangeContactHandler(
     /// <inheritdoc />
     protected override async Task<ChangeContactOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
+        // Lost since the reading with no lock: answered as one the account never held, before the codes' answers.
+        if (_formerHeldOnly && !await HeldContacts.HoldsUnderRowAsync(Accounts, person.Account, _former!, cancellationToken).ConfigureAwait(false))
+            return FormerNotUsable;
+
         if (_unproved)
             return new ChangeContactOutcome.NotProved();
         if (_formerVerified is not null && Fault(_formerVerified, FormerCodeField) is { } formerFault)

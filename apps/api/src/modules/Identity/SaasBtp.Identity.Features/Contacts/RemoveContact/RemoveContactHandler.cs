@@ -51,6 +51,15 @@ namespace SaasBtp.Identity.Features.Contacts.RemoveContact;
 /// While a recovery of the account is pending, 409, before the code or the proof is read, a request without a code
 /// included (BP002-R12, contract.md §3.2's order): the base refuses it (<see cref="SignedInHandler{TOutcome}"/>).
 /// </para>
+/// <para>
+/// A phone number whose country has left the destination list (#470): <see cref="ContactReader.Read"/> refuses it,
+/// but the account may still hold it, recorded before. When the code is absent or well formed, it is then read with
+/// <see cref="ContactReader.ReadHeld"/> and removed as any held contact, with its code or a factor proof. One the
+/// account does not hold is answered the 422 <see cref="ContactReader.Read"/>'s refusal gives: read with no lock first
+/// in the unit of work, before the pending recovery and before its challenge is held or a code verified
+/// (<see cref="RefusedByBodyAsync"/>), then again under the account's row, before the code's answer; that second
+/// refusal, reached only when the account lost the contact meanwhile, rolls back the code's count.
+/// </para>
 /// <para>Every outcome is logged once by its class, never the contact, the code or an account (contract.md §6).</para>
 /// </remarks>
 internal sealed partial class RemoveContactHandler(
@@ -69,6 +78,7 @@ internal sealed partial class RemoveContactHandler(
     : SignedInHandler<RemoveContactOutcome>(caller, accounts, sessions, recoveries)
 {
     private Contact? _contact;
+    private bool _heldOnly;
     private string? _code;
     private CodeChallenge? _challenge;
     private VerifyCodeOutcome? _verified;
@@ -83,6 +93,11 @@ internal sealed partial class RemoveContactHandler(
     {
         var reading = contacts.Read(contact);
         var codeMalformed = code is not null && !SignInCode.TryParse(code, out _);
+
+        // A number off the list may be held: whether it is, is read in the unit of work.
+        _heldOnly = reading.IsFailure && !codeMalformed;
+        if (_heldOnly)
+            reading = contacts.ReadHeld(contact);
         if (reading.IsFailure || codeMalformed)
             return Came(new RemoveContactOutcome.Unusable(reading.IsFailure, codeMalformed));
 
@@ -98,6 +113,18 @@ internal sealed partial class RemoveContactHandler(
 
     /// <inheritdoc />
     protected override RemoveContactOutcome WhileRecoveryPending { get; } = new RemoveContactOutcome.RecoveryPending();
+
+    /// <inheritdoc />
+    protected override async Task<RemoveContactOutcome?> RefusedByBodyAsync(SignedInPerson person, CancellationToken cancellationToken) =>
+        _heldOnly && !await HeldContacts.HoldsAsync(Accounts, person.Account, _contact!, cancellationToken).ConfigureAwait(false)
+            ? NotUsable
+            : null;
+
+    /// <inheritdoc />
+    protected override bool WritesNothing(RemoveContactOutcome outcome) => outcome is RemoveContactOutcome.Unusable;
+
+    /// <summary>The 422 of a contact that cannot be read, nothing else at fault.</summary>
+    private static RemoveContactOutcome NotUsable => new RemoveContactOutcome.Unusable(true, false);
 
     /// <inheritdoc />
     protected override async Task HoldBeforeAccountAsync(SignedInPerson person, CancellationToken cancellationToken)
@@ -127,6 +154,10 @@ internal sealed partial class RemoveContactHandler(
     /// <inheritdoc />
     protected override async Task<RemoveContactOutcome> OperateAsync(SignedInPerson person, CancellationToken cancellationToken)
     {
+        // Lost since the reading with no lock: answered as one the account never held, before the code's answer.
+        if (_heldOnly && !await HeldContacts.HoldsUnderRowAsync(Accounts, person.Account, _contact!, cancellationToken).ConfigureAwait(false))
+            return NotUsable;
+
         if (_code is null)
             return await RemoveWithProofAsync(person, cancellationToken).ConfigureAwait(false);
 
