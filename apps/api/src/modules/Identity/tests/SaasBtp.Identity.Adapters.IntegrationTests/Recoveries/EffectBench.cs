@@ -107,6 +107,46 @@ internal sealed class EffectBench : IAsyncDisposable
             return recovery.Id;
         });
 
+    /// <summary>
+    /// Asks, now, an assisted recovery of <paramref name="account"/> adding <paramref name="added"/>, its record's row and its
+    /// notice as <c>ConfirmAssistedRequestHandler</c> writes them, in one unit of work that commits; nothing is sent.
+    /// </summary>
+    public Task<RecoveryId> AskAssistedAsync(AccountId account, Contact added, string requester, Guid @operator) =>
+        Notices.Module.InUnitOfWorkAsync(async services =>
+        {
+            var accounts = services.GetRequiredService<IAccountRepository>();
+            var recoveries = services.GetRequiredService<IRecoveryRepository>();
+            Assert.True(await accounts.HoldForChangeAsync(account, Token));
+            var held = (await accounts.FindAsync(account, Token))!;
+            var hasFactor = await services.GetRequiredService<IFactorStore>().RemainingAsync(account, Token) is not null;
+            var recovery = Recovery.RequestAssisted(held, hasFactor, added, Actor.Anonymous, Clock);
+            await recoveries.AddAsync(recovery, Token);
+            Contact[] everyone = [.. held.Contacts.Select(contact => contact.Contact)];
+            await services.GetRequiredService<IAssistedRequestStore>().AddRecordAsync(
+                recovery, new AssistedRequest(everyone[0], added, requester, @operator), Token);
+            await services.GetRequiredService<INotices>().RecordAsync(
+                account, everyone, NoticeContent.AssistedRecoveryRequested(recovery.RequestedAt, recovery.DueAt), recovery.RequestedAt, recovery.Id, Token);
+
+            await services.GetRequiredService<ITransactionalUnitOfWork>().CommitAsync(Token);
+            return recovery.Id;
+        });
+
+    /// <summary>
+    /// The rows of <paramref name="recovery"/>'s assisted record, in order of entry: what it records, who asked, its new
+    /// contact, the operator, when it was recorded (<see cref="Stamp"/>), and what it replaces.
+    /// </summary>
+    public Task<List<string>> RecordOfAsync(RecoveryId recovery) =>
+        _database.ReadAsSuperuserAsync(
+            """
+            select entry || '|' || requester_name || '|' || new_contact_kind || '|' || new_contact_value || '|' || new_contact_normalized_value
+                || '|' || operator_id::text || '|' || to_char(recorded_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' || replaces::text
+            from identity.assisted_recovery_records where recovery_id = @id order by recorded_at, entry
+            """,
+            ("id", recovery.Value));
+
+    /// <summary>An instant as <see cref="RecordOfAsync"/> writes it.</summary>
+    public static string Stamp(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>A session of <paramref name="account"/> signed in with <paramref name="contact"/> now, both its rows valid.</summary>
     public async Task<SeededSession> SessionAsync(AccountId account, Contact contact)
     {

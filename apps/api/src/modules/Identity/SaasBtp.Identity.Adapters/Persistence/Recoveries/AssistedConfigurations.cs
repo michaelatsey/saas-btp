@@ -27,7 +27,11 @@ internal sealed class AssistedRequestConfiguration : IEntityTypeConfiguration<As
     }
 }
 
-/// <summary>The mapping of <see cref="AssistedRecoveryRecord"/> onto <c>identity.assisted_recovery_records</c>.</summary>
+/// <summary>
+/// The mapping of <see cref="AssistedRecoveryRecord"/> onto <c>identity.assisted_recovery_records</c>, as
+/// <c>0019__identity__create_assisted_recoveries.sql</c> creates it and <c>0020__identity__record_assisted_recovery_outcomes.sql</c>
+/// changes it.
+/// </summary>
 internal sealed class AssistedRecoveryConfiguration : IEntityTypeConfiguration<AssistedRecoveryRecord>
 {
     /// <summary>The length of the entry's column.</summary>
@@ -45,6 +49,9 @@ internal sealed class AssistedRecoveryConfiguration : IEntityTypeConfiguration<A
         builder.Property(record => record.NewContactNormalizedValue).HasMaxLength(ContactConfiguration.NormalizedValueLength).IsRequired();
         builder.Property(record => record.Replaces).HasColumnType("jsonb").IsRequired();
         builder.HasIndex(record => new { record.RecoveryId, record.Entry }).IsUnique();
+
+        // One outcome row per recovery (0020__identity__record_assisted_recovery_outcomes.sql).
+        builder.HasIndex(record => record.RecoveryId).IsUnique().HasFilter($"(entry)::text <> '{AssistedRecoveryRecord.Requested}'::text");
     }
 }
 

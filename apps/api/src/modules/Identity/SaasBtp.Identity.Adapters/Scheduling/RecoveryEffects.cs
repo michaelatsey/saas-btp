@@ -6,9 +6,9 @@ using SaasBtp.Identity.Features.Recoveries.TakeEffect;
 namespace SaasBtp.Identity.Adapters.Scheduling;
 
 /// <summary>
-/// The effects of the self-service recoveries whose delay has passed (contract.md §5; TSK-6, BP002-R13; #282): each run
-/// lists those due, the first due first, and takes each with <see cref="TakeRecoveryEffectHandler"/>, in a scope of its
-/// own.
+/// The effects of the recoveries, self-service and assisted, whose delay has passed (contract.md §5; TSK-6, TSK-9,
+/// BP002-R13; #282, #287): each run lists those due, the first due first, and takes each with
+/// <see cref="TakeRecoveryEffectHandler"/>, in a scope of its own.
 /// </summary>
 /// <remarks>
 /// A recovery that fails, a lock held past 30 s included (ADR-ARCH-054 decision 3), is logged by its identifier and left

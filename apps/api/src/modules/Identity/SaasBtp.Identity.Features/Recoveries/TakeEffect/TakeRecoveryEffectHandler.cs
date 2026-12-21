@@ -10,8 +10,8 @@ using SaasBtp.Identity.Features.Ports;
 namespace SaasBtp.Identity.Features.Recoveries.TakeEffect;
 
 /// <summary>
-/// Takes the effect of a self-service recovery once its delay has passed (TSK-6, BP002-R13 to BP002-R15; contract.md §5;
-/// #282), for the scheduler: at most once, in one unit of work.
+/// Takes the effect of a recovery, self-service (TSK-6; #282) or assisted (TSK-9; #287), once its delay has passed
+/// (BP002-R13 to BP002-R15; contract.md §5), for the scheduler: at most once, in one unit of work.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -35,6 +35,12 @@ namespace SaasBtp.Identity.Features.Recoveries.TakeEffect;
 /// of every session (ADR-ARCH-048 decisions 1 and 6). The notices go to every contact held before, the removed ones
 /// included and the new one not (BP002-R15), and are sent once committed.
 /// </para>
+/// <para>
+/// An assisted recovery is taken alike: it was asked through no contact, so no wait is held or reset (ADR-ARCH-056
+/// decision 1), and it removes every contact the account held, and its factor if it had one. Its record gets the row of
+/// its outcome with its end (ADR-ARCH-050 decision 3), from <see cref="IRecoveryRepository.EndAsync"/>; the other
+/// account's pending one, ended with that account, from <see cref="IRecoveryRepository.DeleteOfAsync"/>.
+/// </para>
 /// </remarks>
 internal sealed partial class TakeRecoveryEffectHandler(
     IRecoveryEffectStore effects,
@@ -53,7 +59,7 @@ internal sealed partial class TakeRecoveryEffectHandler(
     /// <param name="cancellationToken">The host's stop.</param>
     public async Task<IReadOnlyList<RecoveryId>> DueAsync(CancellationToken cancellationToken) =>
         (await effects.InUnitOfWorkAsync<IReadOnlyList<RecoveryId>>(
-            async token => await recoveries.DueSelfServiceAsync(clock.GetUtcNow(), token).ConfigureAwait(false),
+            async token => await recoveries.DueAsync(clock.GetUtcNow(), token).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false))!;
 
     /// <summary>Takes the effect of <paramref name="recovery"/>, and sends its notices once it has committed.</summary>
@@ -177,7 +183,7 @@ internal sealed partial class TakeRecoveryEffectHandler(
     {
         var ended = await accounts.FindAsync(other, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The account that holds the new contact has no contact.");
-        await recoveries.DeleteOfAsync(other, cancellationToken).ConfigureAwait(false);
+        await recoveries.DeleteOfAsync(other, at, cancellationToken).ConfigureAwait(false);
         await accounts.EndAsync(other, cancellationToken).ConfigureAwait(false);
         await notices.RecordAsync(
             other, [.. ended.Contacts.Select(held => held.Contact)], Message.AccountEnded(passed, at), at, null, cancellationToken)

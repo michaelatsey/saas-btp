@@ -95,6 +95,9 @@ public sealed class RecoveryRepositoryTests(IdentityDatabase database)
                 IdentityDatabase.ExecuteAsync(database.Identity, $"update identity.recoveries set {change} where id = @id", ("id", recovery.Id.Value)));
             Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
         }
+
+        // Asked without its record's row, it is no recovery the effect job may meet in the shared database once due (#287).
+        await IdentityDatabase.ExecuteAsync(database.Identity, "delete from identity.recoveries where id = @id", ("id", recovery.Id.Value));
     }
 
     /// <summary>BP002-R12: the unique key refuses a second pending recovery, and admits one once the first has ended.</summary>

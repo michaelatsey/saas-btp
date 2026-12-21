@@ -9,8 +9,10 @@ namespace SaasBtp.Identity.Adapters.Persistence.Recoveries;
 
 /// <summary>
 /// The recoveries in <c>identity.recoveries</c> and <c>identity.recovery_removals</c>, and the waits between two
-/// requests in <c>identity.recovery_waits</c> (<c>0017__identity__create_recoveries.sql</c>). It never saves: the
-/// unit of work writes an added recovery, or the end of one, with the change's other rows.
+/// requests in <c>identity.recovery_waits</c> (<c>0017__identity__create_recoveries.sql</c>); and the outcome rows of
+/// the assisted recoveries' records in <c>identity.assisted_recovery_records</c>
+/// (<c>0020__identity__record_assisted_recovery_outcomes.sql</c>), whose request's row <see cref="AssistedRequestStore"/>
+/// writes. It never saves: the unit of work writes an added recovery, or the end of one, with the change's other rows.
 /// </summary>
 internal sealed class RecoveryRepository(
     IdentityStoreDbContext context,
@@ -47,11 +49,11 @@ internal sealed class RecoveryRepository(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RecoveryId>> DueSelfServiceAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<RecoveryId>> DueAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var at = now.ToUniversalTime();
         var due = await context.Set<RecoveryRecord>().AsNoTracking()
-            .Where(recovery => recovery.Outcome == null && recovery.Kind == RecoveryKind.SelfService && recovery.DueAt <= at)
+            .Where(recovery => recovery.Outcome == null && recovery.DueAt <= at)
             .OrderBy(recovery => recovery.DueAt).ThenBy(recovery => recovery.Id)
             .Select(recovery => recovery.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -101,6 +103,46 @@ internal sealed class RecoveryRepository(
         record.EndedAt = recovery.EndedAt?.ToUniversalTime();
         record.UpdatedAt = recovery.UpdatedAt?.ToUniversalTime();
         record.UpdatedBy = recovery.UpdatedBy?.Value;
+        if (recovery.Kind == RecoveryKind.Assisted)
+            await AddOutcomeRowAsync(recovery, outcome, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Appends to the record of the assisted <paramref name="recovery"/> the row of its <paramref name="outcome"/>, dated at
+    /// its end: the request's row repeated, with the outcome as its entry (ADR-ARCH-050 decision 3). Written with the
+    /// recovery's end, by the same commit.
+    /// </summary>
+    private async Task AddOutcomeRowAsync(Recovery recovery, RecoveryOutcome outcome, CancellationToken cancellationToken)
+    {
+        var entry = outcome switch
+        {
+            RecoveryOutcome.TookEffect => AssistedRecoveryRecord.TookEffect,
+            RecoveryOutcome.DidNotTakeEffect => AssistedRecoveryRecord.DidNotTakeEffect,
+            RecoveryOutcome.Stopped => AssistedRecoveryRecord.Stopped,
+
+            // Unreachable: an assisted recovery removes every contact (Recovery.RequestAssisted), so Recovery.Keeps finds
+            // none to cancel it with, and BP002-R12 refuses a contact added while it is pending.
+            _ => throw new InvalidOperationException($"An assisted recovery has no outcome {outcome} in its record."),
+        };
+        var id = recovery.Id.Value;
+        var requested = await context.Set<AssistedRecoveryRecord>().AsNoTracking()
+            .SingleOrDefaultAsync(row => row.RecoveryId == id && row.Entry == AssistedRecoveryRecord.Requested, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The assisted recovery {id} has no request's row in its record.");
+        var endedAt = recovery.EndedAt!.Value;
+        context.Set<AssistedRecoveryRecord>().Add(new AssistedRecoveryRecord
+        {
+            Id = Guid.CreateVersion7(endedAt),
+            RecoveryId = id,
+            Entry = entry,
+            RequesterName = requested.RequesterName,
+            NewContactKind = requested.NewContactKind,
+            NewContactValue = requested.NewContactValue,
+            NewContactNormalizedValue = requested.NewContactNormalizedValue,
+            OperatorId = requested.OperatorId,
+            RecordedAt = endedAt.ToUniversalTime(),
+            Replaces = requested.Replaces,
+        });
     }
 
     /// <inheritdoc />
@@ -132,11 +174,25 @@ internal sealed class RecoveryRepository(
     }
 
     /// <inheritdoc />
-    public Task DeleteOfAsync(AccountId account, CancellationToken cancellationToken = default)
+    public async Task DeleteOfAsync(AccountId account, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
         EnsureInUnitOfWork();
-        return context.Database.ExecuteSqlInterpolatedAsync(
-            $"delete from identity.recoveries where account_id = {account.Value}", cancellationToken);
+
+        // Its pending assisted recovery, at most one (BP002-R12), did not take effect; the ended ones have their outcome row.
+        var (id, at) = (Guid.CreateVersion7(endedAt), endedAt.ToUniversalTime());
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $$"""
+            insert into identity.assisted_recovery_records
+              (id, recovery_id, entry, requester_name, new_contact_kind, new_contact_value, new_contact_normalized_value, operator_id, recorded_at, replaces)
+            select {{id}}, d.recovery_id, {{AssistedRecoveryRecord.DidNotTakeEffect}}, d.requester_name, d.new_contact_kind, d.new_contact_value,
+              d.new_contact_normalized_value, d.operator_id, {{at}}, d.replaces
+            from identity.assisted_recovery_records d
+            join identity.recoveries r on r.id = d.recovery_id
+            where r.account_id = {{account.Value}} and r.outcome is null and r.kind = 'assisted' and d.entry = {{AssistedRecoveryRecord.Requested}}
+            """,
+            cancellationToken).ConfigureAwait(false);
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"delete from identity.recoveries where account_id = {account.Value}", cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

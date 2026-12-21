@@ -198,7 +198,7 @@ internal sealed class FakeRecoveries : IRecoveryRepository
     public Task<DateTimeOffset?> HoldSelfServiceWaitAsync(string requesterContact, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<IReadOnlyList<RecoveryId>> DueSelfServiceAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<RecoveryId>> DueAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<Recovery?> FindPendingAsync(RecoveryId recovery, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -215,7 +215,7 @@ internal sealed class FakeRecoveries : IRecoveryRepository
 
     public Task ResetSelfServiceWaitAsync(string requesterContact, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    public Task DeleteOfAsync(AccountId account, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task DeleteOfAsync(AccountId account, DateTimeOffset endedAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
 
 /// <summary>The caller and their sessions: one unit of work that commits whatever the operation returns, and an active session.</summary>

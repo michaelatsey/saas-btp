@@ -28,8 +28,8 @@ public interface IRecoveryRepository
     /// <param name="cancellationToken">The caller's cancellation.</param>
     Task<DateTimeOffset?> HoldSelfServiceWaitAsync(string requesterContact, DateTimeOffset now, CancellationToken cancellationToken = default);
 
-    /// <summary>The pending self-service recoveries due at <paramref name="now"/>, the first due first; read with no lock.</summary>
-    Task<IReadOnlyList<RecoveryId>> DueSelfServiceAsync(DateTimeOffset now, CancellationToken cancellationToken = default);
+    /// <summary>The pending recoveries, self-service and assisted, due at <paramref name="now"/>, the first due first; read with no lock.</summary>
+    Task<IReadOnlyList<RecoveryId>> DueAsync(DateTimeOffset now, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The recovery <paramref name="recovery"/> while it is pending, or null once it has ended or is not stored: a
@@ -39,9 +39,14 @@ public interface IRecoveryRepository
 
     /// <summary>
     /// Writes how <paramref name="recovery"/>, read with <see cref="FindPendingAsync"/>, ended, in the caller's unit of
-    /// work, its account's row held <c>for update</c>.
+    /// work, its account's row held <c>for update</c>; for an assisted one, appends to its record the row of its outcome,
+    /// dated at its end (ADR-ARCH-050 decision 3). Its effect, its end without effect and its stop are written here; a
+    /// recovery deleted with its account gets its outcome row from <see cref="DeleteOfAsync"/>.
     /// </summary>
     /// <exception cref="ArgumentException">It has not ended.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// It is not pending; or it is assisted, and was cancelled or has no request's row in its record.
+    /// </exception>
     Task EndAsync(Recovery recovery, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -71,9 +76,14 @@ public interface IRecoveryRepository
 
     /// <summary>
     /// Deletes, at once, every recovery of <paramref name="account"/>, whose row the caller holds <c>for update</c>:
-    /// before the account itself ends (BP002-R14), which the database refuses while it has one.
+    /// before the account itself ends (BP002-R14), which the database refuses while it has one. Its pending assisted
+    /// recovery, if any, did not take effect: the row of that outcome, dated <paramref name="endedAt"/>, is appended to its
+    /// record first (ADR-ARCH-050 decision 3).
     /// </summary>
-    Task DeleteOfAsync(AccountId account, CancellationToken cancellationToken = default);
+    /// <param name="account">The account that ends.</param>
+    /// <param name="endedAt">The instant it ends.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    Task DeleteOfAsync(AccountId account, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A pending recovery as it is read: what it removes and when it is due.</summary>
