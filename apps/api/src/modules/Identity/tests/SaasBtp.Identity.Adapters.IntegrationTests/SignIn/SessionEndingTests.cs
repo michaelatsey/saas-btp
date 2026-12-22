@@ -27,6 +27,8 @@ public sealed class SessionEndingTests(IdentityDatabase database)
 
     private const string ReuseRevocation = "-- saasbtp: revoke valid authorizations by identifiers";
 
+    private const string ExchangeCheck = "-- saasbtp: check the session of a token request";
+
     public enum Ending
     {
         SignOut,
@@ -210,6 +212,73 @@ public sealed class SessionEndingTests(IdentityDatabase database)
 
         Task<TokenAnswer> PresentAgainAsync() =>
             replay ? server.ExchangeAsync(reused.Code, reused.Verifier) : server.RefreshAsync(reused.RefreshToken);
+    }
+
+    /// <summary>
+    /// ADR-ARCH-059 decision 14, "Lock order": the exchange of a code while another session of the account ends every other,
+    /// the code's among them (#289). The exchange first, its code redeemed (f) and its session not held yet (g): the ending
+    /// waits, the tokens are answered, then their session is ended. The ending first, the tokens revoked (f) and the sessions
+    /// not held yet (g): the exchange waits, then is refused with no token issued. Neither deadlocks.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADR_ARCH_059_Decision14_ACodeExchangeAndADeliveredEndingBothEndWithoutADeadlock(bool exchangeFirst)
+    {
+        var serverGate = new StatementGate();
+        var endingGate = new StatementGate();
+        var caller = new NamedCaller();
+        await using var server = await SignInServer.StartAsync(database, serverGate.AddTo);
+        using var pool = new NamedPool(database, "ending-meets-exchange");
+        await using var module = Module(pool.ConnectionString, server.Clock, configure: caller.AddTo(endingGate));
+        var contact = NewEmail();
+        var account = await SeedAsync(database, contact);
+        var staying = await SessionOfAsync(server, contact);
+        server.Clock.Advance(TimeSpan.FromMinutes(2));
+        var signedIn = await server.SignInAsync(contact);
+        var session = Guid.Parse(Assert.Single(
+            await SignInRows.SessionsAsync(database, contact), row => !row.StartsWith(staying.Session.ToString(), StringComparison.Ordinal)).Split('|')[0]);
+        caller.Person = new SignedInPerson(new AccountId(account), staying.Session);
+
+        Task<TokenAnswer> exchange;
+        Task<bool> ended;
+        if (exchangeFirst)
+        {
+            var before = serverGate.Statements.Count;
+            var pause = serverGate.PauseBefore(ExchangeCheck);
+            exchange = server.ExchangeAsync(signedIn.Code, signedIn.Verifier);
+            await pause.Reached;
+            Assert.Contains(serverGate.Statements.Skip(before), statement => Markers.UpdatesTokens(statement.Text));
+            ended = EndAsync(module, Ending.Others);
+            await Rows.WaitingOnALockAsync(database, pool.ApplicationName);
+            pause.Release();
+        }
+        else
+        {
+            var pause = endingGate.PauseBefore(SessionRevocation);
+            ended = EndAsync(module, Ending.Others);
+            await pause.Reached;
+            exchange = server.ExchangeAsync(signedIn.Code, signedIn.Verifier);
+            await Rows.WaitingOnALockAsync(database, server.ApplicationName);
+            pause.Release();
+        }
+
+        Assert.True(await ended.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        var answer = await exchange.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        Assert.Empty(serverGate.Failed);
+        Assert.Empty(endingGate.Failed);
+        Assert.Equal("revoked", await Rows.AuthorizationStatusAsync(database, session));
+        Assert.Equal("valid", await Rows.AuthorizationStatusAsync(database, staying.Session));
+        if (exchangeFirst)
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, answer.Status);
+            (await server.RefreshAsync(answer.RefreshToken)).AssertRefused("invalid_grant");
+        }
+        else
+        {
+            answer.AssertRefused("invalid_grant");
+            Assert.Empty(await IssuedTokensAsync(database, session));
+        }
     }
 
     /// <summary>

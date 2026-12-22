@@ -10,8 +10,10 @@ using SaasBtp.Identity.Adapters.Persistence.Notices;
 using SaasBtp.Identity.Domain.Accounts;
 using SaasBtp.Identity.Domain.Codes;
 using SaasBtp.Identity.Domain.Contacts;
+using SaasBtp.Identity.Domain.Factors;
 using SaasBtp.Identity.Domain.Messages;
 using SaasBtp.Identity.Domain.Recoveries;
+using SaasBtp.Identity.Features.Factor.Change;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.StopPage;
 using SaasBtp.Testing;
@@ -572,6 +574,82 @@ public sealed partial class RecoveryStopTests(IdentityDatabase database)
         Assert.IsType<StopPageAnswer.Stopped>(await StopWithFactorAsync(bench, secret, codes[0]));
     }
 
+    /// <summary>
+    /// ADR-ARCH-057 decision 11, both sides as delivered (#289): a replacement of the factor that read no pending recovery,
+    /// then a recovery asked, then its stop by a factor code; the replacement and the stop wait for the account's row. The
+    /// replacement first: its second check refuses it (BP002-R12), nothing replaced, and the existing code stops the
+    /// recovery. The stop first: the recovery is over, and the factor is replaced.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADR_ARCH_057_Decision11_AFactorCodeStopAndADeliveredReplacementEndWithoutADeadlock(bool replacementFirst)
+    {
+        var caller = new NamedCaller();
+        var gate = new StatementGate();
+        await using var bench = await EffectBench.StartAsync(database, services =>
+        {
+            services.AddSingleton<ICaller>(caller);
+            gate.AddTo(services);
+        });
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        var codes = await RegisterFactorAsync(bench, account);
+        var session = (await bench.SessionAsync(account, P1)).Authorization;
+        caller.Current = new SignedInPerson(account, session);
+        await CommitAsync(bench, async services =>
+        {
+            await services.GetRequiredService<IFactorStore>()
+                .AddProofAsync(FactorProof.Grant(account, session, FactorOperation.ReplaceFactor, null, bench.Clock.GetUtcNow()), Token);
+            return true;
+        });
+
+        // Past its first check, which reads no pending recovery, and about to take the account's row.
+        var holding = gate.PauseBefore(text =>
+            text.Contains("from identity.accounts", StringComparison.Ordinal) && text.Contains("for update", StringComparison.Ordinal));
+        var replacement = OnAsync(bench, services => services.GetRequiredService<ChangeFactorHandler>().ChangeAsync(FactorChange.Replace, null, Token, Token));
+        await holding.Reached;
+        await bench.AskAsync(account, [], null, P1, removesFactor: true);
+        var secret = await SecretAsync(bench, E1);
+
+        Task<StopPageAnswer> stop;
+        await using (var held = await Held.BeginAsync(database.Superuser))
+        {
+            await held.ExecuteAsync("select id from identity.accounts where id = @id for update", ("id", account.Value));
+            if (replacementFirst)
+            {
+                holding.Release();
+                await WaitingAsync(1);
+                stop = StopWithFactorAsync(bench, secret, codes[0]);
+            }
+            else
+            {
+                stop = StopWithFactorAsync(bench, secret, codes[0]);
+                await WaitingAsync(1);
+                holding.Release();
+            }
+
+            await WaitingAsync(2);
+        }
+
+        var replaced = await replacement.WaitAsync(Patience, Token);
+        Assert.IsType<StopPageAnswer.Stopped>(await stop.WaitAsync(Patience, Token));
+        Assert.Equal(["stopped|true"], await bench.OutcomesAsync(account));
+        if (replacementFirst)
+        {
+            Assert.IsType<ChangeFactorOutcome.RecoveryPending>(replaced);
+            Assert.Equal(["1"], await UsedFactorCodesAsync(account));
+            Assert.Equal(Told(P1, E1), await bench.ToldAsync(account));
+        }
+        else
+        {
+            Assert.Equal(10, Assert.IsType<ChangeFactorOutcome.Replaced>(replaced).Codes.Except(codes).Count());
+            Assert.Equal(["0"], await UsedFactorCodesAsync(account));
+        }
+
+        Assert.Empty(gate.Failed);
+        Assert.Empty(bench.Errors);
+    }
+
     /// <summary>ADR-ARCH-056 decision 1: a request through the requesting contact that waits for a stop is refused its hour.</summary>
     [Fact]
     public async Task ADR_ARCH_056_Decision1_ARequestThatWaitsForAStopIsRefusedUntilItsWaitEnds()
@@ -595,6 +673,12 @@ public sealed partial class RecoveryStopTests(IdentityDatabase database)
 
         Assert.IsType<StopPageAnswer.Stopped>(await stop.WaitAsync(Patience, Token));
         Assert.Equal(bench.Clock.GetUtcNow().AddHours(1), await request.WaitAsync(Patience, Token));
+    }
+
+    /// <summary>The caller a test names, in place of the one the module reads from a request.</summary>
+    private sealed class NamedCaller : ICaller
+    {
+        public SignedInPerson? Current { get; set; }
     }
 
     [GeneratedRegex("https://[^ ]+/stop#([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])")]

@@ -6,6 +6,7 @@ using SaasBtp.Identity.Domain.Contacts;
 using SaasBtp.Identity.Domain.Recoveries;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.Recoveries.Cancel;
+using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.SignIn.StopRecovery;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Notices.NoticeBench;
 using static SaasBtp.Identity.Adapters.IntegrationTests.Scheduling.SchedulerHarness;
@@ -212,6 +213,59 @@ public sealed class RecoveryEndingTests(IdentityDatabase database)
         var second = await asking.WaitAsync(Patience, Token);
         Assert.Equal(["pending|false", "stopped|true"], (await run.Bench.OutcomesAsync(run.Account)).Order(StringComparer.Ordinal));
         Assert.Equal(["false"], await NoticesEndedAsync(second));
+    }
+
+    /// <summary>
+    /// ADR-ARCH-057 decision 11, both sides as delivered (#289): a recovery request signed in with E1 that read no pending
+    /// recovery, then one asked through E1 meanwhile, then its stop, which holds E1's wait (c) and waits for the account's
+    /// row (e). The request waits on E1's wait, not on the account's row. Released, the stop stops the recovery, and the
+    /// request is refused for the hour that stop gives E1 (ADR-ARCH-056 decision 1): no deadlock, no second recovery.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_057_Decision11_ADeliveredRequestThatWaitsForAStopIsRefusedItsHour()
+    {
+        var caller = new NamedCaller();
+        var gate = new StatementGate();
+        await using var bench = await EffectBench.StartAsync(database, services =>
+        {
+            services.AddSingleton<ICaller>(caller);
+            gate.AddTo(services);
+        });
+        await using var run = new Run(bench, caller, await bench.Notices.SeedAccountAsync(P1, E1, E2), stopping: true);
+        caller.Current = new SignedInPerson(run.Account, (await bench.SessionAsync(run.Account, E1)).Authorization);
+
+        // Past its first check, which reads no pending recovery, and holding nothing yet.
+        var reading = gate.PauseBefore("-- saasbtp: read the contact a session was signed in with");
+        var request = RequestAsync();
+        await reading.Reached;
+        await bench.AskAsync(run.Account, [P1], null, E1);
+        await run.PrepareAsync(P1, E1);
+
+        Task<string> stopping;
+        await using (var held = await HoldingAccountAsync(run.Account))
+        {
+            stopping = run.EndAsync();
+            await bench.WaitingOnALockAsync("transactionid");
+            reading.Release();
+
+            // A second session waiting on the account's row would wait on its tuple.
+            await bench.WaitingOnALockAsync("transactionid", 2);
+        }
+
+        Assert.Equal(run.Success, await stopping.WaitAsync(Patience, Token));
+        Assert.Equal(
+            bench.Clock.GetUtcNow().AddHours(1),
+            Assert.IsType<RequestRecoveryOutcome.Locked>(await request.WaitAsync(Patience, Token)).RetryAt);
+        Assert.Equal(["stopped|true"], await bench.OutcomesAsync(run.Account));
+        Assert.Empty(gate.Failed);
+        Assert.Empty(bench.Errors);
+
+        async Task<RequestRecoveryOutcome?> RequestAsync()
+        {
+            await using var scope = bench.Notices.Module.Scope();
+            return await scope.ServiceProvider.GetRequiredService<RequestRecoveryHandler>()
+                .RequestAsync([P1.Value], addsContact: false, null, null, Token, Token);
+        }
     }
 
     /// <summary>

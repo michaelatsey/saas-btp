@@ -67,6 +67,56 @@ public sealed class ContactRemovalSignInTests(IdentityDatabase database)
                 "select kind || '|' || recipient_value from identity.notices where account_id = @id order by kind || '|' || recipient_value collate \"C\"", ("id", account)));
     }
 
+    /// <summary>
+    /// ADR-ARCH-057 decision 11, the sign-in first (#289): it holds E1's challenge and the account's row up to its commit,
+    /// its session and OpenIddict's code written; the removal of E1 with the same code waits on the challenge. Released, the
+    /// sign-in signs in and uses the code; the removal is then answered as an expired code: no deadlock and no failure, E1
+    /// still held, nobody notified.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_057_Decision11_ASignInFirstLeavesTheRemovalOfItsContactAnExpiredCode()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var caller = new NamedCaller();
+        var gate = new StatementGate();
+        await using var server = await SignInServer.StartAsync(database);
+        using var pool = new NamedPool(database, "sign-in-meets-removal");
+        await using var module = Module(pool.ConnectionString, server.Clock, configure: services =>
+        {
+            services.AddSingleton<ICaller>(caller);
+            gate.AddTo(services);
+        });
+        var (p1, e1) = (NewPhone(), NewEmail());
+        var account = await SeedPhoneAsync(database, p1, e1);
+        var signedIn = await server.SignInAsync(p1);
+        var tokens = await server.ExchangeAsync(signedIn.Code, signedIn.Verifier);
+        caller.Person = new SignedInPerson(new AccountId(account), Guid.Parse(tokens.ReadAccessToken().GetClaim("sid").Value));
+        var code = await server.SendCodeAsync(e1);
+        var (reached, release) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        server.BeforeCommit = async _ =>
+        {
+            reached.TrySetResult();
+            await release.Task.WaitAsync(Patience, cancellationToken);
+        };
+
+        var signIn = server.AuthorizeAsync(e1, code);
+        await reached.Task.WaitAsync(Patience, cancellationToken);
+        var removal = RemoveAsync(module, e1, code);
+        await Rows.WaitingOnALockAsync(database, pool.ApplicationName);
+        gate.AssertWaitsOnAChallengeBeforeAnyAccount();
+        release.SetResult();
+
+        Assert.Equal(HttpStatusCode.Redirect, (await signIn.WaitAsync(Patience, cancellationToken)).Status);
+        Assert.IsType<RemoveContactOutcome.Expired>(await removal.WaitAsync(Patience, cancellationToken));
+        Assert.Null(server.Failed);
+        Assert.Empty(gate.Failed);
+        Assert.Equal([account.ToString()], await AccountsAsync(database, e1));
+        Assert.Equal("valid", Assert.Single(await SessionsAsync(database, e1)).Split('|')[2]);
+        Assert.Equal(["true"], await CodeUsedAsync(database, e1));
+        Assert.Empty(await database.ReadAsSuperuserAsync(
+            "select kind from identity.notices where account_id = @id", ("id", account)));
+    }
+
     private static async Task<RemoveContactOutcome?> RemoveAsync(ModuleServices module, string contact, string code)
     {
         await using var scope = module.Scope();

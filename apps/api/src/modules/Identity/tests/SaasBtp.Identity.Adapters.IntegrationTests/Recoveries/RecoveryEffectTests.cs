@@ -704,6 +704,50 @@ public sealed class RecoveryEffectTests(IdentityDatabase database)
             text.Contains("from identity.accounts", StringComparison.Ordinal) && text.Contains("for share", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ADR-ARCH-057 decision 11, a unit of work of the other account first (#289): a sign-in with P2, held by an account
+    /// without a profile, has written its session and its code and holds that account's row; the effect that passes P2 waits.
+    /// Released, the person is signed in, then the effect ends that account and the session just created with it (BP002-R14,
+    /// ADR-ARCH-054 decision 3): no deadlock and no failure.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_057_Decision11_AnEffectThatWaitsForASignInToTheOtherAccountEndsTheSessionItCreated()
+    {
+        await using var bench = await EffectBench.StartAsync(database);
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        var other = await bench.Notices.SeedAccountAsync(P2);
+        await bench.AskAsync(account, [P1], P2, E1);
+        bench.Clock.Advance(Recovery.Delay);
+        await using var server = await SignInServer.StartAsync(database);
+        var code = await server.SendCodeAsync(P2.Value);
+        var (reached, release) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        server.BeforeCommit = async _ =>
+        {
+            reached.TrySetResult();
+            await release.Task.WaitAsync(Patience, Token);
+        };
+
+        var signingIn = server.AuthorizeAsync(P2.Value, code);
+        await reached.Task.WaitAsync(Patience, Token);
+        var effect = bench.RunAsync();
+        await bench.WaitingOnALockAsync("transactionid");
+        server.BeforeCommit = null;
+        release.SetResult();
+
+        var signedIn = await signingIn.WaitAsync(Patience, Token);
+        await effect;
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.Status);
+        Assert.Null(server.Failed);
+        Assert.Empty(bench.Errors);
+        Assert.Equal(["took_effect|true"], await bench.OutcomesAsync(account));
+        Assert.Equal(Sorted(E1, P2), await bench.Notices.HeldAsync(account));
+        Assert.Empty(await bench.Notices.HeldAsync(other));
+        Assert.Equal(Told("account_ended", P2), await bench.ToldAsync(other));
+        var session = Assert.Single(await SignInRows.SessionsAsync(database, P2.Value)).Split('|');
+        Assert.Equal((other.Value.ToString("D"), "revoked"), (session[1], session[2]));
+        (await server.ExchangeAsync(signedIn.Code, signedIn.Verifier)).AssertRefused("invalid_grant");
+    }
+
     /// <summary>A code that is not <paramref name="code"/>.</summary>
     private static string Other(string code) => (code[0] == '0' ? '1' : '0') + code[1..];
 

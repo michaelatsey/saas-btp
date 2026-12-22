@@ -131,6 +131,72 @@ public sealed class RecoveryPendingTests(ReadinessDatabase database) : IClassFix
     }
 
     /// <summary>
+    /// Contract.md §5, "A change and a recovery request racing", both sides on their endpoints (#289): the removal of E1 and
+    /// a recovery that removes E1 wait together for the account's row. The recovery first: it is asked, and the removal is
+    /// refused 409, its code not used. The removal first: E1 is removed, and the recovery, which names a contact the account
+    /// holds no more, is refused 422. Neither deadlocks.
+    /// </summary>
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(9, false)]
+    public async Task ARemovalAndARecoveryRequestAtOnceCommitTheFirstAndRefuseTheOther(int day, bool recoveryFirst)
+    {
+        var application = $"recovery-race-{day}";
+        await using var bench = await Bench.StartAsync(database, day, application: application);
+        var (p1, e1) = (Phone(), Email());
+        var awa = await bench.SignInAsync(p1, e1);
+        var code = await CodeAsync(bench, awa, e1);
+
+        Task<Answer> removal;
+        Task<Answer> recovery;
+        await using (await bench.Person.HoldAsync("select id from identity.accounts where id = @id for update", ("id", awa.Account)))
+        {
+            if (recoveryFirst)
+            {
+                recovery = AskAsync();
+                await bench.Person.WaitingAsync(application, 1);
+                removal = RemoveAsync(bench, awa, e1, code);
+            }
+            else
+            {
+                removal = RemoveAsync(bench, awa, e1, code);
+                await bench.Person.WaitingAsync(application, 1);
+                recovery = AskAsync();
+            }
+
+            await bench.Person.WaitingAsync(application, 2);
+        }
+
+        var (removed, asked) = (await removal.WaitAsync(PersonRequests.Patience, Token), await recovery.WaitAsync(PersonRequests.Patience, Token));
+        var recoveries = await bench.ReadAsync(
+            "select coalesce(outcome, 'pending') from identity.recoveries where account_id = @id", ("id", awa.Account));
+        var used = await bench.ReadAsync(
+            "select live_used::text from identity.code_challenges where normalized_value = @v", ("v", Normalized(e1)));
+        if (recoveryFirst)
+        {
+            Assert.Equal(HttpStatusCode.Accepted, asked.Status);
+            Assert.Equal(HttpStatusCode.Conflict, removed.Status);
+            Assert.Equal(Pending, Title(removed));
+            Assert.Equal(["pending"], recoveries);
+            Assert.Equal(["false"], used);
+            Assert.Equal(new[] { p1, e1 }.Order(StringComparer.Ordinal), (await bench.ContactsOfAsync(awa.Account)).Order(StringComparer.Ordinal));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.NoContent, removed.Status);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, asked.Status);
+            Assert.Empty(recoveries);
+            Assert.Equal(["true"], used);
+            Assert.Equal([p1], await bench.ContactsOfAsync(awa.Account));
+        }
+
+        Assert.DoesNotContain(
+            bench.Person.Host.Logs.Entries.SelectMany(entry => entry.Texts), text => text.Contains("40P01", StringComparison.Ordinal));
+
+        Task<Answer> AskAsync() => bench.PostAsync(awa, PersonRequests.Recoveries, JsonContent.Create(new { removes = new[] { e1 } }));
+    }
+
+    /// <summary>
     /// The same race for a code request: waiting for the account's row while the recovery commits, it is refused 409 by
     /// its recording, nothing written, sent or counted.
     /// </summary>
