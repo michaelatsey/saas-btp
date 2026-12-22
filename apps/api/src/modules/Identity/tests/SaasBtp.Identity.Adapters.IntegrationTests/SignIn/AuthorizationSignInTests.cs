@@ -183,7 +183,6 @@ public sealed class AuthorizationSignInTests(IdentityDatabase database)
         await using var server = await SignInServer.StartAsync(database, gate.AddTo);
         var contact = NewEmail();
         var code = await server.SendCodeAsync(contact);
-        var before = await CodesWrittenAsync();
         var failure = new InvalidOperationException("The request fails.");
         if (onceOpenIddictWroteItsCode)
             server.BeforeCommit = _ => throw failure;
@@ -192,17 +191,26 @@ public sealed class AuthorizationSignInTests(IdentityDatabase database)
 
         var failed = await server.AuthorizeAsync(contact, code, CreationAnswer.Confirm);
 
+        // Another server's sign-in meanwhile, as a class running beside this one writes a code (#513).
+        await using (var other = await SignInServer.StartAsync(database))
+        {
+            var stranger = NewEmail();
+            await SeedAsync(database, stranger);
+            await other.SignInAsync(stranger);
+        }
+
         Assert.Same(failure, server.Failed);
         Assert.Equal(onceOpenIddictWroteItsCode, gate.Statements.Any(statement => Inserts(statement, "tokens")));
         Assert.Contains(gate.Statements, statement => Inserts(statement, "authorizations"));
         Assert.Equal((HttpStatusCode.InternalServerError, null, ""), (failed.Status, failed.Location, failed.Body));
         Assert.Empty(await AccountsAsync(database, contact));
         Assert.Empty(await SessionsAsync(database, contact));
-        Assert.Equal(before, await CodesWrittenAsync());
+        Assert.Empty(await CodesWrittenAsync(gate));
         Assert.Equal(["false"], await CodeUsedAsync(database, contact));
 
         (server.BeforeCommit, server.Completed) = (null, null);
         Assert.Equal(HttpStatusCode.Redirect, (await server.AuthorizeAsync(contact, code, CreationAnswer.Confirm)).Status);
+        Assert.Single(await CodesWrittenAsync(gate));
     }
 
     /// <summary>
@@ -306,6 +314,18 @@ public sealed class AuthorizationSignInTests(IdentityDatabase database)
     private static bool Inserts(Statement statement, string table) =>
         statement.Text.Contains($"INSERT INTO identity.{table} ", StringComparison.OrdinalIgnoreCase);
 
-    private Task<List<string>> CodesWrittenAsync() =>
-        database.ReadAsSuperuserAsync("select count(*)::text from identity.tokens where type = @type", ("type", CodeType));
+    /// <summary>
+    /// The authorization codes kept in the database among the tokens the statements of <paramref name="gate"/>'s server
+    /// inserted, by identifier: never another test's, which may write some meanwhile (#513).
+    /// </summary>
+    private Task<List<string>> CodesWrittenAsync(StatementGate gate) =>
+        database.ReadAsSuperuserAsync(
+            "select id::text from identity.tokens where type = @type and id = any(@inserted)",
+            ("type", CodeType),
+            ("inserted", gate.Statements
+                .Where(statement => Inserts(statement, "tokens"))
+                .SelectMany(statement => statement.Parameters)
+                .Select(parameter => parameter.Value)
+                .OfType<Guid>()
+                .ToArray()));
 }

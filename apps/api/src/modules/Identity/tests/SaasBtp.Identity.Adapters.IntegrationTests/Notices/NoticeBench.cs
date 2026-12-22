@@ -63,11 +63,18 @@ internal sealed class NoticeBench : IAsyncDisposable
 
     public static readonly DateOnly Today = DateOnly.FromDateTime(At.UtcDateTime);
 
-    /// <summary>A new Ivorian mobile number: contacts are unique across the shared database.</summary>
-    public static Contact NewPhone() => Reader.Read($"+2250747{Random.Shared.Next(0, 1_000_000):D6}").Value;
+    private static int _phones;
 
-    /// <summary>A new French mobile number, of the staging list.</summary>
-    public static Contact NewFrancePhone() => Reader.Read($"+33612{Random.Shared.Next(0, 1_000_000):D6}").Value;
+    private static int _francePhones;
+
+    /// <summary>
+    /// A new Ivorian mobile number: contacts are unique across the shared database, so the numbers are counted, never drawn,
+    /// and begin with <c>05</c>, where the assembly's other generators, which draw theirs, begin with <c>07</c>.
+    /// </summary>
+    public static Contact NewPhone() => Reader.Read($"+22505{Interlocked.Increment(ref _phones):D8}").Value;
+
+    /// <summary>A new French mobile number, of the staging list, counted as <see cref="NewPhone"/>'s.</summary>
+    public static Contact NewFrancePhone() => Reader.Read($"+33612{Interlocked.Increment(ref _francePhones):D6}").Value;
 
     /// <summary>A new e-mail address.</summary>
     public static Contact NewAddress() => Reader.Read($"Awa.{Guid.NewGuid():N}@exemple.ci").Value;
