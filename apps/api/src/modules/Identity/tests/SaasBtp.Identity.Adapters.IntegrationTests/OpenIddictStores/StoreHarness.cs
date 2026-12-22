@@ -127,6 +127,19 @@ internal sealed class StatementGate : DbCommandInterceptor
     public IReadOnlyList<Statement> Containing(string marker) =>
         [.. Statements.Where(statement => statement.Text.Contains(marker, StringComparison.Ordinal))];
 
+    /// <summary>
+    /// Asserts that the unit of work seen waiting on a lock waits on a code challenge (b), and asked for no account's row
+    /// (e) before it (ADR-ARCH-057 decision 5): among the statements from <paramref name="from"/> on, the last one sent
+    /// is on the challenges and none holds an account. A hold is an insert, then a <c>for update</c>: either can wait.
+    /// </summary>
+    public void AssertWaitsOnAChallengeBeforeAnyAccount(int from = 0)
+    {
+        var sent = Statements.Skip(from).Select(statement => statement.Text).ToList();
+        Assert.Contains("identity.code_challenges", sent[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(sent, text => text.Contains("from identity.accounts", StringComparison.Ordinal)
+            && (text.Contains("for share", StringComparison.Ordinal) || text.Contains("for update", StringComparison.Ordinal)));
+    }
+
     public void AddTo(IServiceCollection services) =>
         services.ConfigureDbContext<IdentityStoreDbContext>(options => options.AddInterceptors(this));
 
