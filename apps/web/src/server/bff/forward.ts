@@ -3,8 +3,10 @@ import "server-only";
 import type { NextRequest } from "next/server";
 
 import type { ServerClients } from "../clients";
+import { ServerConfigError } from "../config";
 import type { Session } from "../session/store";
 import { csrfRefusal } from "./csrf";
+import type { RefreshOutcome } from "./refresh";
 
 // The BFF's forwarding (ADR-ARCH-059 decisions 6 and 14, RFC 10017 §6.1.3.6): a request to
 // `/bff/<target>/<path>` goes to `<target's base URL>/api/v1/<path>` with the session's access token
@@ -17,7 +19,8 @@ export type ForwardTarget = keyof ServerClients;
 export type ForwardDependencies = {
   clients: ServerClients;
   readSession: (request: NextRequest) => Session | undefined;
-  now: () => number;
+  /** The session with a usable token for the target, refreshed if need be (./refresh.ts). */
+  freshSession: (session: Session, target: ForwardTarget) => Promise<RefreshOutcome>;
 };
 
 const PREFIX = "/bff/";
@@ -173,8 +176,23 @@ export async function forward(request: NextRequest, deps: ForwardDependencies): 
     // forwarded, and the answer is the BFF's own.
     return answer(503);
   }
-  const token = session?.data[target];
-  if (!session || !token || token.expiresAt <= deps.now()) return answer(401);
+  if (!session) return answer(401);
+
+  // Before an operation of the identity host, a token obtained by `scope=identity` (ADR-ARCH-059
+  // decision 6). A refused refresh has ended the session: the person signs in again.
+  let outcome: RefreshOutcome;
+  try {
+    outcome = await deps.freshSession(session, target);
+  } catch (error) {
+    if (!(error instanceof ServerConfigError)) return answer(503);
+    console.error(`Session not refreshed: ${error.message}`);
+    return answer(500);
+  }
+  if (outcome === "ended") return answer(401);
+  if (outcome === "unavailable") return answer(503);
+  session = outcome.session;
+  const token = session.data[target];
+  if (!token) return answer(401);
 
   const headers = new Headers({ authorization: `Bearer ${token.value}` });
   for (const name of REQUEST_HEADERS) {

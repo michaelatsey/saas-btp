@@ -1,6 +1,9 @@
+import { generateKeyPairSync } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
-import { readServerConfig, ServerConfigError } from "../../src/server/config";
+import { readServerConfig, readSignInConfig, ServerConfigError } from "../../src/server/config";
+import { keyPair, KEYS } from "../support/sign-in";
 
 const valid = {
   API_BASE_URL: "https://api.example.test",
@@ -55,5 +58,59 @@ describe("the server's configuration", () => {
 
   it.each(["sessions.db", "./data/sessions.db", ""])("refuses %j as the session database's path, which must be absolute", (value) => {
     expect(() => readServerConfig({ ...valid, SESSION_DATABASE_PATH: value })).toThrow("SESSION_DATABASE_PATH");
+  });
+});
+
+// Read when a person signs in or a session is refreshed, not at start: a server without them still
+// serves (the container image's check starts it so).
+describe("the sign-in's configuration", () => {
+  const signIn = { ...valid, WEB_BASE_URL: "https://web.example.test/", IDENTITY_CLIENT_PRIVATE_KEY: KEYS.privatePem };
+
+  it("reads the origins and the private key, and derives the one redirect URI", () => {
+    const config = readSignInConfig(signIn);
+    expect(config).toMatchObject({
+      webBaseUrl: "https://web.example.test",
+      redirectUri: "https://web.example.test/bff/sign-in/callback",
+      identityBaseUrl: "https://id.example.test",
+    });
+    expect(config.privateKey.equals(KEYS.privateKey)).toBe(true);
+  });
+
+  it("is not needed by the server's own", () => {
+    expect(() => readServerConfig(valid)).not.toThrow();
+  });
+
+  it("accepts the key as `openssl ecparam -genkey` writes it", () => {
+    const sec1 = KEYS.privateKey.export({ type: "sec1", format: "pem" }) as string;
+    expect(readSignInConfig({ ...signIn, IDENTITY_CLIENT_PRIVATE_KEY: sec1 }).privateKey.equals(KEYS.privateKey)).toBe(true);
+  });
+
+  it.each(["WEB_BASE_URL", "IDENTITY_BASE_URL", "IDENTITY_CLIENT_PRIVATE_KEY"])("refuses a missing %s, naming it", (name) => {
+    expect(() => readSignInConfig({ ...signIn, [name]: undefined })).toThrow(ServerConfigError);
+    expect(() => readSignInConfig({ ...signIn, [name]: undefined })).toThrow(name);
+  });
+
+  const pem = KEYS.privatePem;
+  it.each([
+    ["not PEM", "a-secret-that-is-not-pem"],
+    ["cut short", pem.slice(0, 80)],
+    ["corrupt", pem.replace(/\n.{20}/, "\nAAAAAAAAAAAAAAAAAAAA")],
+    ["two blocks", pem + pem],
+    ["text around the block", `secret-prefix ${pem}`],
+    ["a public key", KEYS.publicPem],
+    ["another curve", keyPair("P-384").privatePem],
+    ["an RSA key", generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string],
+  ])("refuses a private key that is %s, naming the setting and never showing the value", (_, value) => {
+    let error: unknown;
+    try {
+      readSignInConfig({ ...signIn, IDENTITY_CLIENT_PRIVATE_KEY: value });
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(ServerConfigError);
+    const { message, stack, cause } = error as Error;
+    expect(message).toContain("IDENTITY_CLIENT_PRIVATE_KEY");
+    expect(cause).toBeUndefined();
+    for (const line of value.split("\n").filter((part) => part && !part.startsWith("-----"))) expect(`${message}${stack}`).not.toContain(line);
   });
 });

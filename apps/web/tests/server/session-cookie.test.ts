@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { describe, expect, it } from "vitest";
 
-import { clearSessionCookie, readSessionId, SESSION_COOKIE, setSessionCookie } from "../../src/server/session/cookie";
+import {
+  clearLoginCookie,
+  clearSessionCookie,
+  LOGIN_COOKIE,
+  readLoginId,
+  readSessionId,
+  SESSION_COOKIE,
+  setLoginCookie,
+  setSessionCookie,
+} from "../../src/server/session/cookie";
 
 // The session cookie of ADR-ARCH-059 decision 6 (RFC 10017 §6.1.3.2): `Secure`, `HttpOnly`,
 // `SameSite=Strict`, the `__Host-Http-` prefix, and the session's identifier as its only content.
@@ -75,5 +84,32 @@ describe("the session cookie", () => {
     expect(readSessionId(withCookie)).toBe(ID);
     const withoutPrefix = new NextRequest("https://web.example.test/", { headers: { cookie: `session=${ID}` } });
     expect(readSessionId(withoutPrefix)).toBeUndefined();
+  });
+});
+
+// The login transaction's cookie (ADR-ARCH-059 decision 6): `SameSite=Lax`, since the callback is a
+// navigation coming from the identity host.
+describe("the login cookie", () => {
+  it("is Secure, HttpOnly, SameSite=Lax, Path=/ and has no Domain, and is cleared with the same attributes", () => {
+    const set = NextResponse.json({});
+    setLoginCookie(set, ID, 3_600_000);
+    const cleared = NextResponse.json({});
+    clearLoginCookie(cleared);
+    for (const [response, value, maxAge] of [[set, ID, "3600"], [cleared, "", "0"]] as const) {
+      const cookie = parse(setCookieLine(response));
+      expect(cookie.name).toBe("__Host-Http-login");
+      expect(cookie.value).toBe(value);
+      expect(cookie.attributes.get("max-age")).toBe(maxAge);
+      expect(cookie.attributes.get("samesite")?.toLowerCase()).toBe("lax");
+      expect(cookie.attributes.get("path")).toBe("/");
+      // Next.js writes `Expires` alongside a `Max-Age` other than 0 only.
+      expect([...cookie.attributes.keys()].filter((name) => name !== "expires").sort()).toEqual(["httponly", "max-age", "path", "samesite", "secure"]);
+    }
+  });
+
+  it("is read back from a request, apart from the session's", () => {
+    const request = new NextRequest("https://web.example.test/", { headers: { cookie: `${LOGIN_COOKIE}=${ID}` } });
+    expect(readLoginId(request)).toBe(ID);
+    expect(readSessionId(request)).toBeUndefined();
   });
 });

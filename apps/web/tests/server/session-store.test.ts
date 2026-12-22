@@ -186,6 +186,113 @@ describe("the session store", () => {
   });
 });
 
+// The lease that serializes a session's refreshes, across the two containers of a rolling update.
+describe("a session's refresh lease", () => {
+  it("has one holder at a time, across two stores on one file, until it is released or expires", () => {
+    let now = 1_700_000_000_000;
+    const a = open(() => now);
+    const b = open(() => now);
+    const { id } = a.create(data);
+    expect(a.acquireLease(id, "a", 1000)).toBe(true);
+    expect(b.acquireLease(id, "b", 1000)).toBe(false);
+    expect(a.holdsLease(id, "a")).toBe(true);
+    expect(b.holdsLease(id, "b")).toBe(false);
+    a.releaseLease(id, "a");
+    expect(b.acquireLease(id, "b", 1000)).toBe(true);
+    now += 1000;
+    expect(b.holdsLease(id, "b")).toBe(false);
+    expect(a.acquireLease(id, "a", 1000)).toBe(true);
+  });
+
+  it("lets a former holder write, delete or release nothing", () => {
+    let now = 1_700_000_000_000;
+    const a = open(() => now);
+    const b = open(() => now);
+    const { id } = a.create(data);
+    a.acquireLease(id, "a", 1000);
+    now += 1000;
+    b.acquireLease(id, "b", 1000);
+    expect(a.completeRefresh(id, "a", { refreshToken: "stale" })).toBe(false);
+    expect(a.deleteHeld(id, "a")).toBe(false);
+    a.releaseLease(id, "a");
+    expect(b.holdsLease(id, "b")).toBe(true);
+    expect(b.read(id)?.data).toEqual(data);
+    expect(b.completeRefresh(id, "b", { refreshToken: "new" })).toBe(true);
+    expect(a.read(id)?.data).toEqual({ refreshToken: "new" });
+    expect(a.acquireLease(id, "a", 1000)).toBe(true);
+    expect(a.deleteHeld(id, "a")).toBe(true);
+    expect(b.read(id)).toBeUndefined();
+  });
+
+  it("is not given on a session that does not exist or has ended", () => {
+    let now = 1_700_000_000_000;
+    const store = open(() => now);
+    const { id } = store.create(data);
+    expect(store.acquireLease("A".repeat(43), "a", 1000)).toBe(false);
+    now += SESSION_LIFETIME_MS;
+    expect(store.acquireLease(id, "a", 1000)).toBe(false);
+  });
+});
+
+describe("a login's row", () => {
+  it("is taken once, by the step it was made for, from either container", () => {
+    const a = open();
+    const b = open();
+    const id = a.createLogin("transaction", { state: "s" }, 1000);
+    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(b.takeLogin("tokens", id)).toBeUndefined();
+    expect(b.takeLogin("transaction", id)).toEqual({ state: "s" });
+    expect(a.takeLogin("transaction", id)).toBeUndefined();
+    expect(a.takeLogin("transaction", "malformed")).toBeUndefined();
+  });
+
+  it("is not taken past its lifetime, and expired rows are swept when another is made", () => {
+    let now = 1_700_000_000_000;
+    const store = open(() => now);
+    const id = store.createLogin("transaction", {}, 1000);
+    store.createLogin("transaction", {}, 1000);
+    now += 1000;
+    expect(store.takeLogin("transaction", id)).toBeUndefined();
+    store.createLogin("transaction", {}, 1000);
+    const direct = new DatabaseSync(file);
+    expect(direct.prepare("select count(*) as rows from logins").get()).toEqual({ rows: 1 });
+    direct.close();
+  });
+
+  it("keeps neither its identifier nor its content in the file", () => {
+    const store = open();
+    const id = store.createLogin("transaction", { verifier: "verifier-in-the-clear" }, 1000);
+    const bytes = Buffer.concat(readdirSync(dir).map((name) => readFileSync(join(dir, name))));
+    for (const secret of [id, "verifier-in-the-clear"]) expect(bytes.includes(secret), secret).toBe(false);
+  });
+});
+
+// During a rolling update the previous release runs on the same file (ADR-ARCH-064, Consequences).
+describe("a file the previous release made", () => {
+  const PREVIOUS_SCHEMA = `create table if not exists sessions (
+    id_hash blob primary key, created_at integer not null, expires_at integer not null,
+    nonce blob not null, data blob not null) strict;
+    create index if not exists sessions_expires_at on sessions (expires_at);`;
+
+  it("is opened and extended, and stays usable by that release's statements", () => {
+    const previous = new DatabaseSync(file);
+    previous.exec(PREVIOUS_SCHEMA);
+    const insert = previous.prepare("insert into sessions (id_hash, created_at, expires_at, nonce, data) values (?, ?, ?, ?, ?)");
+    const row = [Buffer.alloc(32, 1), 1, Date.now() + 100_000, Buffer.alloc(12), Buffer.alloc(20)] as const;
+    insert.run(...row);
+    const store = open();
+    const { id } = store.create(data);
+    insert.run(Buffer.alloc(32, 2), ...row.slice(1));
+    expect(previous.prepare("select created_at, expires_at, nonce, data from sessions").all()).toHaveLength(3);
+    expect(Number(previous.prepare("update sessions set nonce = ?, data = ? where id_hash = ?").run(row[3], row[4], row[0]).changes)).toBe(1);
+    previous.exec(PREVIOUS_SCHEMA);
+    previous.close();
+    expect(store.acquireLease(id, "a", 1000)).toBe(true);
+    // Opened again: the columns are there already.
+    expect(open().read(id)?.data).toEqual(data);
+  });
+});
+
 // Two Node.js processes, as the old and the new container of a rolling update are (O4): the first
 // creates a session and stays alive, the second reads it while the first is alive, then the first
 // exits and the session is still read.

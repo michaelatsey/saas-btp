@@ -1,21 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
-import {
-  boundaryRatio,
-  clippedText,
-  compose,
-  focusIndicatorRatio,
-  horizontalOverflow,
-  iconRatio,
-  interactive,
-  settled,
-  targetSizes,
-  textSizes,
-} from "./rules";
+import { axeDefects, ruleDefects } from "./checks";
+import { clippedText, compose, focusIndicatorRatio, horizontalOverflow, iconRatio, interactive, textSizes } from "./rules";
 
 const STUB = "http://127.0.0.1:4010";
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
@@ -69,37 +58,6 @@ async function open(page: Page, expected: "available" | "unavailable") {
   return requests;
 }
 
-/** axe-core on the page as it stands: its violations, and the colour contrasts it could not decide. */
-async function axeDefects(page: Page) {
-  await settled(page);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  return { violations: axe.violations, undecidedContrast: axe.incomplete.filter((r) => r.id === "color-contrast") };
-}
-
-/** Every rule a tool can check, on the page as it stands. */
-async function ruleDefects(page: Page): Promise<string[]> {
-  const defects = [
-    ...(await horizontalOverflow(page)),
-    ...(await clippedText(page)),
-    ...(await targetSizes(page)),
-    ...(await textSizes(page)),
-  ];
-  for (const control of await interactive(page).all()) {
-    const name = (await control.textContent())?.trim();
-    const atRest = await boundaryRatio(control);
-    if (atRest.ratio < 3) defects.push(`boundary at rest below 3:1: ${name} ${atRest.ratio.toFixed(2)} (${atRest.detail})`);
-    await control.hover();
-    const hovered = await boundaryRatio(control);
-    if (hovered.ratio < 3) defects.push(`boundary on hover below 3:1: ${name} ${hovered.ratio.toFixed(2)} (${hovered.detail})`);
-    await page.mouse.move(0, 0);
-  }
-  for (const icon of await page.locator("[data-status-icon]").all()) {
-    const { ratio, detail } = await iconRatio(icon);
-    if (ratio < 3) defects.push(`status icon below 3:1: ${ratio.toFixed(2)} (${detail})`);
-  }
-  return defects;
-}
-
 for (const state of ["available", "unavailable"] as const) {
   test(`the first page meets the rules, API ${state}`, async ({ page, baseURL }, testInfo) => {
     const scheme = testInfo.project.name as "light" | "dark";
@@ -121,8 +79,10 @@ for (const state of ["available", "unavailable"] as const) {
     await expect(status.locator("[data-status-icon]")).toHaveCount(1);
     await expect(status).toContainText(state === "available" ? "Disponible" : "Indisponible");
 
-    // One primary action.
-    await expect(page.getByRole("button")).toHaveCount(1);
+    // One primary action; signing in is drawn as a secondary one.
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(["Vérifier à nouveau"]);
+    await expect(page.locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(["Se connecter"]);
+    await expect(page.getByRole("button")).toHaveCount(2);
 
     expect(await ruleDefects(page)).toEqual([]);
 
@@ -185,7 +145,7 @@ test("the primary action reads the API again, through the web application's serv
   // While it reads: the button says so, and its spinning icon stays at 3:1, measured on the page
   // frozen the moment the button is busy.
   const still = await frozen(page, '[data-slot="button"][aria-busy="true"]');
-  const { ratio, detail } = await iconRatio(still.locator('[data-slot="button"] svg'));
+  const { ratio, detail } = await iconRatio(still.locator('[data-slot="button"][aria-busy="true"] svg'));
   expect(ratio, detail).toBeGreaterThanOrEqual(3);
   await still.close();
 

@@ -1,3 +1,4 @@
+import { SignInStateCard } from "@/features/access-platform/sign-in-state";
 import { ServiceStatusCard } from "@/features/service-status/service-status-card";
 import { PRODUCT_NAME } from "@/lib/product";
 
@@ -11,6 +12,7 @@ export default function Home() {
           Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.
         </p>
       </header>
+      <SignInStateCard />
       <ServiceStatusCard />
     </main>
   );

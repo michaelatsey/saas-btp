@@ -59,11 +59,17 @@ pnpm --filter @saas-btp/web run test:e2e
 - `test` runs the unit tests, `tests/**` (Vitest): the theme's contrast and single source, the
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
   CSRF header and forwarding (`tests/server/session-store.test.ts`, `session-cookie.test.ts`,
-  `csrf.test.ts`, `forward.test.ts`).
+  `csrf.test.ts`, `forward.test.ts`), its sign-in, its calls to the token endpoint and its refreshes
+  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`).
+- The sign-in is proved against a fake identity host, `tests/support/fake-identity-host.mjs`, which
+  the unit tests use as `fetch` and the screen tests over HTTP. It checks the client assertion, PKCE,
+  the scopes and the redirect URI, and by default ends a session whose refresh token is used twice.
+  The key pair is made by each run, never committed.
 - `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
   `build` first. It starts `next start` on port 3100 and a stub of the API and the identity host
-  (`e2e/stub-api.mjs`) on port 4010, and writes a screenshot of each screen in light and dark to
-  `test-results/screens/`.
+  (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
+  another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
+  dark to `test-results/screens/`.
 - Chromium needs system libraries; `--with-deps` installs them with `sudo`. Without `sudo`, run the
   screen tests in Playwright's image, at the version of `@playwright/test`. The stub and `next start`
   run inside the container, so it needs no host network:
@@ -87,6 +93,25 @@ pnpm --filter @saas-btp/web run dev
   staging and production. `SESSION_DATABASE_PATH` is the absolute path of the BFF's SQLite session
   file (ADR-ARCH-064), its directory created at first use; `.env.example` gives a local one. None is
   a secret. A server started without one logs the variable and answers every request with a 500.
+- Signing in and refreshing a session need two more settings, read when first used
+  (`readSignInConfig`, `src/server/config.ts`): without them the server starts and serves the rest,
+  logs the variable's name, and answers a sign-in or a refresh with a 500.
+  - `WEB_BASE_URL`: the web application's own public origin. The one redirect URI is
+    `<WEB_BASE_URL>/bff/sign-in/callback`, never built from a request's Host.
+  - `IDENTITY_CLIENT_PRIVATE_KEY`, a secret: the private key of `saasbtp-web`, one unencrypted PEM
+    block of an ECDSA key on P-256, given with its line breaks. `.env.example` gives the command that
+    makes a local one. A refused value is never logged nor answered.
+- They match the identity host's settings exactly (`apps/api/CLAUDE.md`, "Run"): the redirect URI is
+  `Identity__WebClient__RedirectUri`, the key is the private half of `Identity__WebClient__PublicKey`,
+  and `IDENTITY_BASE_URL` is the origin of the host's issuer, `Messages__IdentityOrigin`, which is the
+  assertion's audience. The identity host accepts an `https` redirect URI only, so a local server over
+  `http` cannot sign in with it: the local proof is the tests' fake identity host.
+- If the BFF's private key is compromised, rotate it: set the new public key in
+  `Identity__WebClient__PublicKey`, restart the identity host, and switch `IDENTITY_CLIENT_PRIVATE_KEY`
+  at the same time. The identity host keeps one key for `saasbtp-web`, so from its restart it refuses
+  every assertion the former key signs, for a sign-in and for a refresh. Sessions are kept: a refused
+  assertion ends none. Removing the identity host's settings instead does not cut the former key off,
+  since the client's row stays in its store.
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
 
@@ -157,8 +182,25 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - The identity host's `me/codes` and `sign-in` paths are refused until the ADR of ADR-ARCH-059
   decision 8 (issue 321) carries the browser's address to the identity host
   (`REFUSED_IDENTITY_PATHS`).
+- A person signs in through `src/server/bff/sign-in.ts`: `POST /bff/sign-in` answers the identity
+  host's authorization URL, `GET /bff/sign-in/callback` exchanges the code, the page
+  `/sign-in/complete` navigates by itself to `GET /bff/sign-in/complete`, which creates the session.
+  Never set the session cookie at the callback, a cross-site navigation (ADR-ARCH-059 decision 6).
+  What a step holds (`state`, the PKCE verifier, then the tokens) is a row of the store's `logins`
+  table that serves once; the cookie `__Host-Http-login`, `SameSite=Lax`, carries its identifier only.
+  The last step asked again within 5 minutes, its answer lost, gives the same session. With a login
+  cookie whose rows are gone it fails, whatever session the browser holds: it may be someone else's.
+- Every way to sign in is the component `SignInButton` (`src/features/access-platform/`), never a link
+  to a page: without a connection it shows the text of BP-002's contract §7 and sends nothing.
+- A session's tokens are refreshed by `freshSession` (`src/server/bff/refresh.ts`) only, one refresh at
+  a time per session, under a lease in the store that the two containers of a rolling update share.
+  `scope=identity` gives the identity host's token, no scope the API's. Only a refused refresh
+  (`invalid_grant`) ends the session, answered 401; any other failure keeps it, answered 503 once the
+  token has expired.
+- The calls to `/connect/token` are in `src/server/bff/token-endpoint.ts`, outside the generated
+  clients. They follow no redirect, and log the grant, the status and the OAuth error code only.
 - Unit tests of the session, the cookie, the CSRF header and the forwarding are in `tests/server/`;
-  `e2e/bff.spec.ts` checks the same rules in the built server.
+  `e2e/bff.spec.ts` checks the same rules in the built server, `e2e/sign-in.spec.ts` the sign-in.
 
 ## The theme and the components
 
