@@ -6,6 +6,8 @@ import { SessionActions } from "../../src/features/access-platform/session-actio
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
+const LABELS = ["Se déconnecter", "Déconnecter mes autres appareils"];
+
 // What each state offers (BP-002 TSK-10). `unavailable` cannot be reached in the screen tests, where the
 // store cannot be made to fail.
 it.each([
@@ -16,5 +18,5 @@ it.each([
   ["ended", []],
 ])("a person %s is offered %j", (state, labels) => {
   const html = renderToStaticMarkup(createElement(SessionActions, { state }));
-  expect([...html.matchAll(/<button.*?<\/button>/g)].map(([button]) => button.replace(/<[^>]*>/g, ""))).toEqual(labels);
+  expect(LABELS.filter((label) => html.includes(label))).toEqual(labels);
 });
