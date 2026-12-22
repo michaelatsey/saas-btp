@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createPrivateKey, type KeyObject } from "node:crypto";
 import { isAbsolute } from "node:path";
 
 // The web application's server configuration, read from its environment at runtime: never
@@ -54,5 +55,46 @@ export function readServerConfig(env: Record<string, string | undefined> = proce
     apiBaseUrl: baseUrl(env, "API_BASE_URL"),
     identityBaseUrl: baseUrl(env, "IDENTITY_BASE_URL"),
     sessionDatabasePath: absolutePath(env, "SESSION_DATABASE_PATH"),
+  };
+}
+
+// What signing in and refreshing a session need besides (ADR-ARCH-059 decision 6). Read when first
+// used, not at start: a server without them serves everything else.
+export type SignInConfig = {
+  /** The web application's own public origin; no redirect is built from a request's Host. */
+  webBaseUrl: string;
+  /** `saasbtp-web`'s one redirect URI, which the identity host compares exactly. */
+  redirectUri: string;
+  identityBaseUrl: string;
+  /** The private key the BFF signs its client assertions with: ECDSA on P-256. A secret. */
+  privateKey: KeyObject;
+};
+
+const PRIVATE_KEY_PEM = /^\s*-----BEGIN ((?:EC )?PRIVATE KEY)-----[^-]+-----END \1-----\s*$/;
+
+/** The refusal names the setting only: never its value, nor the cause, which could hold a part of it. */
+function p256PrivateKey(env: Record<string, string | undefined>, name: string): KeyObject {
+  const value = env[name];
+  let key: KeyObject | undefined;
+  if (value !== undefined && PRIVATE_KEY_PEM.test(value)) {
+    try {
+      key = createPrivateKey(value);
+    } catch {
+      key = undefined;
+    }
+  }
+  if (key?.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+    throw new ServerConfigError(`${name} must be one unencrypted PEM private key, of an ECDSA key on P-256; it is ${value === undefined ? "not set" : "not one"}.`);
+  }
+  return key;
+}
+
+export function readSignInConfig(env: Record<string, string | undefined> = process.env): SignInConfig {
+  const webBaseUrl = baseUrl(env, "WEB_BASE_URL");
+  return {
+    webBaseUrl,
+    redirectUri: `${webBaseUrl}/bff/sign-in/callback`,
+    identityBaseUrl: baseUrl(env, "IDENTITY_BASE_URL"),
+    privateKey: p256PrivateKey(env, "IDENTITY_CLIENT_PRIVATE_KEY"),
   };
 }

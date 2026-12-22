@@ -50,7 +50,8 @@ maintainer verifies it.
 
 6. **One primary action per screen.** A screen offers one main thing to do, drawn as the primary
    button; anything else is secondary.
-   Checked: the first page's test counts its buttons. Review: every new screen.
+   Checked: the first page's test finds one primary button and every other button drawn as
+   secondary. Review: every new screen.
 
 7. **French first, written for a site worker.** Labels are in French first (other languages later),
    in short sentences and everyday words: what happened, and what to do now. No technical term, no

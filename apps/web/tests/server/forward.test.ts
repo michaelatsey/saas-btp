@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createServerClients } from "../../src/server/clients";
 import { destination, forward, type ForwardDependencies } from "../../src/server/bff/forward";
+import { ServerConfigError } from "../../src/server/config";
 import type { Session } from "../../src/server/session/store";
 
 // The BFF's forwarding (ADR-ARCH-059 decisions 6, 8 and 14): only to the API's and the identity
@@ -55,7 +56,7 @@ function deps(fetchImpl: typeof fetch, current: Session | null = session): Forwa
   return {
     clients: createServerClients({ apiBaseUrl: API, identityBaseUrl: IDENTITY }, fetchImpl),
     readSession: () => current ?? undefined,
-    now: () => NOW,
+    freshSession: async (found) => ({ session: found }),
   };
 }
 
@@ -174,16 +175,42 @@ describe("a forward without a usable session", () => {
     await expectNothingForwarded(await forward(request("/bff/api/workspaces"), deps(fetchImpl, null)), calls, 401);
   });
 
-  it("is refused 401 when the target's token has expired, and forwards nothing", async () => {
+  // The refresh itself is refresh.test.ts's: here, what the forward does with its outcome.
+  it.each([
+    ["ended", 401],
+    ["unavailable", 503],
+  ] as const)("is answered after a refresh found the session %s: %i, nothing forwarded", async (outcome, status) => {
     const { calls, fetchImpl } = upstream(() => json({}));
-    const expired: Session = { ...session, data: { ...session.data, api: { value: API_TOKEN, expiresAt: NOW } } };
-    await expectNothingForwarded(await forward(request("/bff/api/workspaces"), deps(fetchImpl, expired)), calls, 401);
+    const failing: ForwardDependencies = { ...deps(fetchImpl), freshSession: async () => outcome };
+    await expectNothingForwarded(await forward(request("/bff/identity/me/means"), failing), calls, status);
   });
 
-  it("is refused 401 when the session holds no token for the target, and forwards nothing", async () => {
-    const { calls, fetchImpl } = upstream(() => json({}));
-    const apiOnly: Session = { ...session, data: { api: session.data.api } };
-    await expectNothingForwarded(await forward(request("/bff/identity/me/means"), deps(fetchImpl, apiOnly)), calls, 401);
+  it("is answered 503 when the refresh fails unexpectedly, and 500 when a setting is refused, its name logged", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [error, status] of [[new Error("database is locked"), 503], [new ServerConfigError("WEB_BASE_URL is not set"), 500]] as const) {
+        const { calls, fetchImpl } = upstream(() => json({}));
+        const failing: ForwardDependencies = { ...deps(fetchImpl), freshSession: () => Promise.reject(error) };
+        await expectNothingForwarded(await forward(request("/bff/api/workspaces"), failing), calls, status);
+      }
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("WEB_BASE_URL"));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("sends the refreshed session's token, asked for the request's target, and checks the answer for it", async () => {
+    const refreshed: Session = { ...session, data: { ...session.data, identity: { value: "a-new-identity-token", expiresAt: NOW + 600_000 } } };
+    const asked: string[] = [];
+    const freshSession: ForwardDependencies["freshSession"] = async (_, target) => {
+      asked.push(target);
+      return { session: refreshed };
+    };
+    const { calls, fetchImpl } = upstream(() => json({ echo: "a-new-identity-token" }));
+    const response = await forward(request("/bff/identity/me/means"), { ...deps(fetchImpl), freshSession });
+    expect(asked).toEqual(["identity"]);
+    expect(new Headers(calls[0].init.headers).get("authorization")).toBe("Bearer a-new-identity-token");
+    expect(response.status).toBe(502);
   });
 });
 

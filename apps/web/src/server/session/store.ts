@@ -11,14 +11,14 @@
 // is encrypted with AES-256-GCM under a key derived from the identifier by HKDF-SHA256. The file
 // alone opens no session and yields no token, and no key needs to be kept as a secret.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 /** An access token and when it expires, in milliseconds since the epoch. */
 export type AccessToken = { value: string; expiresAt: number };
 
 /**
  * What a session holds: the access token for each audience the BFF calls, and the refresh token
- * (ADR-ARCH-057 decision 2). Obtaining and refreshing them is the web sign-in's.
+ * (ADR-ARCH-057 decision 2). ../bff/sign-in.ts obtains them, ../bff/refresh.ts refreshes them.
  */
 export type SessionData = {
   api?: AccessToken;
@@ -28,6 +28,12 @@ export type SessionData = {
 
 export type Session = { id: string; data: SessionData; createdAt: number; expiresAt: number };
 
+/**
+ * The rows a sign-in keeps in turn: the login transaction until the callback, the tokens until the
+ * session is created, then the session's identifier for a last step asked again.
+ */
+export type LoginStep = "transaction" | "tokens" | "completed";
+
 export type SessionStore = {
   /** Creates a session under a new identifier, ending 30 days after now. */
   create(data: SessionData): Session;
@@ -36,6 +42,28 @@ export type SessionStore = {
   /** Replaces the session's data; false if there is no such live session. */
   update(id: string, data: SessionData): boolean;
   delete(id: string): void;
+  /**
+   * Takes the session's refresh lease for `lifetimeMs`; false while another holder has it, or if there
+   * is no such live session. It serializes the refreshes of a session between the containers of a
+   * rolling update, which a lock in memory would not (ADR-ARCH-064, Consequences).
+   */
+  acquireLease(id: string, holder: string, lifetimeMs: number): boolean;
+  /** Whether the holder still has the lease, not expired. */
+  holdsLease(id: string, holder: string): boolean;
+  /**
+   * What a holder does with the session, each in one statement that requires that nobody has taken
+   * the lease over: replacing the data and releasing the lease; deleting the session; releasing the
+   * lease. False, and nothing changed, for a former holder.
+   */
+  completeRefresh(id: string, holder: string, data: SessionData): boolean;
+  deleteHeld(id: string, holder: string): boolean;
+  releaseLease(id: string, holder: string): boolean;
+  /** Keeps a sign-in's step for `lifetimeMs`, and gives its identifier: a new one, unless `id` is given. */
+  createLogin(step: LoginStep, data: object, lifetimeMs: number, id?: string): string;
+  /** Takes the row out, so that it serves once; undefined if there is none for that step. */
+  takeLogin(step: LoginStep, id: string): unknown;
+  /** Reads the row and leaves it there. */
+  readLogin(step: LoginStep, id: string): unknown;
   /**
    * Throws if the sessions cannot be read, or if the file was opened read-only. Never waits for
    * another connection's lock. It writes nothing, so it does not see a volume that is full.
@@ -74,32 +102,62 @@ const SCHEMA = `
     data blob not null
   ) strict;
   create index if not exists sessions_expires_at on sessions (expires_at);
+  create table if not exists logins (
+    id_hash blob primary key,
+    expires_at integer not null,
+    nonce blob not null,
+    data blob not null
+  ) strict;
+  create index if not exists logins_expires_at on logins (expires_at);
 `;
 
-function idHash(id: string): Buffer {
-  return createHash("sha256").update(id, "utf8").digest();
+// Added after the table's first release, so with defaults: the previous release names its columns in
+// every statement, and neither reads nor writes these.
+const LEASE_COLUMNS = {
+  lease_until: "integer not null default 0",
+  lease_holder: "text not null default ''",
+};
+
+function addLeaseColumns(db: DatabaseSync): void {
+  const present = () => new Set(db.prepare("select name from pragma_table_info('sessions')").all().map((column) => column.name));
+  for (const [name, definition] of Object.entries(LEASE_COLUMNS)) {
+    if (present().has(name)) continue;
+    try {
+      db.exec(`alter table sessions add column ${name} ${definition}`);
+    } catch (error) {
+      // The other container may have added it since it was looked for.
+      if (!present().has(name)) throw error;
+    }
+  }
 }
 
-function dataKey(id: string): Buffer {
-  return Buffer.from(hkdfSync("sha256", Buffer.from(id, "base64url"), Buffer.alloc(0), KEY_INFO, 32));
+// A login's row is found and read under its step's labels only: no step takes another's row.
+const loginInfo = (step: LoginStep) => `saasbtp-web login ${step} v1`;
+
+function idHash(id: string, prefix = ""): Buffer {
+  return createHash("sha256").update(prefix + id, "utf8").digest();
 }
 
-function seal(id: string, hash: Buffer, data: SessionData): { nonce: Buffer; sealed: Buffer } {
+function dataKey(id: string, info: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", Buffer.from(id, "base64url"), Buffer.alloc(0), info, 32));
+}
+
+function seal(id: string, hash: Buffer, data: object, info = KEY_INFO): { nonce: Buffer; sealed: Buffer } {
   const nonce = randomBytes(NONCE_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", dataKey(id), nonce);
+  const cipher = createCipheriv("aes-256-gcm", dataKey(id, info), nonce);
   cipher.setAAD(hash);
   const sealed = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final(), cipher.getAuthTag()]);
   return { nonce, sealed };
 }
 
-function open(id: string, hash: Buffer, nonce: Uint8Array, sealed: Uint8Array): SessionData | undefined {
+function open(id: string, hash: Buffer, nonce: Uint8Array, sealed: Uint8Array, info = KEY_INFO): unknown {
   try {
     const bytes = Buffer.from(sealed);
-    const decipher = createDecipheriv("aes-256-gcm", dataKey(id), Buffer.from(nonce));
+    const decipher = createDecipheriv("aes-256-gcm", dataKey(id, info), Buffer.from(nonce));
     decipher.setAAD(hash);
     decipher.setAuthTag(bytes.subarray(bytes.length - TAG_BYTES));
     const plain = Buffer.concat([decipher.update(bytes.subarray(0, bytes.length - TAG_BYTES)), decipher.final()]);
-    return JSON.parse(plain.toString("utf8")) as SessionData;
+    return JSON.parse(plain.toString("utf8"));
   } catch {
     return undefined;
   }
@@ -114,6 +172,7 @@ export function openSessionStore(path: string, options: { now?: () => number } =
     // WAL lets the other container read while this one writes; both are on one host (ADR-ARCH-064).
     db.exec("pragma journal_mode = wal;");
     db.exec(SCHEMA);
+    addLeaseColumns(db);
   } catch (error) {
     db.close();
     throw error;
@@ -124,8 +183,27 @@ export function openSessionStore(path: string, options: { now?: () => number } =
   const replace = db.prepare("update sessions set nonce = ?, data = ? where id_hash = ? and expires_at > ?");
   const remove = db.prepare("delete from sessions where id_hash = ?");
   const sweep = db.prepare("delete from sessions where expires_at <= ?");
+  const lease = db.prepare("update sessions set lease_until = ?, lease_holder = ? where id_hash = ? and expires_at > ? and lease_until <= ?");
+  const held = db.prepare("select 1 from sessions where id_hash = ? and lease_holder = ? and lease_until > ?");
+  const completeHeld = db.prepare(
+    "update sessions set nonce = ?, data = ?, lease_until = 0, lease_holder = '' where id_hash = ? and lease_holder = ? and expires_at > ?",
+  );
+  const removeHeld = db.prepare("delete from sessions where id_hash = ? and lease_holder = ?");
+  const release = db.prepare("update sessions set lease_until = 0, lease_holder = '' where id_hash = ? and lease_holder = ?");
+  const insertLogin = db.prepare("insert into logins (id_hash, expires_at, nonce, data) values (?, ?, ?, ?)");
+  const takeLogin = db.prepare("delete from logins where id_hash = ? returning expires_at, nonce, data");
+  const selectLogin = db.prepare("select expires_at, nonce, data from logins where id_hash = ?");
+  const sweepLogins = db.prepare("delete from logins where expires_at <= ?");
   const readable = db.prepare("select data from sessions limit 1");
   const writable = db.prepare("delete from sessions where false");
+
+  function login(statement: StatementSync, step: LoginStep, id: string): unknown {
+    if (!ID_PATTERN.test(id)) return undefined;
+    const hash = idHash(id, loginInfo(step));
+    const row = statement.get(hash) as Omit<Row, "created_at"> | undefined;
+    if (!row || row.expires_at <= now()) return undefined;
+    return open(id, hash, row.nonce, row.data, loginInfo(step));
+  }
 
   return {
     create(data) {
@@ -148,7 +226,7 @@ export function openSessionStore(path: string, options: { now?: () => number } =
         remove.run(hash);
         return undefined;
       }
-      const data = open(id, hash, row.nonce, row.data);
+      const data = open(id, hash, row.nonce, row.data) as SessionData | undefined;
       return data && { id, data, createdAt: row.created_at, expiresAt: row.expires_at };
     },
 
@@ -162,6 +240,42 @@ export function openSessionStore(path: string, options: { now?: () => number } =
     delete(id) {
       if (ID_PATTERN.test(id)) remove.run(idHash(id));
     },
+
+    acquireLease(id, holder, lifetimeMs) {
+      if (!ID_PATTERN.test(id)) return false;
+      const at = now();
+      return Number(lease.run(at + lifetimeMs, holder, idHash(id), at, at).changes) > 0;
+    },
+
+    holdsLease(id, holder) {
+      return held.get(idHash(id), holder, now()) !== undefined;
+    },
+
+    completeRefresh(id, holder, data) {
+      const hash = idHash(id);
+      const { nonce, sealed } = seal(id, hash, data);
+      return Number(completeHeld.run(nonce, sealed, hash, holder, now()).changes) > 0;
+    },
+
+    deleteHeld(id, holder) {
+      return Number(removeHeld.run(idHash(id), holder).changes) > 0;
+    },
+
+    releaseLease(id, holder) {
+      return Number(release.run(idHash(id), holder).changes) > 0;
+    },
+
+    createLogin(step, data, lifetimeMs, id = randomBytes(ID_BYTES).toString("base64url")) {
+      const at = now();
+      sweepLogins.run(at);
+      const hash = idHash(id, loginInfo(step));
+      const { nonce, sealed } = seal(id, hash, data, loginInfo(step));
+      insertLogin.run(hash, at + lifetimeMs, nonce, sealed);
+      return id;
+    },
+
+    takeLogin: (step, id) => login(takeLogin, step, id),
+    readLogin: (step, id) => login(selectLogin, step, id),
 
     check() {
       // A read of the table, since opening reads the schema only; then a write that changes nothing,

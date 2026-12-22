@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 
 import { forward } from "@/server/bff/forward";
+import { freshSession } from "@/server/bff/refresh";
+import { tokenEndpoint } from "@/server/bff/token-endpoint";
 import { serverClients } from "@/server/clients";
 import { sessionStore } from "@/server/session";
 import { readSessionId } from "@/server/session/cookie";
@@ -15,7 +17,7 @@ function handle(request: NextRequest): Promise<Response> {
       const id = readSessionId(req);
       return id === undefined ? undefined : sessionStore().read(id);
     },
-    now: Date.now,
+    freshSession: (session, target) => freshSession(session, target, { store: sessionStore(), tokens: tokenEndpoint }),
   });
 }
 

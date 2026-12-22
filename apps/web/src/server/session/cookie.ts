@@ -22,3 +22,22 @@ export function clearSessionCookie(response: NextResponse): void {
 export function readSessionId(request: NextRequest): string | undefined {
   return request.cookies.get(SESSION_COOKIE)?.value || undefined;
 }
+
+// The login cookie (ADR-ARCH-059 decision 6): the login transaction stays in the store, and the
+// cookie holds its identifier only. `SameSite=Lax`, since the callback is a navigation coming from
+// the identity host, which a `Strict` cookie would not accompany.
+export const LOGIN_COOKIE = "__Host-Http-login";
+
+const LOGIN_ATTRIBUTES = { ...ATTRIBUTES, sameSite: "lax" } as const;
+
+export function setLoginCookie(response: NextResponse, id: string, lifetimeMs: number): void {
+  response.cookies.set(LOGIN_COOKIE, id, { ...LOGIN_ATTRIBUTES, maxAge: Math.floor(lifetimeMs / 1000) });
+}
+
+export function clearLoginCookie(response: NextResponse): void {
+  response.cookies.set(LOGIN_COOKIE, "", { ...LOGIN_ATTRIBUTES, maxAge: 0 });
+}
+
+export function readLoginId(request: NextRequest): string | undefined {
+  return request.cookies.get(LOGIN_COOKIE)?.value || undefined;
+}

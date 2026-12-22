@@ -1,8 +1,13 @@
 // A stand-in for the API and the identity host during the screen tests: it answers the API's
 // anonymous GET /api/v1/ping, and its state is set by the tests through POST /__stub/state:
 // `available` (default true) and `delayMs` (default 0), the time it waits before answering.
+// The identity host's sign-in is tests/support/fake-identity-host.mjs's: its authorization endpoint
+// signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
+// session it began.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
+
+import { createFakeIdentityHost } from "../tests/support/fake-identity-host.mjs";
 
 const port = Number(process.env.STUB_PORT ?? 4010);
 // The longest wait a test needs is 2.5s, under readApiStatus's 3s timeout; 5s leaves room to test
@@ -29,7 +34,25 @@ function parseState(body) {
   return { available: nextAvailable, delayMs: nextDelay };
 }
 
+const identityHost = createFakeIdentityHost({
+  origin: process.env.IDENTITY_ORIGIN,
+  publicKey: process.env.WEB_CLIENT_PUBLIC_KEY,
+  redirectUri: process.env.WEB_CLIENT_REDIRECT_URI,
+});
+
+async function toIdentityHost(req, res) {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const answer = await identityHost.handle({ method: req.method, url: req.url, headers: new Headers(req.headers), body });
+  res.writeHead(answer.status, answer.headers).end(answer.body);
+}
+
 createServer((req, res) => {
+  if (req.method === "POST" && req.url === "/__stub/end-sessions") {
+    identityHost.endSessions();
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method === "POST" && req.url === "/__stub/state") {
     let body = "";
     let tooLarge = false;
@@ -65,5 +88,5 @@ createServer((req, res) => {
     }, delayMs);
     return;
   }
-  res.writeHead(404).end();
+  toIdentityHost(req, res).catch(() => res.destroy());
 }).listen(port, "127.0.0.1");
