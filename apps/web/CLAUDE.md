@@ -197,10 +197,20 @@ CSRF header and forwarding are ADR-ARCH-064's.
   `scope=identity` gives the identity host's token, no scope the API's. Only a refused refresh
   (`invalid_grant`) ends the session, answered 401; any other failure keeps it, answered 503 once the
   token has expired.
+- A person signs out through `POST /bff/sign-out` (`src/server/bff/sign-out.ts`), never through the
+  forwarded `me/sessions/current`, which would leave the BFF's session. The identity host is asked
+  first, for 10 s at most; then the session is deleted and the cookies cleared, whatever it answered.
+  The answer's `identityHost` is `ended` only by the host's own word (a 204, or this request's refresh
+  refused), `unconfirmed` otherwise, and `none` without a session cookie. It is a 503 when the session could
+  not be deleted: its former identifier still opens it, so never show it as a success.
+- Ending every other session is the forwarded `DELETE /bff/identity/me/sessions/others`: the other
+  devices' next refresh is refused. A 401 there may be the identity host's own, the BFF's session kept
+  until its next refresh. Both actions are `SessionActions` (`src/features/access-platform/`).
 - The calls to `/connect/token` are in `src/server/bff/token-endpoint.ts`, outside the generated
   clients. They follow no redirect, and log the grant, the status and the OAuth error code only.
 - Unit tests of the session, the cookie, the CSRF header and the forwarding are in `tests/server/`;
-  `e2e/bff.spec.ts` checks the same rules in the built server, `e2e/sign-in.spec.ts` the sign-in.
+  `e2e/bff.spec.ts` checks the same rules in the built server, `e2e/sign-in.spec.ts` the sign-in,
+  `tests/server/sign-out.test.ts` and `e2e/sign-out.spec.ts` signing out and ending the other sessions.
 
 ## The theme and the components
 

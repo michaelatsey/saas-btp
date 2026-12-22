@@ -5,10 +5,9 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 
+import { NO_CONNECTION } from "./no-connection";
 import { SignInMessage } from "./sign-in-message";
 
-// BP-002 contract.md §7, "No connection", word for word (BP002-R16, BP002-AC-07).
-const NO_CONNECTION = "La connexion à votre compte demande du réseau. Réessayez une fois connecté.";
 const NOT_STARTED = "La connexion n'a pas pu commencer. Réessayez dans un instant.";
 
 /** Past it, the request is given up: a late answer must not open the sign-in pages. */

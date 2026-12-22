@@ -1,6 +1,6 @@
 // A fake identity host for the web sign-in's tests: the authorization and token endpoints as BP-002
-// contract.md §3.1 states them for `saasbtp-web`, and one person endpoint. The unit tests use it as a
-// `fetch` (`asFetch`), the screen tests over HTTP (e2e/stub-api.mjs). It is stricter than the real
+// contract.md §3.1 states them for `saasbtp-web`, one person endpoint, and the two that end sessions
+// (§3.2). Every session it begins is the same person's. The unit tests use it as a `fetch` (`asFetch`), the screen tests over HTTP (e2e/stub-api.mjs). It is stricter than the real
 // host where that shows a defect: a refresh token used twice ends its session at once unless a
 // leeway is given, so two refreshes that overlap fail a test. Never part of the application.
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
@@ -112,10 +112,24 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     return { status: 302, headers: { location: back.href }, body: "" };
   }
 
-  function person(headers, audience) {
+  /** The session of a request's access token, when the host accepts it. */
+  function caller(headers, audience) {
     const row = accessTokens.get((headers.get("authorization") ?? "").replace(/^Bearer /, ""));
-    const accepted = row && row.audience === audience && row.expiresAt > now() && !ended.has(row.sid);
-    return accepted ? json(200, { contacts: [] }) : { status: 401, headers: { "www-authenticate": "Bearer" }, body: "" };
+    return row && row.audience === audience && row.expiresAt > now() && !ended.has(row.sid) ? row.sid : undefined;
+  }
+
+  const unauthorized = () => ({ status: 401, headers: { "www-authenticate": "Bearer" }, body: "" });
+
+  function person(headers, audience) {
+    return caller(headers, audience) === undefined ? unauthorized() : json(200, { contacts: [] });
+  }
+
+  function endSessionsOf(headers, which) {
+    const sid = caller(headers, "identity");
+    if (sid === undefined) return unauthorized();
+    if (which === "current") ended.add(sid);
+    else for (const row of refreshTokens.values()) if (row.sid !== sid) ended.add(row.sid);
+    return { status: 204, headers: {}, body: "" };
   }
 
   /** @returns {Promise<{ status: number, headers: Record<string, string>, body: string }>} */
@@ -139,6 +153,8 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
       }
     }
     if (method === "GET" && parsed.pathname === "/api/v1/me/means") return person(headers, "identity");
+    if (method === "DELETE" && parsed.pathname === "/api/v1/me/sessions/current") return endSessionsOf(headers, "current");
+    if (method === "DELETE" && parsed.pathname === "/api/v1/me/sessions/others") return endSessionsOf(headers, "others");
     if (method === "GET" && parsed.pathname === "/api/v1/workspaces") return person(headers, "api");
     return { status: 404, headers: {}, body: "" };
   }
@@ -158,7 +174,8 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     asFetch: () => async (input, init = {}) => {
       const request = new Request(input, init);
       const answered = handle({ method: request.method, url: request.url, headers: request.headers, body: await request.text() });
-      const aborted = new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal.reason)));
+      const signal = init.signal ?? request.signal;
+      const aborted = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
       const { status, headers, body } = await Promise.race([answered, aborted]);
       // As `fetch` does on a redirect answer, by the request's mode.
       if (status >= 300 && status < 400 && request.redirect === "error") throw new TypeError("fetch failed");
