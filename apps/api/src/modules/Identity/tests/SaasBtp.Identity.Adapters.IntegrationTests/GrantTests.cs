@@ -10,7 +10,8 @@ namespace SaasBtp.Identity.Adapters.IntegrationTests;
 /// <c>saasbtp_api</c> reads three columns of its own subject's authorizations and executes the session
 /// function only; Supabase's roles hold nothing. Every table and function of <c>identity</c> is
 /// enumerated from the catalogue, so that one a later issue adds is checked when it lands. Beyond
-/// <c>identity</c>: neither runtime role holds an attribute ADR-ARCH-028 §1 excludes nor a grant option,
+/// <c>identity</c>: neither runtime role holds an attribute ADR-ARCH-028 §1 excludes, a grant option,
+/// <c>temporary</c> on the database nor the ownership of any object,
 /// and <c>saasbtp_api</c> holds nothing on <c>dbup</c> and <c>public</c> (ADR-ARCH-028 §2 and §3).
 /// </summary>
 public sealed class GrantTests(IdentityDatabase database)
@@ -287,6 +288,46 @@ public sealed class GrantTests(IdentityDatabase database)
         """;
 
     /// <summary>
+    /// The statement of <see cref="NeitherRoleOwnsAnObject"/>: each object one of the roles <c>@roles</c> owns, one row each,
+    /// read from <c>pg_shdepend</c>, where PostgreSQL records the owner of every kind of object, in every database. An
+    /// object of another database is named by its catalogue and identifier, which only that database can resolve.
+    /// </summary>
+    private const string OwnedSql = """
+        select role || ': ' || coalesce(
+            case when d.dbid = 0 or b.datname = current_database() then pg_describe_object(d.classid, d.objid, d.objsubid) end,
+            d.classid::regclass || ' ' || d.objid || ' of database ' || coalesce(b.datname, d.dbid::text))
+        from unnest(@roles) role
+        join pg_shdepend d on d.refclassid = 'pg_authid'::regclass and d.refobjid = role::regrole and d.deptype = 'o'
+        left join pg_database b on b.oid = d.dbid
+        order by 1
+        """;
+
+    /// <summary>
+    /// The statement of <see cref="NeitherRoleHoldsTemporaryOnTheDatabase"/>: each of the roles <c>@roles</c> that holds
+    /// <c>temporary</c> on the current database, directly, through PUBLIC or through a role.
+    /// </summary>
+    private const string TemporarySql = """
+        select role || ': temporary on database ' || current_database()
+        from unnest(@roles) role
+        where has_database_privilege(role, current_database(), 'temporary')
+        order by 1
+        """;
+
+    /// <summary>
+    /// The statement of <see cref="TheIdentityRoleUpdatesNoColumnOfAnAppendOnlyTable"/>: each column of the tables
+    /// <c>@tables</c> of <c>identity</c> that <c>saasbtp_identity</c> may update, by a privilege on it or on its table.
+    /// </summary>
+    private const string UpdatableColumnsSql = """
+        select c.relname || '.' || a.attname
+        from pg_attribute a
+        join pg_class c on c.oid = a.attrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'identity' and c.relname = any(@tables) and a.attnum > 0 and not a.attisdropped
+          and has_column_privilege('saasbtp_identity', c.oid, a.attnum, 'update')
+        order by 1
+        """;
+
+    /// <summary>
     /// Every table of <c>identity</c>, enumerated from the catalogue, forces row level security, and
     /// <c>saasbtp_identity</c> reads and writes it (ADR-ARCH-027 §3, ADR-ARCH-053 decisions 1 and 3):
     /// for each of select, insert, update and delete, it holds the privilege and a permissive policy
@@ -500,6 +541,43 @@ public sealed class GrantTests(IdentityDatabase database)
         var held = await database.ReadAsSuperuserAsync(GrantOptionsSql, ("roles", RuntimeRoles));
 
         Assert.Empty(held);
+    }
+
+    /// <summary>
+    /// Neither <c>saasbtp_api</c> nor <c>saasbtp_identity</c> owns anything (ADR-ARCH-028 §1, ADR-ARCH-053 decision 1): an
+    /// owner alters its object and grants on it, whatever it was granted.
+    /// </summary>
+    [Fact]
+    public async Task NeitherRoleOwnsAnObject()
+    {
+        var owned = await database.ReadAsSuperuserAsync(OwnedSql, ("roles", RuntimeRoles));
+
+        Assert.Empty(owned);
+    }
+
+    /// <summary>
+    /// Neither <c>saasbtp_api</c> nor <c>saasbtp_identity</c> creates a temporary table: <c>roles.sql</c> revokes
+    /// <c>temporary</c> on the database from PUBLIC and grants it back to neither (ADR-ARCH-028 §3).
+    /// </summary>
+    [Fact]
+    public async Task NeitherRoleHoldsTemporaryOnTheDatabase()
+    {
+        var held = await database.ReadAsSuperuserAsync(TemporarySql, ("roles", RuntimeRoles));
+
+        Assert.Empty(held);
+    }
+
+    /// <summary>
+    /// <c>saasbtp_identity</c> updates no column of a table <see cref="AppendOnly"/> names:
+    /// <see cref="EveryIdentityTableForcesRowLevelSecurityAndAdmitsTheIdentityRole"/> reads <c>update</c> on the whole table
+    /// only, which a privilege on one column does not give.
+    /// </summary>
+    [Fact]
+    public async Task TheIdentityRoleUpdatesNoColumnOfAnAppendOnlyTable()
+    {
+        var updatable = await database.ReadAsSuperuserAsync(UpdatableColumnsSql, ("tables", AppendOnly.Keys.ToArray()));
+
+        Assert.Empty(updatable);
     }
 
     /// <summary>
@@ -775,6 +853,73 @@ public sealed class GrantTests(IdentityDatabase database)
                 "saasbtp_identity: usage on sequence identity.account_claims_id_seq",
             ],
             held);
+    }
+
+    /// <summary>
+    /// An object given to either role is reported by the statement of <see cref="NeitherRoleOwnsAnObject"/> as a row of its
+    /// own, whatever its kind, the database included. The other objects are the transaction's own, so that no table another
+    /// test uses is locked.
+    /// </summary>
+    [Fact]
+    public async Task TheOwnershipGuardReportsEachKindOfObject()
+    {
+        var owned = await ReadInRolledBackTransactionAsync(
+            $"""
+            create schema grant_tests;
+            create table grant_tests.owned (id uuid);
+            create sequence grant_tests.owned_sequence;
+            create function grant_tests.owned_function() returns integer language sql return 1;
+            alter table grant_tests.owned owner to saasbtp_api;
+            alter function grant_tests.owned_function() owner to saasbtp_api;
+            alter sequence grant_tests.owned_sequence owner to saasbtp_identity;
+            alter schema grant_tests owner to saasbtp_identity;
+            alter database {RolesDatabase.DatabaseName} owner to saasbtp_identity;
+            """,
+            OwnedSql,
+            ("roles", RuntimeRoles));
+
+        Assert.Equal(
+            new[]
+            {
+                "saasbtp_api: function grant_tests.owned_function()",
+                "saasbtp_api: table grant_tests.owned",
+                $"saasbtp_identity: database {RolesDatabase.DatabaseName}",
+                "saasbtp_identity: schema grant_tests",
+                "saasbtp_identity: sequence grant_tests.owned_sequence",
+            },
+            owned.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// A <c>temporary</c> on the database granted to either role, or given back to PUBLIC, is reported by the statement of
+    /// <see cref="NeitherRoleHoldsTemporaryOnTheDatabase"/>, which then fails.
+    /// </summary>
+    [Theory]
+    [InlineData("saasbtp_api", new[] { "saasbtp_api" })]
+    [InlineData("saasbtp_identity", new[] { "saasbtp_identity" })]
+    [InlineData("public", new[] { "saasbtp_api", "saasbtp_identity" })]
+    public async Task TheTemporaryGuardReportsEachGrant(string grantee, string[] holders)
+    {
+        var held = await ReadInRolledBackTransactionAsync(
+            $"grant temporary on database {RolesDatabase.DatabaseName} to {grantee}", TemporarySql, ("roles", RuntimeRoles));
+
+        Assert.Equal(holders.Select(role => $"{role}: temporary on database {RolesDatabase.DatabaseName}"), held);
+    }
+
+    /// <summary>
+    /// An <c>update</c> granted to <c>saasbtp_identity</c> on a single column of a table <see cref="AppendOnly"/> names is
+    /// reported by the statement of <see cref="TheIdentityRoleUpdatesNoColumnOfAnAppendOnlyTable"/>, which then fails.
+    /// </summary>
+    [Fact]
+    public async Task TheAppendOnlyGuardReportsUpdateOnOneColumn()
+    {
+        foreach (var table in AppendOnly.Keys)
+        {
+            var updatable = await ReadInRolledBackTransactionAsync(
+                $"grant update (id) on identity.{table} to saasbtp_identity", UpdatableColumnsSql, ("tables", AppendOnly.Keys.ToArray()));
+
+            Assert.Equal([$"{table}.id"], updatable);
+        }
     }
 
     /// <summary>

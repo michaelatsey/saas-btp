@@ -413,6 +413,50 @@ public sealed class NoticeSendingTests(IdentityDatabase database)
     }
 
     /// <summary>
+    /// ADR-ARCH-066 decision 3, for a number whose country left the destination list (#470, #513): the notice of its removal
+    /// is refused before any request at each try, given up 24 hours after it was recorded, and alerted to the operator once;
+    /// the account's other contact is told.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_066_ANoticeToANumberOffTheListIsNeverSentGivenUpAfter24HoursAndAlerted()
+    {
+        await using var bench = await StartAsync(database, edit: settings => settings["Contacts:Destinations:1"] = null);
+        var account = await bench.SeedAccountAsync(France, Address);
+        await using (var recorded = await bench.RemoveContactAsync(account, France, Message.ContactRemoved(France, Changed)))
+            await recorded.SendAsync();
+        var refused = Assert.Single(await bench.NoticesAsync(), row => row.RecipientValue == France.Value);
+        Assert.Equal((1, (DateTimeOffset?)null, (DateTimeOffset?)null), (refused.Attempts, refused.SentAt, refused.GaveUpAt));
+
+        for (var hour = 1; hour < 24; hour++)
+        {
+            bench.Clock.Advance(TimeSpan.FromHours(1));
+            await RunJobAsync(bench.Module, Retries);
+        }
+
+        var tried = Assert.Single(await bench.NoticesAsync(), row => row.RecipientValue == France.Value);
+        Assert.True(tried.Attempts > 1, "The notice was not retried.");
+        Assert.Null(tried.GaveUpAt);
+        Assert.Equal(
+            tried.Attempts,
+            bench.Logs.Entries.Count(entry =>
+                entry.Category.EndsWith(".MessageDelivery", StringComparison.Ordinal)
+                && entry.AllText.Contains(DeliveryErrors.OffDestinationList.Code.ToString(), StringComparison.Ordinal)));
+
+        bench.Clock.Advance(TimeSpan.FromHours(1));
+        await RunJobAsync(bench.Module, Retries);
+        await RunJobAsync(bench.Module, Alerts);
+        await RunJobAsync(bench.Module, Retries);
+        await RunJobAsync(bench.Module, Alerts);
+
+        var givenUp = Assert.Single(await bench.NoticesAsync(), row => row.RecipientValue == France.Value);
+        Assert.Equal(
+            (tried.Attempts, (DateTimeOffset?)null, (DateTimeOffset?)At.AddHours(24), (DateTimeOffset?)At.AddHours(24)),
+            (givenUp.Attempts, givenUp.SentAt, givenUp.GaveUpAt, givenUp.AlertedAt));
+        Assert.Contains(givenUp.Id.ToString("D"), Assert.Single(bench.OperatorAlerts).Body, StringComparison.Ordinal);
+        Assert.Equal([Address.Value], bench.NoticeRequests.Select(RecipientOf));
+    }
+
+    /// <summary>
     /// A send claimed before the 24-hour mark and accepted after it is kept with its identifier, and raises no
     /// alert: its claim still held when the retry job looked for notices to give up.
     /// </summary>
