@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -435,7 +435,7 @@ reading it. The proof compares whole responses with and without an account (ADR-
 
 | Boundary | What holds it |
 |---|---|
-| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-059 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-055 decision 7) |
+| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-059 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-084, which supersedes ADR-ARCH-055 decision 7) |
 | Browser and the web application's server | The BFF of ADR-ARCH-059 decision 6: tokens only on the server; a session cookie `Secure`, `HttpOnly`, `SameSite=Strict`, `__Host-Http-`, and a `SameSite=Lax` cookie for the login transaction; a custom header required against CSRF; forwarding only to the API and the identity host's `/api/v1`; neither host accepts its cookies |
 | Client and API host | `saasbtp-api` tokens validated, their session checked (ADR-ARCH-043); the API never receives a refresh token, so no token it holds yields an identity token (ADR-ARCH-057 decision 2) |
 | API and database | `app.user_id` set first from the validated token (ADR-ARCH-032 §3); `saasbtp_api` reads three columns of its own subject's authorizations through `identity.session_is_active` and nothing else of `identity` (ADR-ARCH-053 decision 5) |
@@ -825,6 +825,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-079: `.claude-context/context/decisions/architecture/ADR-ARCH-079-erasure-of-what-no-longer-serves.md`
 - ADR-ARCH-080: `.claude-context/context/decisions/architecture/ADR-ARCH-080-stop-page-script-and-stop-code-count.md`
 - ADR-ARCH-081: `.claude-context/context/decisions/architecture/ADR-ARCH-081-disputes-and-record-retention.md`
+- ADR-ARCH-084: `.claude-context/context/decisions/architecture/ADR-ARCH-084-client-address-through-the-cloudflare-tunnel.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

@@ -332,12 +332,14 @@ project in a deployment:
   `Idempotency-Key` of the route, the day, the threshold and the digest of the exact payload
   (ADR-ARCH-062); with Resend or that address unset (outside Production), each run with an alert due
   logs a Warning naming the setting and the alert stays due.
-- `ClientAddress__KnownProxy`: the one IP address of the TLS proxy in front of the identity host, not a
-  secret (ADR-ARCH-055 decision 7). The Forwarded Headers Middleware, first in the pipeline, reads
-  `X-Forwarded-For` from that address only, one hop, and from no other peer, the web application's
-  server included (ADR-ARCH-059 decision 8); `X-Forwarded-Proto` is not processed (contract.md section
-  10). The proxy's address must be stable: through a proxy at another address every request counts
-  against that address. Unset, no forwarded header is read: the host refuses to start outside
+- `ClientAddress__KnownProxy`: the one IP address of the reverse proxy in front of the identity host,
+  Traefik, not a secret (ADR-ARCH-084). The Forwarded Headers Middleware, first in the pipeline, reads
+  `X-Forwarded-For` from that address only, its last value only, and from no other peer, the web
+  application's server included (ADR-ARCH-059 decision 8). Behind the Cloudflare Tunnel, that value is the
+  visitor's address as Cloudflare's edge wrote it: Traefik appends nothing. A last value the
+  middleware cannot read leaves the proxy's address (ADR-ARCH-084 decision 3). `X-Forwarded-Proto` is not
+  processed (contract.md section 10). The proxy's address must be stable: through a proxy at another
+  address every request counts against that address. Unset, no forwarded header is read: the host refuses to start outside
   Development, and in every environment with a value that is not one IP address, naming the setting and
   never its value. Never set `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, `DOTNET_FORWARDEDHEADERS_ENABLED`
   or `ForwardedHeaders_Enabled`: each trusts every peer, and the host refuses to start with any of them

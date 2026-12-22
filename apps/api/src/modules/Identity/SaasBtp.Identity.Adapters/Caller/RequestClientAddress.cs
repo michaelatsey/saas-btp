@@ -6,7 +6,7 @@ namespace SaasBtp.Identity.Adapters.Caller;
 
 /// <summary>
 /// The client address port, from the current HTTP request's connection, as the host's Forwarded Headers
-/// Middleware set it (ADR-ARCH-055 decision 7): the address the per-IP limit on code requests reads too.
+/// Middleware set it (ADR-ARCH-084): the address the per-IP limit on code requests reads too.
 /// </summary>
 internal sealed class RequestClientAddress(IHttpContextAccessor requests) : IClientAddress
 {

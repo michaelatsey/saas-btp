@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace SaasBtp.Identity.IntegrationTests;
 
 /// <summary>
-/// The client address the identity host's pipeline settles on (ADR-ARCH-055 decision 7, ADR-ARCH-059
-/// decision 8; #269 Done when item 5): the address <c>X-Forwarded-For</c> gives, one hop, only when the
+/// The client address the identity host's pipeline settles on (ADR-ARCH-084, ADR-ARCH-059
+/// decision 8; #269 Done when item 5): the address <c>X-Forwarded-For</c> gives, its last value, only when the
 /// request comes from the proxy <c>ClientAddress__KnownProxy</c> names; the peer's own address from any
 /// other source, the web application's server among them, and from every source when the setting is
 /// unset. Through the host's real pipeline, in process, in Development without a database: a test
@@ -18,20 +18,39 @@ public sealed class ClientAddressTests
     private const string EchoPath = "/test/client-address";
 
     [Fact]
-    public async Task ADR_ARCH_055_Decision7_FromTheKnownProxyTheForwardedAddressIsTheClients()
+    public async Task ADR_ARCH_084_Decision1_FromTheKnownProxyTheForwardedAddressIsTheClients()
     {
         await using var host = new ClientAddressHost(Proxy);
 
         Assert.Equal("203.0.113.7", await host.AddressAsync(peer: Proxy, forwardedFor: "203.0.113.7"));
     }
 
-    /// <summary>Only the last hop is read: the value the proxy appended, not one the client wrote before it.</summary>
-    [Fact]
-    public async Task FromTheKnownProxyOnlyTheLastHopIsRead()
+    /// <summary>
+    /// The last value is the client's, the one Cloudflare's edge wrote, not one the client wrote before it: in
+    /// the forms observed behind the tunnel, a comma without a space included (ADR-ARCH-084 decision 7).
+    /// </summary>
+    [Theory]
+    [InlineData("198.51.100.1, 203.0.113.7")]
+    [InlineData("6.6.6.6,203.0.113.7")]
+    [InlineData("6.6.6.6, 7.7.7.7,203.0.113.7")]
+    [InlineData("6.6.6.6,2001:db8::7", "2001:db8::7")]
+    public async Task ADR_ARCH_084_Decision1_FromTheKnownProxyTheLastValueIsTheClients(string forwardedFor, string client = "203.0.113.7")
     {
         await using var host = new ClientAddressHost(Proxy);
 
-        Assert.Equal("203.0.113.7", await host.AddressAsync(peer: Proxy, forwardedFor: "198.51.100.1, 203.0.113.7"));
+        Assert.Equal(client, await host.AddressAsync(peer: Proxy, forwardedFor: forwardedFor));
+    }
+
+    /// <summary>
+    /// One value is read and no more, even when it is the known proxy's own address, the one case where the
+    /// known proxies alone would let the middleware go on to a value the client wrote.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_084_Decision3_FromTheKnownProxyOneValueOnlyIsRead()
+    {
+        await using var host = new ClientAddressHost(Proxy);
+
+        Assert.Equal(Proxy, await host.AddressAsync(peer: Proxy, forwardedFor: "198.51.100.1, " + Proxy));
     }
 
     /// <summary>

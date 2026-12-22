@@ -83,7 +83,7 @@ internal static class ConsoleRegistration
             });
 
         // The relying party is the identity host's own https origin, not the request's host or scheme: behind
-        // the TLS proxy the host does not read X-Forwarded-Proto (contract.md section 10). Without the Messages
+        // the proxy the host does not read X-Forwarded-Proto (contract.md section 10). Without the Messages
         // settings no origin is accepted, and the console's endpoints answer 500 before any ceremony.
         services.AddOptions<IdentityPasskeyOptions>()
             .Configure<IMessageSettingsSource>((options, source) =>
