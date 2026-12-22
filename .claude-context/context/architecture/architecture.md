@@ -107,10 +107,13 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
 
 - Local-first writes on the field client; automatic sync on reconnect; optimistic UI.
 - PowerSync synchronizes the field client with Postgres (Supabase).
-- Conflict resolution: NOT blindly last-write-wins for safety data — strategy to be
-  decided (open). Candidate approaches recorded when ADR is written.
-- Photos: captured offline, uploaded independently on sync (Media); never block the
-  parent record's sync.
+- Captures and changes: business operations journaled on the device, sent to the modules' ordinary
+  endpoints, with one receipt per operation (ADR-ARCH-082 decisions 1 to 3).
+- Conflict resolution: a change is compared with the values its author saw, then applied whole or set
+  aside with both versions (ADR-ARCH-082 decision 5).
+- Photos: kept in the person's encrypted database, sent apart (Media); they never hold back their record
+  (ADR-ARCH-082 decision 6).
+- What a device receives, and when it stops: open (#519).
 - Platform of the field client: an Android application on React Native and Expo, with PowerSync's
   React Native SDK; one encrypted local database per person on the device (ADR-ARCH-059 decisions 2
   and 10). Increment 1's field capture ships on Android; the web application is online only.
@@ -148,4 +151,6 @@ Reporting are NOT built in increment 1.
 | Market entry = Safety first | ADR-PROD-001 (decided) |
 | CorrectiveActions as a separate context | removed ADR-ARCH-002 (tag `archive/pre-reset`), not re-decided |
 | Field client platform (Android on Expo, with PowerSync) | ADR-ARCH-059 (decided; the question of the removed ADR-ARCH-003, tag `archive/pre-reset`, is settled) |
-| Offline conflict-resolution strategy for safety data | future ADR (open) |
+| Offline conflict-resolution strategy for safety data | ADR-ARCH-082 (decided) |
+| What a field device receives, and when it stops | #519 (open) |
+| Where PowerSync runs | #516, choice D5 of its design record (open) |
