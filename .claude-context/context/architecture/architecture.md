@@ -113,7 +113,9 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
   aside with both versions (ADR-ARCH-082 decision 5).
 - Photos: kept in the person's encrypted database, sent apart (Media); they never hold back their record
   (ADR-ARCH-082 decision 6).
-- What a device receives, and when it stops: open (#519).
+- What a device receives: the rows of the workspaces its person may act in, through one access rule; it
+  stops when the access or the session ends, and synchronization stops by itself while replication is
+  stalled (ADR-ARCH-083).
 - Platform of the field client: an Android application on React Native and Expo, with PowerSync's
   React Native SDK; one encrypted local database per person on the device (ADR-ARCH-059 decisions 2
   and 10). Increment 1's field capture ships on Android; the web application is online only.
@@ -152,5 +154,5 @@ Reporting are NOT built in increment 1.
 | CorrectiveActions as a separate context | removed ADR-ARCH-002 (tag `archive/pre-reset`), not re-decided |
 | Field client platform (Android on Expo, with PowerSync) | ADR-ARCH-059 (decided; the question of the removed ADR-ARCH-003, tag `archive/pre-reset`, is settled) |
 | Offline conflict-resolution strategy for safety data | ADR-ARCH-082 (decided) |
-| What a field device receives, and when it stops | #519 (open) |
+| What a field device receives, and when it stops | ADR-ARCH-083 (decided) |
 | Where PowerSync runs | #516, choice D5 of its design record (open) |
