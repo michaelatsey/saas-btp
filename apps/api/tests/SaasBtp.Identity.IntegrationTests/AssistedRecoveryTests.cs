@@ -337,6 +337,34 @@ public sealed partial class AssistedRecoveryTests(ReadinessDatabase database) : 
     }
 
     /// <summary>
+    /// Twilio did not process a request it answered 429 (#489): the assisted request's code is withdrawn and begins
+    /// nothing, and the operator's next request, a second later, is accepted, its code beginning the recovery.
+    /// </summary>
+    [Fact]
+    public async Task Issue489_ACodeTwilioAnswers429IsWithdrawnAndDelaysNoOther()
+    {
+        await using var bench = await StartAsync(21);
+        var (p1, p2) = (Phone(), Phone());
+        var account = await bench.SeedAsync(p1);
+        var (console, _) = await OperatorAsync(bench);
+        bench.Stub.Answer(_ => new StubAnswer(429, """{"code":20429,"message":"Too Many Requests","status":429}"""));
+
+        var refused = await RecordAsync(console, p1, p2);
+        bench.Stub.Answer(ProviderStub.DefaultAnswer);
+
+        Assert.Equal((HttpStatusCode.InternalServerError, "Le code n'a pas pu être envoyé. Recommencez."), (refused.Status, TextOf(refused)));
+        Assert.Equal(["-|0"], await RecoveryEndings.CodeStateAsync(bench, p2));
+        Assert.Contains("Le code est incorrect.", (await ConfirmAsync(bench, p2)).Text, StringComparison.Ordinal);
+        Assert.Empty(await OutcomesAsync(bench, account));
+
+        // Another instant, one request being recorded per contact and instant; far within the 60 seconds a kept code imposes.
+        bench.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Accepted, (await RecordAsync(console, p1, p2)).Status);
+        Assert.Contains(Recorded, (await ConfirmAsync(bench, p2)).Text, StringComparison.Ordinal);
+        Assert.Equal(["pending"], await OutcomesAsync(bench, account));
+    }
+
+    /// <summary>
     /// Two new contacts, each with its own correct code, naming the same former contact at once: the account's row is
     /// awaited by both, both pages are the same, and one recovery and one record exist.
     /// </summary>

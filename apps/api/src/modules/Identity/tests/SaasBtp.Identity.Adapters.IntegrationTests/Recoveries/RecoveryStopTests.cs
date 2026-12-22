@@ -186,6 +186,28 @@ public sealed partial class RecoveryStopTests(IdentityDatabase database)
         Assert.Equal(["email", "sms"], (await bench.Notices.SendsAsync()).Select(send => send.Channel).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// Twilio did not process a request it answered 429 (#489): the stop code is withdrawn and not counted, and another,
+    /// which stops the recovery, is sent at once.
+    /// </summary>
+    [Fact]
+    public async Task Issue489_AStopCodeTwilioAnswers429IsWithdrawnAndDelaysNoOther()
+    {
+        await using var bench = await EffectBench.StartAsync(database);
+        var account = await bench.Notices.SeedAccountAsync(P1, E1);
+        await bench.AskAsync(account, [P1], null, E1);
+        var secret = await SecretAsync(bench, P1);
+
+        bench.Notices.Answer((_, _) => new StubAnswer(429, """{"code":20429,"message":"Too Many Requests","status":429}"""));
+        Assert.IsType<StopPageAnswer.CodeNotSent>(await RequestAsync(bench, secret));
+        Assert.IsType<StopPageAnswer.ExpiredCode>(await StopAsync(bench, secret, CodeTo(bench, P1)));
+        Assert.Empty(await bench.Notices.DayCountsAsync());
+
+        bench.Notices.Answer((_, _) => null);
+        Assert.IsType<StopPageAnswer.CodeSent>(await RequestAsync(bench, secret));
+        Assert.IsType<StopPageAnswer.Stopped>(await StopAsync(bench, secret, CodeTo(bench, P1)));
+    }
+
     /// <summary>A provider that does not answer may have sent the code: it is kept, and stops the recovery; nothing is counted.</summary>
     [Fact]
     public async Task ADR_ARCH_049_Decision3_ACodeWhoseAcceptanceIsUnknownStillStops()

@@ -315,6 +315,30 @@ public sealed class SignInCodeRequestTests(SignInCodeRequestTests.Database datab
         Assert.Equal(HttpStatusCode.Accepted, await StatusAsync(client, contact));
     }
 
+    /// <summary>
+    /// Twilio did not process a request it answered 429 (#489): the unsent code is withdrawn, 500 with no body, no code
+    /// is in force, and a new request is accepted at once.
+    /// </summary>
+    [Fact]
+    public async Task Issue489_ACodeTwilioAnswers429IsWithdrawnAndDelaysNoOther()
+    {
+        var phone = ContactAdditionTests.Phone();
+        await using var stub = await ProviderStub.StartAsync(Token);
+        await using var host = Host(stub, Clock(day: 30));
+        using var client = host.CreateClient();
+        stub.Answer(_ => new StubAnswer(429, """{"code":20429,"message":"Too Many Requests","status":429}"""));
+
+        using var refused = await PostAsync(client, phone, PassingToken());
+
+        Assert.Equal(HttpStatusCode.InternalServerError, refused.StatusCode);
+        Assert.Empty(await refused.Content.ReadAsByteArrayAsync(Token));
+        Assert.Single(stub.Sms);
+        Assert.Equal(["-|-|[]"], await ChallengeAsync(phone));
+
+        stub.Answer(ProviderStub.DefaultAnswer);
+        Assert.Equal(HttpStatusCode.Accepted, await StatusAsync(client, phone));
+    }
+
     /// <summary>An unavailable provider keeps the new code, which may have been sent: 500, then the interval refuses.</summary>
     [Fact]
     public async Task AnUnavailableProviderKeepsTheNewCode()
