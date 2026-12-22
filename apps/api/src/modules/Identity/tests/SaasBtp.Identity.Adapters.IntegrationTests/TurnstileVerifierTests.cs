@@ -111,7 +111,7 @@ public sealed class TurnstileVerifierTests(IdentityDatabase database)
         Assert.Equal([cause], RefusalCauses(logs));
     }
 
-    /// <summary>The client's address is required (ADR-ARCH-055 decisions 1 and 7): without it, no call.</summary>
+    /// <summary>The client's address is required (ADR-ARCH-055 decision 1, ADR-ARCH-084): without it, no call.</summary>
     [Fact]
     public async Task ADR_ARCH_055_ACheckWithoutTheClientAddressIsRefusedWithoutACall()
     {

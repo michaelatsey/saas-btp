@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 namespace SaasBtp.Identity.ClientAddress;
 
 /// <summary>
-/// The client address the identity host's pipeline settles on (ADR-ARCH-055 decision 7, ADR-ARCH-059
+/// The client address the identity host's pipeline settles on (ADR-ARCH-084, ADR-ARCH-059
 /// decision 8): the Forwarded Headers Middleware, first in the pipeline, reads <c>X-Forwarded-For</c>
 /// only from the proxy <c>ClientAddress:KnownProxy</c> names, one hop, so that the per-IP limit and
 /// Siteverify's <c>remoteip</c> get the client's address and not the proxy's.
@@ -13,8 +13,8 @@ namespace SaasBtp.Identity.ClientAddress;
 /// The middleware's options (Microsoft Learn, "Configure ASP.NET Core to work with proxy servers and load
 /// balancers", and "Security considerations for the ASP.NET Core Kestrel web server", Deployment
 /// topologies, read on 2026-12-05): <c>XForwardedFor</c> only, <c>ForwardLimit</c> 1 (the rightmost value,
-/// the one the proxy appended), <c>KnownProxies</c> cleared then holding the proxy's address alone, in
-/// its IPv4-mapped IPv6 form too since a dual-mode socket gives an IPv4 peer in that form, and
+/// the one Cloudflare's edge wrote: the proxy appends none, ADR-ARCH-084 decisions 1 and 3),
+/// <c>KnownProxies</c> cleared then holding the proxy's address alone, in its IPv4-mapped IPv6 form too since a dual-mode socket gives an IPv4 peer in that form, and
 /// <c>KnownIPNetworks</c> cleared (not the obsolete <c>KnownNetworks</c>, ASPDEPR005). Any other peer,
 /// the web application's server among them, is not a known proxy: its header is ignored, and its own
 /// address is the client's.
@@ -33,7 +33,7 @@ namespace SaasBtp.Identity.ClientAddress;
 /// all three set (Microsoft Learn, Kestrel security considerations, Deployment topologies).
 /// </para>
 /// <para>
-/// <c>X-Forwarded-Proto</c> is not processed: the scheme behind the TLS proxy belongs to the identity
+/// <c>X-Forwarded-Proto</c> is not processed: the scheme behind the proxy belongs to the identity
 /// host's deployment (contract.md §10), to be added there by decision.
 /// </para>
 /// <para>

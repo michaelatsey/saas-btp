@@ -376,7 +376,7 @@ public static class IdentityModule
         // request's own unit of work (#274). Nothing else registers either.
         services.AddHttpContextAccessor();
         services.AddScoped<ICaller, TokenCaller>();
-        // The request's client address, as the host's pipeline settled it (ADR-ARCH-055 decision 7). Nothing
+        // The request's client address, as the host's pipeline settled it (ADR-ARCH-084). Nothing
         // else registers it.
         services.AddScoped<IClientAddress, RequestClientAddress>();
         services.AddScoped<ISessionStore, SessionStore>();

@@ -4,8 +4,8 @@ using System.Net.Sockets;
 namespace SaasBtp.Identity.ClientAddress;
 
 /// <summary>
-/// The identity host's proxy (ADR-ARCH-055 decision 7): <c>ClientAddress__KnownProxy</c>, the one IP
-/// address of the TLS proxy in front of the host, a setting and not a secret. Only a request from that
+/// The identity host's proxy (ADR-ARCH-084 decision 2): <c>ClientAddress__KnownProxy</c>, the one IP
+/// address of the reverse proxy in front of the host, a setting and not a secret. Only a request from that
 /// address may tell the client's address in <c>X-Forwarded-For</c>.
 /// </summary>
 internal sealed class ClientAddressOptions

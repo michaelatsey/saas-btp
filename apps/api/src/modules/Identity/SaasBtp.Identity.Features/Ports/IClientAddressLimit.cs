@@ -10,7 +10,7 @@ namespace SaasBtp.Identity.Features.Ports;
 /// <remarks>
 /// <para>
 /// A code request endpoint calls <see cref="TryAcquire"/> once per request, with the client's address
-/// as the host's pipeline settled it (the Forwarded Headers Middleware, ADR-ARCH-055 decision 7): after
+/// as the host's pipeline settled it (the Forwarded Headers Middleware, ADR-ARCH-084): after
 /// Turnstile has accepted the token, so that a request Turnstile refuses takes no permit (ADR-ARCH-055
 /// decisions 1 and 8, "nothing counted"); or first, for a code proving a contact the account already
 /// holds, which carries no token (ADR-ARCH-057 decision 7). A permit granted stays counted for its

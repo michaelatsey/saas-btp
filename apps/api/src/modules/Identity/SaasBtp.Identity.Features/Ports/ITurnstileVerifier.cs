@@ -36,7 +36,7 @@ internal interface ITurnstileVerifier
     /// <param name="token">The widget's token, as the request carried it; missing when null or blank.</param>
     /// <param name="action">The request's action, which the widget's answer must carry.</param>
     /// <param name="remoteIp">
-    /// The client's address, from the known proxy only (ADR-ARCH-055 decision 7); a check without it is
+    /// The client's address, from the known proxy only (ADR-ARCH-084); a check without it is
     /// refused.
     /// </param>
     /// <param name="cancellationToken">The request's cancellation.</param>
