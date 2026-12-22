@@ -19,6 +19,11 @@ A trial on 2026-12-22 replayed four past decisions with the two models designing
 substance held in three of four. None was signed: all eight verdicts were "concrete problem", about
 details, with no way to carry them further.
 
+The command built from that result, `/agent-delivery:design`, is on atseandco/agent-delivery's `main`
+since 9bac866 (version 1.4.0). Its one real run replayed the trial's fourth decision, the limit on
+code tries per client address: four of five choices were signed, with the figure ADR-ARCH-076 had
+retained, 100 wrong codes an hour; the fifth asked the maintainer to accept a security exposure.
+
 From 2026-12-08 to 2026-12-22, 23 stops were declared on this repository's issues with the reason
 "review". Since 2026-12-15, after ADR-ORG-011 and ADR-ORG-012, there are two, both on an earlier P1
 of the second reviewer left unresolved at the plan review's second cycle
@@ -70,8 +75,8 @@ receives one question, the options, their consequences and a recommendation.
 
 ## Consequences
 - Codex contributes to the choice while changing it costs a page, not a branch.
-- A design cost 15 to 21 minutes and 200,000 to 395,000 Codex tokens in the trial: it is kept for
-  structural choices.
+- A design cost 15 to 21 minutes and 200,000 to 395,000 Codex tokens in the trial, and 26 minutes and
+  397,311 tokens in the command's real run: it is kept for structural choices.
 - Two signatures are not proof. The diff review, the tests and the maintainer's reading stay.
 - The gain on stops is small, since two remain in a week, and section 4 would not have released
   #288, which needed a protected path. The gain expected is in the choices; #371 follows it.
