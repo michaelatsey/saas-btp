@@ -184,6 +184,30 @@ test("the button serves again when the sign-in pages do not open", async ({ page
   await expect(state(page, "signed-in")).toBeVisible();
 });
 
+test("a former attempt does not end the wait of a later one", async ({ page, context }) => {
+  await page.clock.install();
+  await page.goto("/sign-in");
+  await context.route(`${IDENTITY}/connect/authorize*`, (route) => route.fulfill({ status: 204 }));
+  const attempt = async () => {
+    const answered = page.waitForResponse(`${IDENTITY}/connect/authorize*`);
+    await signInButton(page).click();
+    await answered;
+    await expect(signInButton(page)).toHaveAttribute("aria-busy", "true");
+  };
+  await attempt();
+  await page.clock.fastForward(6000);
+  // As when the person comes back from the sign-in pages to this page as the browser kept it.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(signInButton(page)).toHaveAttribute("aria-busy", "false");
+  await attempt();
+  // 11 s after the first attempt, 5 s after the second: the time to show it is left to the page.
+  await page.clock.fastForward(5000);
+  await page.clock.runFor(200);
+  await expect(signInButton(page)).toHaveAttribute("aria-busy", "true");
+  await page.clock.fastForward(5000);
+  await expect(signInButton(page)).toHaveAttribute("aria-busy", "false");
+});
+
 test("a callback with a wrong state is refused, and the person can try again", async ({ page, context }) => {
   await page.goto("/");
   await context.route(`${IDENTITY}/connect/authorize*`, (route) =>
@@ -224,12 +248,11 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
     name: "sign-in-complete",
     primary: ["Continuer"],
     open: async (page) => {
-      // Without the navigation it makes by itself, so that the screen can be measured.
-      await page.route("**/sign-in/complete", async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: (await response.text()).replace(/<meta http-equiv="refresh"[^>]*>/i, "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "") });
-      });
-      await page.goto("/sign-in/complete");
+      // A 204 to the navigation it makes by itself leaves the screen there, so that it can be measured.
+      await page.route("**/bff/sign-in/complete", (route) => route.fulfill({ status: 204 }));
+      const asked = page.waitForResponse("**/bff/sign-in/complete");
+      await page.goto("/sign-in/complete", { waitUntil: "commit" });
+      await asked;
     },
   },
   {

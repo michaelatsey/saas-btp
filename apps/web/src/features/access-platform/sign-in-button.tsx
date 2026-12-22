@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle, LogIn } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -41,13 +41,22 @@ export function SignInButton({ variant = "default" }: { variant?: "default" | "o
   // The request is answered and the browser is opening the sign-in pages, which no transition follows.
   const [leaving, setLeaving] = useState(false);
   const pending = asking || leaving;
+  // The end of the wait of the last attempt only.
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [message, setMessage] = useState<string>();
 
   // Back from the sign-in pages, the browser may show this page as it was left, waiting.
   useEffect(() => {
-    const shown = (event: PageTransitionEvent) => event.persisted && setLeaving(false);
+    const shown = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      clearTimeout(waiting.current);
+      setLeaving(false);
+    };
     window.addEventListener("pageshow", shown);
-    return () => window.removeEventListener("pageshow", shown);
+    return () => {
+      window.removeEventListener("pageshow", shown);
+      clearTimeout(waiting.current);
+    };
   }, []);
 
   function signIn() {
@@ -58,7 +67,8 @@ export function SignInButton({ variant = "default" }: { variant?: "default" | "o
       if ("url" in answer) {
         window.location.assign(answer.url);
         // The sign-in pages may never open: stopped by the person, or too slow. The button serves again.
-        setTimeout(() => setLeaving(false), ANSWER_LIMIT_MS);
+        clearTimeout(waiting.current);
+        waiting.current = setTimeout(() => setLeaving(false), ANSWER_LIMIT_MS);
       }
       // After an await, React needs a transition of its own to show this and the end of the wait at once.
       startTransition(() => {

@@ -7,7 +7,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { readSignInConfig, ServerConfigError, type SignInConfig } from "../config";
 import { sessionStore } from "../session";
 import { clearLoginCookie, readLoginId, readSessionId, setLoginCookie, setSessionCookie } from "../session/cookie";
-import type { Session, SessionData, SessionStore } from "../session/store";
+import { type Session, SESSION_LIFETIME_MS, type SessionData, type SessionStore } from "../session/store";
 import { csrfRefusal } from "./csrf";
 import { CLIENT_ID, createTokenEndpoint } from "./token-endpoint";
 
@@ -22,7 +22,8 @@ import { CLIENT_ID, createTokenEndpoint } from "./token-endpoint";
 // cookie is set by a same-site navigation, where a redirect from 2 would continue the cross-site one
 // that began at the identity host. Whatever a step holds stays in the store; the login cookie
 // carries the identifier of its row, which serves once; the last step, asked again within 5 minutes,
-// gives the same session.
+// gives the same session. That cookie outlives its row, so that a last step asked too late is known
+// for one, and never answered with a session the browser holds from someone else.
 
 const SCOPES = ["offline_access", "api", "identity"];
 /** Long enough for a code asked again on the sign-in pages, and for the creation of an account. */
@@ -110,7 +111,8 @@ export async function finishCallback(request: NextRequest): Promise<Response> {
 
     const tokens: SessionData = { api: grant.accessToken, refreshToken: grant.refreshToken };
     const response = redirect(config, "/sign-in/complete");
-    setLoginCookie(response, store.createLogin("tokens", tokens, TOKENS_MS), TOKENS_MS);
+    // For as long as any session the browser holds now.
+    setLoginCookie(response, store.createLogin("tokens", tokens, TOKENS_MS), SESSION_LIFETIME_MS);
     return response;
   }, failed);
 }
@@ -126,14 +128,16 @@ export async function completeSignIn(request: NextRequest): Promise<Response> {
       return response;
     };
 
-    const tokens = loginId === undefined ? undefined : (store.takeLogin("tokens", loginId) as SessionData | undefined);
-    if (loginId === undefined || !tokens) {
-      // Asked again: the person followed the page's link, or reloaded, before the first answer came.
-      const completed = loginId === undefined ? undefined : (store.readLogin("completed", loginId) as Completed | undefined);
+    // Asked again after its answer came, which cleared the login cookie: the session is there already.
+    if (loginId === undefined) return formerId !== undefined && store.read(formerId) ? done() : failed(config);
+
+    const tokens = store.takeLogin("tokens", loginId) as SessionData | undefined;
+    if (!tokens) {
+      // Asked again before: the person followed the page's link, or reloaded. Otherwise the sign-in has
+      // expired, and the session the browser may still hold can be someone else's.
+      const completed = store.readLogin("completed", loginId) as Completed | undefined;
       const session = completed && store.read(completed.sessionId);
-      if (session) return done(session);
-      // Or after it came: the session is there already.
-      return formerId !== undefined && store.read(formerId) ? done() : failed(config);
+      return session ? done(session) : failed(config);
     }
 
     const session = store.create(tokens);

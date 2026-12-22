@@ -188,7 +188,8 @@ CSRF header and forwarding are ADR-ARCH-064's.
   Never set the session cookie at the callback, a cross-site navigation (ADR-ARCH-059 decision 6).
   What a step holds (`state`, the PKCE verifier, then the tokens) is a row of the store's `logins`
   table that serves once; the cookie `__Host-Http-login`, `SameSite=Lax`, carries its identifier only.
-  The last step asked again within 5 minutes, its answer lost, gives the same session.
+  The last step asked again within 5 minutes, its answer lost, gives the same session. With a login
+  cookie whose rows are gone it fails, whatever session the browser holds: it may be someone else's.
 - Every way to sign in is the component `SignInButton` (`src/features/access-platform/`), never a link
   to a page: without a connection it shows the text of BP-002's contract §7 and sends nothing.
 - A session's tokens are refreshed by `freshSession` (`src/server/bff/refresh.ts`) only, one refresh at

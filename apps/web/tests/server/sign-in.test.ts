@@ -23,6 +23,8 @@ let dir: string;
 let host: ReturnType<typeof fakeHost>;
 let log: ReturnType<typeof vi.spyOn>;
 let browser: Map<string, string>;
+/** When the browser drops each cookie. */
+let expiries: Map<string, number>;
 /** Every answer the browser received, as text: status, headers and body. */
 let answers: string[];
 
@@ -30,6 +32,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "bff-sign-in-"));
   host = fakeHost();
   browser = new Map();
+  expiries = new Map();
   answers = [];
   vi.stubEnv("API_BASE_URL", API);
   vi.stubEnv("IDENTITY_BASE_URL", IDENTITY);
@@ -42,20 +45,26 @@ beforeEach(() => {
 
 afterEach(() => {
   closeSessionStore();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** The browser: sends the cookies it holds, and keeps those it is given. */
+/** The browser: sends the cookies it holds, and keeps those it is given until they expire. */
 async function visit(handler: (request: NextRequest) => Promise<Response>, url: string, init: { method?: string; headers?: Record<string, string> } = {}) {
+  for (const [name, at] of expiries) if (at <= Date.now()) browser.delete(name);
   const cookie = [...browser].map(([name, value]) => `${name}=${value}`).join("; ");
   const response = await handler(new NextRequest(new URL(url, WEB), { ...init, headers: { ...(cookie && { cookie }), ...init.headers } }));
   for (const line of response.headers.getSetCookie()) {
     const { name, value, attributes } = parseSetCookie(line);
+    expiries.delete(name);
     if (attributes.get("max-age") === "0") browser.delete(name);
-    else browser.set(name, value);
+    else {
+      browser.set(name, value);
+      expiries.set(name, Date.now() + Number(attributes.get("max-age")) * 1000);
+    }
   }
   expect(response.headers.get("cache-control")).toBe("no-store");
   answers.push(`${response.status}\n${[...response.headers].join("\n")}\n${await response.clone().text()}`);
@@ -228,6 +237,41 @@ describe("a sign-in round trip", () => {
     sessionStore().delete(browser.get(SESSION)!);
     browser = new Map(before);
     expect((await visit(complete, "/bff/sign-in/complete")).headers.get("location")).toBe(FAILED);
+  });
+
+  // A shared computer: the browser still holds person A's session while person B signs in.
+  describe("person B's last step, asked too late,", () => {
+    const MINUTE = 60_000;
+
+    it.each([
+      ["just after its tokens have expired", 5 * MINUTE + 1],
+      ["on the last day of person A's session", 29 * 24 * 60 * MINUTE],
+    ])("is a failed sign-in and never person A's session, %s", async (_, late) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      await signIn();
+      const personA = browser.get(SESSION)!;
+      await visit(callback, (await toCallback()).href);
+      vi.setSystemTime(Date.now() + late);
+      expect(sessionStore().read(personA)).toBeDefined();
+      const answer = await visit(complete, "/bff/sign-in/complete");
+      expect(answer.headers.get("location")).toBe(FAILED);
+      expect(browser.has(LOGIN)).toBe(false);
+    });
+
+    it("is a failed sign-in when the session it created has ended since", async () => {
+      await signIn();
+      const personA = browser.get(SESSION)!;
+      await visit(callback, (await toCallback()).href);
+      const before = new Map(browser);
+      vi.spyOn(sessionStore(), "delete").mockImplementationOnce(() => {
+        throw new Error("database is locked");
+      });
+      await visit(complete, "/bff/sign-in/complete");
+      sessionStore().delete(browser.get(SESSION)!);
+      browser = new Map(before);
+      expect(sessionStore().read(personA)).toBeDefined();
+      expect((await visit(complete, "/bff/sign-in/complete")).headers.get("location")).toBe(FAILED);
+    });
   });
 
   it("succeeds even when the former session cannot be deleted", async () => {
