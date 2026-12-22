@@ -115,6 +115,9 @@ public sealed class TwilioSmsTests
         { 403, null },
         { 404, """{"status":404,"message":"The requested resource was not found"}""" },
         { 422, null },
+        // Twilio does not process a request it answers 429 (#489); Resend's 429 stays unavailable (ResendEmailTests).
+        { 429, """{"code":20429,"message":"Too Many Requests","more_info":"https://www.twilio.com/docs/errors/20429","status":429}""" },
+        { 429, null },
     };
 
     [Theory]
@@ -134,7 +137,6 @@ public sealed class TwilioSmsTests
     {
         { "302, not followed", new StubAnswer(302, Location: "/elsewhere") },
         { "408", new StubAnswer(408) },
-        { "429", new StubAnswer(429, """{"code":20429,"message":"Too Many Requests","status":429}""") },
         { "500", new StubAnswer(500) },
         { "503", new StubAnswer(503) },
         { "aborted", new StubAnswer(0, Abort: true) },

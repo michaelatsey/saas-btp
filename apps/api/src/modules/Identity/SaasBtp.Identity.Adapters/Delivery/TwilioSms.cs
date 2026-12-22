@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -28,6 +29,11 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 /// A success is a 2xx whose <c>sid</c> has that pattern, the identifier returned; any other answer is
 /// a failed send (<see cref="ProviderAnswers"/>). Of an error, only the integer <c>code</c> is read,
 /// for the log: its <c>message</c> can quote the number.
+/// </para>
+/// <para>
+/// A 429 is a refused send (#489): "Requests that receive 429 responses aren't processed and are safe to
+/// retry after backing off" (https://www.twilio.com/docs/api/errors/20429, read on 2026-12-22), so no
+/// message exists. As with every status, one whose body is lost stays an unavailable send.
 /// </para>
 /// <para>
 /// With the Auth Token that verifies the callbacks set, and the <c>Messages</c> group that gives the identity host's
@@ -95,6 +101,9 @@ internal sealed partial class TwilioSms(HttpClient client, IOptions<TwilioOption
                 cancellationToken.ThrowIfCancellationRequested();
                 return ProviderAnswers.Unanswered(exception, (int)response.StatusCode);
             }
+
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                return ProviderAnswers.Refused(response.StatusCode, CodeOf(json));
 
             if (!response.IsSuccessStatusCode)
                 return ProviderAnswers.Failed(response.StatusCode, CodeOf(json));

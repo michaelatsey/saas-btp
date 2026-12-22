@@ -9,8 +9,9 @@ namespace SaasBtp.Identity.Adapters.Delivery;
 internal static class ProviderAnswers
 {
     /// <summary>
-    /// The statuses by which a provider says it will not send the message: a fault of the request,
-    /// its credentials or its content, which sending it again would not change.
+    /// The statuses by which either provider says it will not send the message: a fault of the request,
+    /// its credentials or its content, which sending it again would not change. A status only one
+    /// provider documents as not processed is that adapter's, through <see cref="Refused"/>.
     /// </summary>
     private static readonly HashSet<HttpStatusCode> Refusals =
     [
@@ -33,6 +34,13 @@ internal static class ProviderAnswers
     /// <summary>An answer that is a failure, with what of it may be logged.</summary>
     public static ChannelAnswer Failed(HttpStatusCode status, int? providerCode = null) =>
         new(FailureOf(status), (int)status, providerCode, null);
+
+    /// <summary>
+    /// An answer by which one provider alone says it did not process the request, whatever
+    /// <see cref="FailureOf"/> makes of its status: no message exists, though a later send may succeed.
+    /// </summary>
+    public static ChannelAnswer Refused(HttpStatusCode status, int? providerCode = null) =>
+        new(DeliveryErrors.Refused, (int)status, providerCode, null);
 
     /// <summary>A request that got no answer, or none that could be read.</summary>
     public static ChannelAnswer Unanswered(Exception exception, int? status = null) =>

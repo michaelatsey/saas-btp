@@ -632,6 +632,28 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
     }
 
     /// <summary>
+    /// Twilio did not process a request it answered 429 (#489): the unsent code is withdrawn, 500 with no body, and the
+    /// next request for the contact is accepted at once, its code adding the contact.
+    /// </summary>
+    [Fact]
+    public async Task Issue489_ACodeTwilioAnswers429IsWithdrawnAndDelaysNoOther()
+    {
+        await using var bench = await Bench.StartAsync(database, day: 27);
+        var awa = await bench.SignInAsync(Email());
+        var p1 = Phone();
+        bench.Stub.Answer(_ => new StubAnswer(429, """{"code":20429,"message":"Too Many Requests","status":429}"""));
+
+        var refused = await bench.RequestCodeAsync(awa, p1, Pass());
+
+        Assert.Equal(HttpStatusCode.InternalServerError, refused.Status);
+        Assert.Empty(refused.Body);
+        Assert.Equal(["-|0"], await RecoveryEndings.CodeStateAsync(bench, p1));
+        bench.Stub.Answer(ProviderStub.DefaultAnswer);
+        Assert.Equal(HttpStatusCode.Accepted, (await bench.RequestCodeAsync(awa, p1, Pass())).Status);
+        Assert.Equal(HttpStatusCode.Created, (await bench.AddAsync(awa, p1, bench.LastCodeTo(p1))).Status);
+    }
+
+    /// <summary>
     /// A contact that is not usable (a phone number off the destination list, an e-mail address over 254 code
     /// units as entered) is 422 at both endpoints, with no challenge row, no Siteverify call and no send.
     /// </summary>

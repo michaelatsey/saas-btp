@@ -24,7 +24,7 @@ internal static class DeliveryErrors
 
     /// <summary>
     /// The provider answered that it will not send the message: 400, 401, 403, 404, 405, 409, 410,
-    /// 413, 415 or 422.
+    /// 413, 415 or 422, or, for Twilio, 429, a request it did not process.
     /// </summary>
     public static readonly Error Refused = Error.External(
         ErrorCode.From("IDENTITY.DELIVERY.REFUSED"),
@@ -32,7 +32,7 @@ internal static class DeliveryErrors
 
     /// <summary>
     /// Any other outcome: no answer, a timeout, a transport error, any other status (1xx, 3xx, which is
-    /// never followed, 408, 429, other 4xx, 5xx), or a success whose identifier is missing or, for
+    /// never followed, 408, Resend's 429, other 4xx, 5xx), or a success whose identifier is missing or, for
     /// Twilio, not of its documented form. The provider may have sent the message all the same.
     /// </summary>
     public static readonly Error Unavailable = Error.Unavailable(

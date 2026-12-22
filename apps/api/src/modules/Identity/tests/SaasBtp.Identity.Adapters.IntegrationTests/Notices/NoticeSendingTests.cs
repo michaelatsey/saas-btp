@@ -343,12 +343,15 @@ public sealed class NoticeSendingTests(IdentityDatabase database)
         Assert.Equal(2, (await bench.SendsAsync()).Count);
     }
 
-    [Fact]
-    public async Task Issue275_AFailedSendIsRetriedOnceItsNextAttemptIsReached_NotBefore()
+    /// <summary>A notice reads no kind of failure: one Twilio answered 429, a refused send (#489), is retried as one answered 500.</summary>
+    [Theory]
+    [InlineData(500)]
+    [InlineData(429)]
+    public async Task Issue275_AFailedSendIsRetriedOnceItsNextAttemptIsReached_NotBefore(int status)
     {
         await using var bench = await StartAsync(database);
         var account = await bench.SeedAccountAsync(Phone);
-        bench.Answer((n, _) => n == 1 ? new StubAnswer(500) : null);
+        bench.Answer((n, _) => n == 1 ? new StubAnswer(status) : null);
 
         await using (var recorded = await bench.RecordAsync(account, [Phone], Message.ContactAdded(Address, Changed)))
             await recorded.SendAsync();
