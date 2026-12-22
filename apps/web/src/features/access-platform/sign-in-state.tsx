@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { readSignInState } from "@/server/data/access-platform";
 
-import { SignInButton } from "./sign-in-button";
 import { ReadAgain } from "./read-again";
+import { SessionActions } from "./session-actions";
+import { SignInButton } from "./sign-in-button";
 import { SignInMessage } from "./sign-in-message";
 
 const PILL = "inline-flex items-center gap-2 self-start rounded-lg px-3 py-2 text-base font-semibold";
 
-/** Whether the person is signed in, and the way to sign in when they are not. */
+/** Whether the person is signed in, the ways to end their sessions when they are, and to sign in when they are not. */
 async function SignInState() {
   const state = await readSignInState();
   if (state === "unknown") {
@@ -37,6 +38,7 @@ async function SignInState() {
       )}
       {state === "ended" && <SignInMessage>Votre session est terminée. Connectez-vous à nouveau.</SignInMessage>}
       {state === "unavailable" && <SignInMessage>Votre compte ne peut pas être lu. Réessayez dans un instant.</SignInMessage>}
+      <SessionActions state={state} />
       {(state === "signed-out" || state === "ended") && <SignInButton variant="outline" />}
     </div>
   );

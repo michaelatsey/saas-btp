@@ -1,6 +1,7 @@
 // A stand-in for the API and the identity host during the screen tests: it answers the API's
 // anonymous GET /api/v1/ping, and its state is set by the tests through POST /__stub/state:
-// `available` (default true) and `delayMs` (default 0), the time it waits before answering.
+// `available` (default true) and `delayMs` (default 0), the time it waits before answering, and
+// `identityAvailable` (default true): when false, the identity host drops every connection.
 // The identity host's sign-in is tests/support/fake-identity-host.mjs's: its authorization endpoint
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began.
@@ -16,6 +17,7 @@ const port = Number(process.env.STUB_PORT ?? 4010);
 const MAX_DELAY_MS = 5000;
 const MAX_BODY_BYTES = 1024;
 let available = true;
+let identityAvailable = true;
 let delayMs = 0;
 
 /** The state a request body sets, or null when it is not one the tests need. */
@@ -29,9 +31,10 @@ function parseState(body) {
   if (typeof state !== "object" || state === null || Array.isArray(state)) return null;
   const nextAvailable = state.available ?? true;
   const nextDelay = state.delayMs ?? 0;
-  if (typeof nextAvailable !== "boolean") return null;
+  const nextIdentity = state.identityAvailable ?? true;
+  if (typeof nextAvailable !== "boolean" || typeof nextIdentity !== "boolean") return null;
   if (!Number.isSafeInteger(nextDelay) || nextDelay < 0 || nextDelay > MAX_DELAY_MS) return null;
-  return { available: nextAvailable, delayMs: nextDelay };
+  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity };
 }
 
 const identityHost = createFakeIdentityHost({
@@ -69,7 +72,7 @@ createServer((req, res) => {
         res.writeHead(400).end();
         return;
       }
-      ({ available, delayMs } = state);
+      ({ available, delayMs, identityAvailable } = state);
       res.writeHead(204).end();
     });
     return;
@@ -86,6 +89,10 @@ createServer((req, res) => {
         res.writeHead(503).end();
       }
     }, delayMs);
+    return;
+  }
+  if (!identityAvailable) {
+    req.socket.destroy();
     return;
   }
   toIdentityHost(req, res).catch(() => res.destroy());
