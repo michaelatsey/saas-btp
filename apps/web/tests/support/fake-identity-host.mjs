@@ -30,6 +30,8 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
   const tokenRequests = [];
   /** Every secret issued, for the tests that look for one where it must not be. @type {string[]} */
   const issued = [];
+  /** The person requests received, with the browser's address each one proved, if any. @type {{ method: string, url: string, address: string | undefined }[]} */
+  const personRequests = [];
   /** What the next token requests do instead, in order. @type {((proceed: () => any) => any)[]} */
   const interceptors = [];
   let grantedScope = null;
@@ -112,8 +114,23 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     return { status: 302, headers: { location: back.href }, body: "" };
   }
 
+  /** The browser's address the request proves, as the real host requires of `saasbtp-web` (ADR-ARCH-086 decision 1). */
+  function provedAddress(headers) {
+    const [head, payload, signature, extra] = (headers.get("x-saasbtp-client-address") ?? "").split(".");
+    if (!signature || extra !== undefined) return undefined;
+    if (!verify("sha256", Buffer.from(`${head}.${payload}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"))) return undefined;
+    const header = JSON.parse(Buffer.from(head, "base64url").toString());
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const digest = createHash("sha256").update((headers.get("authorization") ?? "").replace(/^Bearer /, "")).digest("base64url");
+    const at = now() / 1000;
+    const valid =
+      header.alg === "ES256" && header.typ === "client-address+jwt" && claims.iss === CLIENT_ID && claims.aud === issuer && claims.ath === digest;
+    return valid && claims.exp - claims.iat <= 60 && claims.exp > at && claims.iat <= at + 30 ? claims.client_address : undefined;
+  }
+
   /** The session of a request's access token, when the host accepts it. */
   function caller(headers, audience) {
+    if (audience === "identity" && provedAddress(headers) === undefined) return undefined;
     const row = accessTokens.get((headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     return row && row.audience === audience && row.expiresAt > now() && !ended.has(row.sid) ? row.sid : undefined;
   }
@@ -152,6 +169,10 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
         inFlight -= 1;
       }
     }
+    if (parsed.pathname.startsWith("/api/v1/me/")) personRequests.push({ method, url: parsed.pathname + parsed.search, address: provedAddress(headers) });
+    if (method === "POST" && parsed.pathname === "/api/v1/me/codes") {
+      return caller(headers, "identity") === undefined ? unauthorized() : { status: 202, headers: {}, body: "" };
+    }
     if (method === "GET" && parsed.pathname === "/api/v1/me/means") return person(headers, "identity");
     if (method === "DELETE" && parsed.pathname === "/api/v1/me/sessions/current") return endSessionsOf(headers, "current");
     if (method === "DELETE" && parsed.pathname === "/api/v1/me/sessions/others") return endSessionsOf(headers, "others");
@@ -163,6 +184,7 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     handle,
     issued,
     tokenRequests,
+    personRequests,
     /** The next token request runs `interceptor(proceed)` instead. */
     intercept: (interceptor) => void interceptors.push(interceptor),
     /** The scope the next exchanges say they granted; null for the one requested. */

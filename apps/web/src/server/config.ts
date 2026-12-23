@@ -3,6 +3,8 @@ import "server-only";
 import { createPrivateKey, type KeyObject } from "node:crypto";
 import { isAbsolute } from "node:path";
 
+import { normalizeIpAddress } from "./ip-address";
+
 // The web application's server configuration, read from its environment at runtime: never
 // `NEXT_PUBLIC_`, so no value is inlined in a browser bundle (ADR-ARCH-059 decision 3). Local values:
 // `.env.example`; staging and production set the variables where the server runs.
@@ -56,6 +58,18 @@ export function readServerConfig(env: Record<string, string | undefined> = proce
     identityBaseUrl: baseUrl(env, "IDENTITY_BASE_URL"),
     sessionDatabasePath: absolutePath(env, "SESSION_DATABASE_PATH"),
   };
+}
+
+/**
+ * The address of the reverse proxy this server's requests come from (ADR-ARCH-086 decision 1): one IP
+ * address, not a secret. Read when the browser's address is first needed: a server without it serves
+ * everything else. The refusal never shows the value.
+ */
+export function readKnownProxy(env: Record<string, string | undefined> = process.env): string {
+  const value = env.WEB_KNOWN_PROXY;
+  const address = normalizeIpAddress(value ?? "");
+  if (address === undefined) throw new ServerConfigError(`WEB_KNOWN_PROXY must be the reverse proxy's one IP address; it is ${value ? "not one" : "not set"}.`);
+  return address;
 }
 
 // What signing in and refreshing a session need besides (ADR-ARCH-059 decision 6). Read when first

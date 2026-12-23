@@ -1,9 +1,10 @@
 import "server-only";
 
-import { randomUUID, sign } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { readSignInConfig, type SignInConfig } from "../config";
 import type { AccessToken } from "../session/store";
+import { CLIENT_ID, signClientJwt } from "./client-jwt";
 
 // The BFF's own calls to the identity host's token endpoint (BP-002 contract.md §3.1, ADR-ARCH-059
 // decision 6). They are written here and not generated: OpenIddict's endpoints are not in the
@@ -12,10 +13,7 @@ import type { AccessToken } from "../session/store";
 // The log holds the grant, the status and the OAuth error code only: never a token, a code, the
 // verifier, the assertion, the key, nor the answer's own text.
 
-export const CLIENT_ID = "saasbtp-web";
-
 const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-const ASSERTION_LIFETIME_S = 60;
 const TIMEOUT_MS = 8000;
 // The identity host answers an assertion made for another audience `invalid_grant`, as it does a
 // refused grant; OpenIddict's identifier tells them apart (WebClientExchangeTests.cs).
@@ -43,17 +41,7 @@ export function createTokenEndpoint(
 ): TokenEndpoint {
   const now = options.now ?? Date.now;
 
-  function clientAssertion(): string {
-    const issuedAt = Math.floor(now() / 1000);
-    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-    const content = [
-      encode({ alg: "ES256", typ: "client-authentication+jwt" }),
-      // The audience is the identity host's issuer: its origin with a trailing slash.
-      encode({ iss: CLIENT_ID, sub: CLIENT_ID, aud: `${config.identityBaseUrl}/`, jti: randomUUID(), iat: issuedAt, exp: issuedAt + ASSERTION_LIFETIME_S }),
-    ].join(".");
-    const signature = sign("sha256", Buffer.from(content), { key: config.privateKey, dsaEncoding: "ieee-p1363" });
-    return `${content}.${signature.toString("base64url")}`;
-  }
+  const clientAssertion = () => signClientJwt("client-authentication+jwt", { sub: CLIENT_ID, jti: randomUUID() }, config, now());
 
   async function request(grant: Record<string, string> & { grant_type: string }): Promise<Grant | GrantFailure> {
     const sentAt = now();

@@ -4,7 +4,7 @@ namespace SaasBtp.Identity.ClientAddress;
 
 /// <summary>
 /// The client address and the scheme the identity host's pipeline settles on (ADR-ARCH-084, ADR-ARCH-085,
-/// ADR-ARCH-059 decision 8): the Forwarded Headers Middleware, first in the pipeline, reads
+/// ADR-ARCH-086 decision 3): the Forwarded Headers Middleware, first in the pipeline, reads
 /// <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> only from the proxy <c>ClientAddress:KnownProxy</c>
 /// names, one hop, so that the per-IP limit and Siteverify's <c>remoteip</c> get the client's address and not
 /// the proxy's, and OpenIddict sees the https request the client made and not the proxy's http one.
@@ -16,9 +16,15 @@ namespace SaasBtp.Identity.ClientAddress;
 /// topologies, read on 2026-12-05): <c>XForwardedFor</c> and <c>XForwardedProto</c>, <c>ForwardLimit</c> 1 (the rightmost value,
 /// the one Cloudflare's edge wrote: the proxy appends none, ADR-ARCH-084 decisions 1 and 3),
 /// <c>KnownProxies</c> cleared then holding the proxy's address alone, in its IPv4-mapped IPv6 form too since a dual-mode socket gives an IPv4 peer in that form, and
-/// <c>KnownIPNetworks</c> cleared (not the obsolete <c>KnownNetworks</c>, ASPDEPR005). Any other peer,
-/// the web application's server among them, is not a known proxy: its headers are ignored, and its own
-/// address is the client's.
+/// <c>KnownIPNetworks</c> cleared (not the obsolete <c>KnownNetworks</c>, ASPDEPR005). Any other peer is not a
+/// known proxy: its headers are ignored, and its own address is the client's. The web application's server
+/// states the browser's address in a signed proof instead (<see cref="ClientAddressProof"/>).
+/// </para>
+/// <para>
+/// The middleware reads the header as a list in which a double quote opens a quoted text, so a quote the
+/// visitor never closes would hide the edge's value. It is therefore given the text after the last comma of the
+/// last line only, cut without reading quotes: nothing the visitor wrote reaches its parser (ADR-ARCH-086
+/// decision 3). Everything else, the known proxy's check included, stays the middleware's.
 /// </para>
 /// <para>
 /// With the setting unset the middleware is not added at all, since both lists cleared would trust every
@@ -82,15 +88,35 @@ internal static class ClientAddressSetup
     }
 
     /// <summary>
-    /// Adds the Forwarded Headers Middleware when the proxy is set; nothing otherwise. Reading the settings
-    /// here checks them, so that an invalid value refuses the start before the host listens.
+    /// Adds the Forwarded Headers Middleware when the proxy is set, given the last <c>X-Forwarded-For</c> value
+    /// only; nothing otherwise. Reading the settings here checks them, so that an invalid value refuses the start
+    /// before the host listens.
     /// </summary>
     public static IApplicationBuilder UseClientAddress(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        return app.ApplicationServices.GetRequiredService<IOptions<ClientAddressOptions>>().Value.IsUnset
-            ? app
-            : app.UseForwardedHeaders();
+        if (app.ApplicationServices.GetRequiredService<IOptions<ClientAddressOptions>>().Value.IsUnset)
+            return app;
+
+        app.Use((context, next) =>
+        {
+            KeepLastForwardedFor(context.Request.Headers);
+            return next(context);
+        });
+        return app.UseForwardedHeaders();
+    }
+
+    /// <summary>
+    /// Replaces <c>X-Forwarded-For</c>, when present, by the text after the last comma of its last line. Empty, it
+    /// stays empty: the values before it are the visitor's, and are never read in its place.
+    /// </summary>
+    private static void KeepLastForwardedFor(IHeaderDictionary headers)
+    {
+        if (!headers.TryGetValue(ForwardedHeadersDefaults.XForwardedForHeaderName, out var lines) || lines.Count == 0)
+            return;
+
+        var last = lines[^1] ?? string.Empty;
+        headers[ForwardedHeadersDefaults.XForwardedForHeaderName] = last[(last.LastIndexOf(',') + 1)..].Trim();
     }
 }

@@ -3,11 +3,13 @@ import "server-only";
 import { endCurrentSession } from "@saas-btp/identity-client";
 import { type NextRequest, NextResponse } from "next/server";
 
+import { browserAddress } from "../browser-address";
 import { serverClients } from "../clients";
-import { ServerConfigError } from "../config";
+import { readSignInConfig, ServerConfigError } from "../config";
 import { sessionStore } from "../session";
 import { clearLoginCookie, clearSessionCookie, readSessionId } from "../session/cookie";
 import type { Session } from "../session/store";
+import { CLIENT_ADDRESS_HEADER, clientAddressProof } from "./client-address-proof";
 import { csrfRefusal } from "./csrf";
 import { freshSession } from "./refresh";
 import { type TokenEndpoint, tokenEndpoint } from "./token-endpoint";
@@ -110,12 +112,17 @@ async function askIdentityHost(session: Session, limitMs: number): Promise<HostO
   };
 
   try {
+    // The identity host refuses a request that does not prove the browser's address (ADR-ARCH-086
+    // decision 1): without what the proof takes, it is asked nothing, a refresh included.
+    const config = readSignInConfig();
+    const address = browserAddress();
+    if (address === undefined) return unconfirmed("the browser's address is not known");
     const outcome = await freshSession(session, "identity", { store: sessionStore(), tokens, waitMs: limitMs });
     const token = typeof outcome === "string" ? undefined : outcome.session.data.identity;
     if (!token) return refused ? "ended" : unconfirmed("no token for the identity host");
     const { response } = await endCurrentSession({
       client: serverClients().identity,
-      headers: { authorization: `Bearer ${token.value}` },
+      headers: { authorization: `Bearer ${token.value}`, [CLIENT_ADDRESS_HEADER]: clientAddressProof(config, address, token.value) },
       redirect: "error",
       signal: AbortSignal.timeout(limitMs),
     });

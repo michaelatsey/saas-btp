@@ -8,12 +8,15 @@
 //     `exit`.
 //   node session-process.mjs <database> read <id>
 //     prints `found <refresh token>` or `none`, then exits.
+//   node session-process.mjs <database> start <bucket> <times> <now>
+//     prints `ready`, waits for a line, asks that many sign-ins at that instant, prints
+//     `admitted <count>`, then exits.
 import { createInterface } from "node:readline";
 
 import { openSessionStore } from "../../src/server/session/store.ts";
 
-const [database, command, argument] = process.argv.slice(2);
-const store = openSessionStore(database);
+const [database, command, argument, times, at] = process.argv.slice(2);
+const store = openSessionStore(database, at && { now: () => Number(at) });
 
 if (command === "create") {
   const session = store.create({ refreshToken: argument });
@@ -29,6 +32,16 @@ if (command === "create") {
   const session = store.read(argument);
   process.stdout.write(session ? `found ${session.data.refreshToken}\n` : "none\n");
   store.close();
+} else if (command === "start") {
+  const lines = createInterface({ input: process.stdin });
+  process.stdout.write("ready\n");
+  lines.once("line", () => {
+    let admitted = 0;
+    for (let n = 0; n < Number(times); n++) if ("id" in store.startLogin({}, 60_000, Number(argument))) admitted += 1;
+    process.stdout.write(`admitted ${admitted}\n`);
+    store.close();
+    lines.close();
+  });
 } else {
   process.stderr.write(`unknown command: ${command}\n`);
   process.exit(2);

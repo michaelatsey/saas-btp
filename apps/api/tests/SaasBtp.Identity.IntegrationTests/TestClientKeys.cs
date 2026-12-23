@@ -71,4 +71,32 @@ internal static class TestClientKeys
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
+
+    /// <summary>
+    /// The BFF's proof of a browser's address (ADR-ARCH-086 decision 1), issued at <paramref name="now"/> for 60
+    /// seconds, for a request carrying <paramref name="accessToken"/>; <paramref name="change"/> alters its claims.
+    /// </summary>
+    public static string AddressProof(
+        string accessToken,
+        string address,
+        DateTimeOffset now,
+        Action<Dictionary<string, object>>? change = null,
+        SigningCredentials? credentials = null,
+        string type = ClientAddressProof.TokenType)
+    {
+        var claims = new Dictionary<string, object>
+        {
+            ["iss"] = WebClientId,
+            ["aud"] = PersonRequests.Issuer,
+            ["client_address"] = address,
+            ["ath"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(accessToken))),
+            ["iat"] = now.ToUnixTimeSeconds(),
+            ["exp"] = now.ToUnixTimeSeconds() + 60,
+        };
+        change?.Invoke(claims);
+        var signing = credentials ?? new SigningCredentials(new ECDsaSecurityKey(Web), SecurityAlgorithms.EcdsaSha256);
+        // The handler adds a lifetime of its own to a payload without one.
+        return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(
+            JsonSerializer.Serialize(claims), signing, new Dictionary<string, object> { ["typ"] = type });
+    }
 }

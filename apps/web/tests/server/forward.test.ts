@@ -9,6 +9,8 @@ import { createServerClients } from "../../src/server/clients";
 import { destination, forward, type ForwardDependencies } from "../../src/server/bff/forward";
 import { ServerConfigError } from "../../src/server/config";
 import type { Session } from "../../src/server/session/store";
+import { fromConnection, PROXY } from "../support/connection";
+import { KEYS } from "../support/sign-in";
 
 // The BFF's forwarding (ADR-ARCH-059 decisions 6, 8 and 14): only to the API's and the identity
 // host's `/api/v1`, with the session's token attached by the server, never the browser's cookies,
@@ -21,6 +23,8 @@ const API_TOKEN = "eyJhbGciOiJFUzI1NiJ9.api-access-token.sig";
 const IDENTITY_TOKEN = "eyJhbGciOiJFUzI1NiJ9.identity-access-token.sig";
 // Digits only, so that a Retry-After echoing it passes the syntax check and must be caught as a token.
 const REFRESH_TOKEN = "987654321";
+const ADDRESS = "198.51.100.23";
+const PROOF = "x-saasbtp-client-address";
 
 const session: Session = {
   id: "q7Lw1x0nYQ0r8m2c3D4e5F6g7H8i9J0k1L2m3N4o5P6",
@@ -57,6 +61,8 @@ function deps(fetchImpl: typeof fetch, current: Session | null = session): Forwa
     clients: createServerClients({ apiBaseUrl: API, identityBaseUrl: IDENTITY }, fetchImpl),
     readSession: () => current ?? undefined,
     freshSession: async (found) => ({ session: found }),
+    browserAddress: () => ADDRESS,
+    proveAddress: (address, token) => `proof(${address},${token})`,
   };
 }
 
@@ -115,6 +121,68 @@ describe("a forward", () => {
     expect(calls[0].init.method).toBe("POST");
     expect(new Headers(calls[0].init.headers).get("content-type")).toBe("application/json");
     expect(new TextDecoder().decode(calls[0].init.body as ArrayBuffer)).toBe(body);
+  });
+});
+
+// ADR-ARCH-086 decision 1.
+describe("the browser's address", () => {
+  const code = (headers: Record<string, string> = {}) => request("/bff/identity/me/codes", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
+
+  it("goes with a code request to the identity host, proved for the token sent", async () => {
+    const { calls, fetchImpl } = upstream(() => new Response(null, { status: 202 }));
+    const response = await forward(code({ [PROOF]: "forged", "x-forwarded-for": "6.6.6.6" }), deps(fetchImpl));
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([`${IDENTITY}/api/v1/me/codes`]);
+    const headers = new Headers(calls[0].init.headers);
+    expect(headers.get(PROOF)).toBe(`proof(${ADDRESS},${IDENTITY_TOKEN})`);
+    expect([...headers.keys()].sort()).toEqual(["authorization", "content-type", PROOF]);
+  });
+
+  it("is proved for the token of the refresh, once the body is read", async () => {
+    const { calls, fetchImpl } = upstream(() => new Response(null, { status: 202 }));
+    const refreshed = { ...session, data: { ...session.data, identity: { value: "refreshed", expiresAt: NOW + 600_000 } } };
+    const asked = code();
+    const proveAddress = vi.fn((address: string, token: string) => {
+      expect(asked.bodyUsed).toBe(true);
+      return `proof(${address},${token})`;
+    });
+    await forward(asked, { ...deps(fetchImpl), freshSession: async () => ({ session: refreshed }), proveAddress });
+    expect(new Headers(calls[0].init.headers).get(PROOF)).toBe(`proof(${ADDRESS},refreshed)`);
+  });
+
+  it("is neither read nor sent for the API", async () => {
+    const { calls, fetchImpl } = upstream(() => json({}));
+    const never = () => {
+      throw new Error("read");
+    };
+    expect((await forward(request("/bff/api/ping", { headers: { [PROOF]: "forged" } }), { ...deps(fetchImpl), browserAddress: never, proveAddress: never })).status).toBe(200);
+    expect(new Headers(calls[0].init.headers).has(PROOF)).toBe(false);
+  });
+
+  const refusedSetting = () => {
+    throw new ServerConfigError("WEB_KNOWN_PROXY must be set.");
+  };
+  const fault = () => {
+    throw new Error("fault");
+  };
+  it.each([
+    ["is not known", { browserAddress: () => undefined }, 503, false],
+    ["needs a setting that is missing", { browserAddress: refusedSetting }, 500, false],
+    ["cannot be proved, a setting missing", { proveAddress: refusedSetting }, 500, true],
+    ["cannot be proved", { proveAddress: fault }, 503, true],
+  ])("when it %s, nothing is forwarded", async (_, changed, status, refreshes) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { calls, fetchImpl } = upstream(() => json({}));
+    const freshSession = vi.fn(async (found: Session) => ({ session: found }));
+    await expectNothingForwarded(await forward(code(), { ...deps(fetchImpl), freshSession, ...changed }), calls, status);
+    expect(freshSession).toHaveBeenCalledTimes(refreshes ? 1 : 0);
+    expect(log.mock.calls.flat().join().includes("WEB_KNOWN_PROXY")).toBe(status === 500);
+    log.mockRestore();
+  });
+
+  it("is not asked for without a session: the answer stays 401", async () => {
+    const { calls, fetchImpl } = upstream(() => json({}));
+    await expectNothingForwarded(await forward(code(), { ...deps(fetchImpl, null), browserAddress: refusedSetting }), calls, 401);
   });
 });
 
@@ -254,18 +322,11 @@ describe("the allowlist", () => {
   });
 });
 
-// ADR-ARCH-059 decision 8: until the ADR of the web application's deployment (#321) carries the
-// browser's address to the identity host, the BFF forwards no code request. ASP.NET Core matches
-// routes without regard to letter case, so neither does the refusal.
-describe("the identity host's code requests", () => {
+// They carry no session, so no proof of the browser's address: the identity host would count them under
+// the BFF's (ADR-ARCH-086 decision 1). ASP.NET Core matches routes without regard to letter case, so
+// neither does the refusal.
+describe("the requests of the identity host's sign-in pages", () => {
   it.each([
-    "/bff/identity/me/codes",
-    "/bff/identity/Me/Codes",
-    "/bff/identity/ME/codes",
-    "/bff/identity/me/CODES",
-    "/bff/identity/me/c%6Fdes",
-    "/bff/identity/m%65/codes",
-    "/bff/identity/me/codes/123",
     "/bff/identity/sign-in/codes",
     "/bff/identity/Sign-In/codes",
     "/bff/identity/SIGN-IN/stops",
@@ -274,7 +335,6 @@ describe("the identity host's code requests", () => {
     // ı (U+0131) to I.
     "/bff/identity/%C5%BFign-in/codes",
     "/bff/identity/s%C4%B1gn-%C4%B1n/stops",
-    "/bff/identity/me/code%C5%BF",
   ])("refuses POST %s with 404 and forwards nothing, even with the header and an identity token", async (path) => {
     const { calls, fetchImpl } = upstream(() => json({}));
     await expectNothingForwarded(await forward(request(path, { method: "POST", body: "{}" }), deps(fetchImpl)), calls, 404);
@@ -282,7 +342,7 @@ describe("the identity host's code requests", () => {
 
   it("refuses them whatever the method", async () => {
     const { calls, fetchImpl } = upstream(() => json({}));
-    await expectNothingForwarded(await forward(request("/bff/identity/me/codes"), deps(fetchImpl)), calls, 404);
+    await expectNothingForwarded(await forward(request("/bff/identity/sign-in/codes"), deps(fetchImpl)), calls, 404);
   });
 
   it("still forwards another identity request with the same session", async () => {
@@ -464,31 +524,33 @@ describe("the route handler", () => {
     }
   });
 
-  // ADR-ARCH-059 decision 8 through the route file itself: the cookie, the store and the clients
+  // ADR-ARCH-086 decision 1 through the route file itself: the cookie, the store and the clients
   // from the environment, as the built server wires them.
-  it("refuses a code request through the route with a stored identity session, and forwards an allowed identity POST", async () => {
+  it("forwards a code request through the route with the proof of the browser's address, and refuses the sign-in pages' own", async () => {
     vi.resetModules();
     const { sessionStore, closeSessionStore } = await import("../../src/server/session");
     const route = await import("../../src/app/bff/[target]/[...path]/route");
-    const { calls, fetchImpl } = upstream(() => json({ id: "c1" }, { status: 201 }));
+    vi.stubEnv("WEB_KNOWN_PROXY", PROXY);
+    vi.stubEnv("IDENTITY_CLIENT_PRIVATE_KEY", KEYS.privatePem);
+    vi.stubEnv("WEB_BASE_URL", "https://web.example.test");
+    const { calls, fetchImpl } = upstream(() => new Response(null, { status: 202 }));
     vi.stubGlobal("fetch", fetchImpl);
     try {
       const created = sessionStore().create({ identity: { value: IDENTITY_TOKEN, expiresAt: Date.now() + 600_000 } });
       const headers = { cookie: `__Host-Http-session=${created.id}`, "X-CSRF": "1", "content-type": "application/json" };
 
-      const codeRequest = await route.POST(
-        new NextRequest("https://web.example.test/bff/identity/me/codes", { method: "POST", headers, body: "{}" }),
-      );
-      expect(codeRequest.status).toBe(404);
-      expect(await codeRequest.text()).toBe("");
-      expect(calls).toHaveLength(0);
+      const ask = (path: string, peer = PROXY) =>
+        fromConnection({ peer, forwardedFor: `6.6.6.6, ${ADDRESS}` }, () =>
+          route.POST(new NextRequest(`https://web.example.test/bff/identity/${path}`, { method: "POST", headers, body: "{}" })),
+        );
+      await expectNothingForwarded(await ask("sign-in/codes"), calls, 404);
+      await expectNothingForwarded(await ask("me/codes", "192.0.2.2"), calls, 503);
 
-      const allowed = await route.POST(
-        new NextRequest("https://web.example.test/bff/identity/me/contacts", { method: "POST", headers, body: "{}" }),
-      );
-      expect(allowed.status).toBe(201);
-      expect(calls.map((call) => call.url)).toEqual([`${IDENTITY}/api/v1/me/contacts`]);
-      expect(new Headers(calls[0].init.headers).get("authorization")).toBe(`Bearer ${IDENTITY_TOKEN}`);
+      expect((await ask("me/codes")).status).toBe(202);
+      expect(calls.map((call) => call.url)).toEqual([`${IDENTITY}/api/v1/me/codes`]);
+      const sent = new Headers(calls[0].init.headers);
+      expect(sent.get("authorization")).toBe(`Bearer ${IDENTITY_TOKEN}`);
+      expect(JSON.parse(Buffer.from(sent.get(PROOF)!.split(".")[1], "base64url").toString())).toMatchObject({ client_address: ADDRESS, aud: `${IDENTITY}/` });
     } finally {
       closeSessionStore();
     }

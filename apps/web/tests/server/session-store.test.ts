@@ -238,22 +238,22 @@ describe("a login's row", () => {
   it("is taken once, by the step it was made for, from either container", () => {
     const a = open();
     const b = open();
-    const id = a.createLogin("transaction", { state: "s" }, 1000);
+    const id = a.createLogin("tokens", { state: "s" }, 1000);
     expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(b.takeLogin("tokens", id)).toBeUndefined();
-    expect(b.takeLogin("transaction", id)).toEqual({ state: "s" });
-    expect(a.takeLogin("transaction", id)).toBeUndefined();
-    expect(a.takeLogin("transaction", "malformed")).toBeUndefined();
+    expect(b.takeLogin("completed", id)).toBeUndefined();
+    expect(b.takeLogin("tokens", id)).toEqual({ state: "s" });
+    expect(a.takeLogin("tokens", id)).toBeUndefined();
+    expect(a.takeLogin("tokens", "malformed")).toBeUndefined();
   });
 
   it("is not taken past its lifetime, and expired rows are swept when another is made", () => {
     let now = 1_700_000_000_000;
     const store = open(() => now);
-    const id = store.createLogin("transaction", {}, 1000);
-    store.createLogin("transaction", {}, 1000);
+    const id = store.createLogin("tokens", {}, 1000);
+    store.createLogin("tokens", {}, 1000);
     now += 1000;
-    expect(store.takeLogin("transaction", id)).toBeUndefined();
-    store.createLogin("transaction", {}, 1000);
+    expect(store.takeLogin("tokens", id)).toBeUndefined();
+    store.createLogin("tokens", {}, 1000);
     const direct = new DatabaseSync(file);
     expect(direct.prepare("select count(*) as rows from logins").get()).toEqual({ rows: 1 });
     direct.close();
@@ -261,7 +261,7 @@ describe("a login's row", () => {
 
   it("keeps neither its identifier nor its content in the file", () => {
     const store = open();
-    const id = store.createLogin("transaction", { verifier: "verifier-in-the-clear" }, 1000);
+    const id = store.createLogin("tokens", { verifier: "verifier-in-the-clear" }, 1000);
     const bytes = Buffer.concat(readdirSync(dir).map((name) => readFileSync(join(dir, name))));
     for (const secret of [id, "verifier-in-the-clear"]) expect(bytes.includes(secret), secret).toBe(false);
   });

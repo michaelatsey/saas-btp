@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from "node:crypto";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,11 +17,13 @@ const web = `http://127.0.0.1:${WEB_PORT}`;
 // navigation and the cookies' `SameSite` counts.
 const identity = `http://localhost:${STUB_PORT}`;
 // The BFF's key pair, made for the run: the private half for the application, the public one for the stub.
-const keys = generateKeyPairSync("ec", {
-  namedCurve: "P-256",
-  privateKeyEncoding: { type: "pkcs8", format: "pem" },
-  publicKeyEncoding: { type: "spki", format: "pem" },
-});
+// Kept in the environment, which the test workers inherit when they read this file again: a test computes
+// from it the same counters as the server (e2e/sign-in-limit.spec.ts).
+const privateKey = (process.env.E2E_CLIENT_PRIVATE_KEY ??= generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
+  type: "pkcs8",
+  format: "pem",
+}) as string);
+const publicKey = createPublicKey(privateKey).export({ type: "spki", format: "pem" }) as string;
 // The BFF's session database (ADR-ARCH-064), a fresh file for each run.
 const sessions = join(mkdtempSync(join(tmpdir(), "saas-btp-web-e2e-")), "sessions.db");
 
@@ -39,6 +41,8 @@ export default defineConfig({
     viewport: { width: 390, height: 844 },
     locale: "fr-FR",
     trace: "retain-on-failure",
+    // What the edge writes: the browser's address.
+    extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" },
   },
   projects: [
     { name: "light", use: { colorScheme: "light" } },
@@ -51,7 +55,7 @@ export default defineConfig({
       env: {
         STUB_PORT: String(STUB_PORT),
         IDENTITY_ORIGIN: identity,
-        WEB_CLIENT_PUBLIC_KEY: keys.publicKey,
+        WEB_CLIENT_PUBLIC_KEY: publicKey,
         WEB_CLIENT_REDIRECT_URI: `${web}/bff/sign-in/callback`,
       },
       reuseExistingServer: false,
@@ -64,7 +68,9 @@ export default defineConfig({
         IDENTITY_BASE_URL: identity,
         SESSION_DATABASE_PATH: sessions,
         WEB_BASE_URL: web,
-        IDENTITY_CLIENT_PRIVATE_KEY: keys.privateKey,
+        IDENTITY_CLIENT_PRIVATE_KEY: privateKey,
+        // The tests' own connections stand for the reverse proxy's.
+        WEB_KNOWN_PROXY: "127.0.0.1",
       },
       reuseExistingServer: false,
     },

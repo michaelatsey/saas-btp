@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import type { ServerClients } from "../clients";
 import { ServerConfigError } from "../config";
 import type { Session } from "../session/store";
+import { CLIENT_ADDRESS_HEADER } from "./client-address-proof";
 import { csrfRefusal } from "./csrf";
 import type { RefreshOutcome } from "./refresh";
 
@@ -21,6 +22,10 @@ export type ForwardDependencies = {
   readSession: (request: NextRequest) => Session | undefined;
   /** The session with a usable token for the target, refreshed if need be (./refresh.ts). */
   freshSession: (session: Session, target: ForwardTarget) => Promise<RefreshOutcome>;
+  /** The browser's address, or undefined when it is not known (../browser-address.ts). */
+  browserAddress: () => string | undefined;
+  /** The proof of that address for a request sent with the access token (./client-address-proof.ts). */
+  proveAddress: (address: string, accessToken: string) => string;
 };
 
 const PREFIX = "/bff/";
@@ -28,14 +33,9 @@ const API_V1 = "/api/v1/";
 const TARGETS: ReadonlySet<string> = new Set<ForwardTarget>(["api", "identity"]);
 
 // Paths of the identity host the BFF never forwards, compared without regard to letter case as
-// ASP.NET Core routes them. ADR-ARCH-059 decision 8: a code request forwarded for a signed-in person
-// would reach the identity host with the BFF's address, so it waits for the ADR of the web
-// application's deployment (issue 321), which lifts the `me/codes` entry. The `sign-in` requests are the
-// identity host's sign-in pages' own, never the BFF's.
-const REFUSED_IDENTITY_PATHS: readonly (readonly string[])[] = [
-  ["me", "codes"],
-  ["sign-in"],
-];
+// ASP.NET Core routes them. The `sign-in` requests are the identity host's sign-in pages' own, never the
+// BFF's: they carry no session, so the host would count them under the BFF's address (ADR-ARCH-086).
+const REFUSED_IDENTITY_PATHS: readonly (readonly string[])[] = [["sign-in"]];
 
 const REQUEST_HEADERS = ["content-type", "accept"];
 // Next.js buffers a request's body for the proxy up to `proxyClientMaxBodySize`, 10 MiB by default,
@@ -157,6 +157,13 @@ async function relay(upstream: Response, tokens: readonly string[]): Promise<Res
   return new Response(bytes, { status: upstream.status, headers });
 }
 
+/** 500 for a setting refused, named in the log; 503 for any other fault. */
+function fault(error: unknown, what: string): Response {
+  if (!(error instanceof ServerConfigError)) return answer(503);
+  console.error(`${what}: ${error.message}`);
+  return answer(500);
+}
+
 export async function forward(request: NextRequest, deps: ForwardDependencies): Promise<Response> {
   const refusal = csrfRefusal(request);
   if (refusal) return refusal;
@@ -178,15 +185,25 @@ export async function forward(request: NextRequest, deps: ForwardDependencies): 
   }
   if (!session) return answer(401);
 
+  // The identity host counts requests by the browser's address (ADR-ARCH-086 decision 1): without it,
+  // nothing is asked of that host, a refresh included.
+  let address: string | undefined;
+  if (target === "identity") {
+    try {
+      address = deps.browserAddress();
+    } catch (error) {
+      return fault(error, "Request not forwarded");
+    }
+    if (address === undefined) return answer(503);
+  }
+
   // Before an operation of the identity host, a token obtained by `scope=identity` (ADR-ARCH-059
   // decision 6). A refused refresh has ended the session: the person signs in again.
   let outcome: RefreshOutcome;
   try {
     outcome = await deps.freshSession(session, target);
   } catch (error) {
-    if (!(error instanceof ServerConfigError)) return answer(503);
-    console.error(`Session not refreshed: ${error.message}`);
-    return answer(500);
+    return fault(error, "Session not refreshed");
   }
   if (outcome === "ended") return answer(401);
   if (outcome === "unavailable") return answer(503);
@@ -205,6 +222,15 @@ export async function forward(request: NextRequest, deps: ForwardDependencies): 
     body = await request.arrayBuffer();
     const declared = request.headers.get("content-length");
     if (body.byteLength >= PROXY_BODY_LIMIT || (declared !== null && Number(declared) !== body.byteLength)) return answer(413);
+  }
+
+  // Last, since the proof is short-lived and the body's arrival takes its own time.
+  if (address !== undefined) {
+    try {
+      headers.set(CLIENT_ADDRESS_HEADER, deps.proveAddress(address, token.value));
+    } catch (error) {
+      return fault(error, "Request not forwarded");
+    }
   }
 
   let upstream: Response;

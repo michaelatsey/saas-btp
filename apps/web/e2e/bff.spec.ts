@@ -25,7 +25,7 @@ test("the built server opens the session store and forwards nothing without a se
 });
 
 test("the built server refuses a destination outside the allowlist", async ({ request }) => {
-  for (const path of ["/bff/other/ping", "/bff/identity/me/codes", "/bff/api/a%2Fb"]) {
+  for (const path of ["/bff/other/ping", "/bff/identity/sign-in/codes", "/bff/api/a%2Fb"]) {
     expect((await request.get(path, { headers: { cookie: UNKNOWN_SESSION } })).status(), path).toBe(404);
   }
 });

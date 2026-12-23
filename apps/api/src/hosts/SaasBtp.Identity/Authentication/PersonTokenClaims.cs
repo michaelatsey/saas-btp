@@ -7,7 +7,8 @@ namespace SaasBtp.Identity.Authentication;
 /// <summary>
 /// The checks the JWT bearer handler has no parameter for, run once it has validated the signature, the type,
 /// the issuer, the audience and the expiry: ADR-ARCH-043 decision 1.1's on the claims, the one audience of
-/// ADR-ARCH-057 decision 1, then its decision 4's on the session.
+/// ADR-ARCH-057 decision 1, then its decision 4's on the session, and, for a session of the web client, the
+/// proof of the browser's address (ADR-ARCH-086 decision 1).
 /// </summary>
 /// <remarks>
 /// The claim checks repeat the API host's (<c>SaasBtp.Api/Authentication/AccessTokenClaims.cs</c>): the two
@@ -29,28 +30,44 @@ internal static class PersonTokenClaims
 
     /// <summary>
     /// Refuses the token, or reads its session: once per request, after the validation and before the
-    /// authorization. A read that fails throws: the handler rethrows it, and the request is answered 500.
+    /// authorization. A read that fails throws: the handler rethrows it, and the request is answered 500. A session
+    /// of the web client reaches the host through the BFF: its request must prove the browser's address, which
+    /// then replaces the BFF's before any handler reads it. For any other client the proof's header is not read.
     /// </summary>
     public static async Task CheckAsync(TokenValidatedContext context)
     {
         var services = context.HttpContext.RequestServices;
         var refusal = Refusal(context.SecurityToken as JsonWebToken, services.GetRequiredService<TimeProvider>().GetUtcNow());
-        if (refusal is null)
-        {
-            var (account, session) = (IdentifierOf(context.Principal, Subject), IdentifierOf(context.Principal, Session));
-            refusal = (account, session) switch
-            {
-                (null, _) => "sub not a UUID",
-                (_, null) => "sid not a UUID",
-                ({ } sub, { } sid) => await services.GetRequiredService<SessionRead>()
-                    .IsActiveAsync(sid, sub, context.HttpContext.RequestAborted)
-                    ? null
-                    : "session not active",
-            };
-        }
+        refusal ??= await SessionRefusalAsync(context);
 
         if (refusal is not null)
             context.Fail(new PersonTokenRefusedException(refusal));
+    }
+
+    private static async Task<string?> SessionRefusalAsync(TokenValidatedContext context)
+    {
+        if (IdentifierOf(context.Principal, Subject) is not { } account)
+            return "sub not a UUID";
+
+        if (IdentifierOf(context.Principal, Session) is not { } identifier)
+            return "sid not a UUID";
+
+        var request = context.HttpContext;
+        if (await request.RequestServices.GetRequiredService<SessionRead>()
+                .FindActiveAsync(identifier, account, request.RequestAborted) is not { } session)
+        {
+            return "session not active";
+        }
+
+        if (!string.Equals(session.ClientId, WebClient.ClientId, StringComparison.Ordinal))
+            return null;
+
+        var (address, refusal) = await request.RequestServices.GetRequiredService<ClientAddressProof>()
+            .ReadAsync(request.Request.Headers[ClientAddressProof.Header], ((JsonWebToken)context.SecurityToken).EncodedToken);
+        if (address is not null)
+            request.Connection.RemoteIpAddress = address;
+
+        return refusal;
     }
 
     private static string? Refusal(JsonWebToken? token, DateTimeOffset now)

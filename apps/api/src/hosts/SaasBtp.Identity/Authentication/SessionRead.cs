@@ -3,7 +3,9 @@ namespace SaasBtp.Identity.Authentication;
 /// <summary>
 /// Whether a session is active: its OpenIddict authorization exists, is valid and belongs to the account
 /// (ADR-ARCH-057 decision 4), less than the 30 days of a session ago (ADR-ARCH-044 decision 4). Read from the host's own table as <c>saasbtp_identity</c>, at every request,
-/// with no cache, so that a session that ended is refused from its next request.
+/// with no cache, so that a session that ended is refused from its next request. The same read gives the client
+/// the session belongs to, which decides whether its requests must prove the browser's address (ADR-ARCH-086
+/// decision 1).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,9 +26,12 @@ namespace SaasBtp.Identity.Authentication;
 internal sealed class SessionRead(
     IConfiguration configuration, IOptionsMonitor<OpenIddictServerOptions> server, TimeProvider clock)
 {
-    /// <summary>Reads whether <paramref name="session"/> is an active session of <paramref name="account"/>.</summary>
+    /// <summary>
+    /// Reads <paramref name="session"/> when it is an active session of <paramref name="account"/>; null otherwise.
+    /// An authorization that names no application is active all the same, with no client.
+    /// </summary>
     /// <exception cref="SessionReadException">The session could not be read.</exception>
-    public async Task<bool> IsActiveAsync(Guid session, Guid account, CancellationToken cancellationToken)
+    public async Task<ActiveSession?> FindActiveAsync(Guid session, Guid account, CancellationToken cancellationToken)
     {
         try
         {
@@ -42,10 +47,11 @@ internal sealed class SessionRead(
 
             await using var command = new NpgsqlCommand(
                 """
-                select exists (
-                  select 1 from identity.authorizations a
-                  where a.id = @session and a.subject = @account and a.status = @status
-                    and a.creation_date > @oldest)
+                select p.client_id
+                from identity.authorizations a
+                left join identity.applications p on p.id = a.application_id
+                where a.id = @session and a.subject = @account and a.status = @status
+                  and a.creation_date > @oldest
                 """,
                 connection,
                 transaction);
@@ -53,10 +59,11 @@ internal sealed class SessionRead(
             command.Parameters.AddWithValue("account", account.ToString("D"));
             command.Parameters.AddWithValue("status", Statuses.Valid);
             command.Parameters.AddWithValue("oldest", (clock.GetUtcNow() - server.CurrentValue.RefreshTokenLifetime!.Value).UtcDateTime);
-            var active = (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+            // Null without a row, DBNull for a row without a client.
+            var client = await command.ExecuteScalarAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            return active;
+            return client is null ? null : new ActiveSession(client as string);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -66,6 +73,9 @@ internal sealed class SessionRead(
         }
     }
 }
+
+/// <summary>An active session, and the identifier of the client it belongs to; null when it names none.</summary>
+internal sealed record ActiveSession(string? ClientId);
 
 /// <summary>The host could not read a session: the request is answered 500, the token neither accepted nor refused.</summary>
 internal sealed class SessionReadException : Exception

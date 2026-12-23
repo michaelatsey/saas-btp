@@ -4,12 +4,14 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 import { type NextRequest, NextResponse } from "next/server";
 
+import { browserAddress } from "../browser-address";
 import { readSignInConfig, ServerConfigError, type SignInConfig } from "../config";
 import { sessionStore } from "../session";
 import { clearLoginCookie, readLoginId, readSessionId, setLoginCookie, setSessionCookie } from "../session/cookie";
-import { type Session, SESSION_LIFETIME_MS, type SessionData, type SessionStore } from "../session/store";
+import { type Session, SESSION_LIFETIME_MS, type SessionData, type SessionStore, signInBucket } from "../session/store";
+import { CLIENT_ID } from "./client-jwt";
 import { csrfRefusal } from "./csrf";
-import { CLIENT_ID, createTokenEndpoint } from "./token-endpoint";
+import { createTokenEndpoint } from "./token-endpoint";
 
 // The web application's sign-in (BP-002 TSK-2, contract.md §3.1, ADR-ARCH-059 decision 6), in three
 // steps, each a Route Handler:
@@ -67,12 +69,23 @@ function failed(config: SignInConfig): NextResponse {
   return response;
 }
 
+/**
+ * 429 past the number of sign-ins one address may start, `Retry-After` in seconds; 503 when the browser's
+ * address is not known, or the store fails: in each case nothing is kept and no cookie is set
+ * (ADR-ARCH-086 decision 2).
+ */
 export async function startSignIn(request: NextRequest): Promise<Response> {
   const refusal = csrfRefusal(request);
   if (refusal) return refusal;
   return step(
     ({ config, store }) => {
+      const address = browserAddress();
+      if (address === undefined) return new Response(null, { status: 503 });
       const transaction: Transaction = { state: random(), verifier: random() };
+      const started = store.startLogin(transaction, TRANSACTION_MS, signInBucket(address, config.privateKey));
+      if ("retryAfterMs" in started) {
+        return new Response(null, { status: 429, headers: { "retry-after": String(Math.ceil(started.retryAfterMs / 1000)) } });
+      }
       const url = new URL("/connect/authorize", config.identityBaseUrl);
       url.search = new URLSearchParams({
         response_type: "code",
@@ -84,7 +97,7 @@ export async function startSignIn(request: NextRequest): Promise<Response> {
         code_challenge_method: "S256",
       }).toString();
       const response = NextResponse.json({ authorizationUrl: url.href });
-      setLoginCookie(response, store.createLogin("transaction", transaction, TRANSACTION_MS), TRANSACTION_MS);
+      setLoginCookie(response, started.id, TRANSACTION_MS);
       return response;
     },
     () => new Response(null, { status: 503 }),

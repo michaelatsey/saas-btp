@@ -72,14 +72,52 @@ public sealed class ForwardedSchemeTests
     }
 
     /// <summary>
-    /// ADR-ARCH-084 decision 3's known gap, an <c>X-Forwarded-For</c> whose quote is never closed: the
-    /// middleware stops at the address it cannot read, before the scheme, so OpenIddict refuses the request.
+    /// ADR-ARCH-086 decision 3, over real HTTP: a double quote the visitor never closes no longer stops the
+    /// middleware before the scheme, and neither does an empty last value, for which there is no address to read.
     /// </summary>
-    [Fact]
-    public async Task ADR_ARCH_085_WithAnUnreadableAddressTheSchemeIsNotReadEither()
+    [Theory]
+    [InlineData("\"6.6.6.6,203.0.113.7")]
+    [InlineData("\",203.0.113.7")]
+    [InlineData("\"6.6.6.6,2001:db8::7")]
+    [InlineData("6.6.6.6,")]
+    public async Task ADR_ARCH_086_Decision3_WithAQuoteNeverClosedOrAnEmptyLastValueTheSchemeIsRead(string forwardedFor)
     {
         using var timeout = NewTimeout();
         using var host = await StartAsync(Loopback, timeout.Token);
+        using var client = new HttpClient { BaseAddress = host.Address };
+
+        foreach (var path in new[] { Discovery, Jwks })
+        {
+            using var response = await SendAsync(client, path, "https", forwardedFor, timeout.Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        // The scheme is still the header's own.
+        await AssertRefusedAsync(client, "http", forwardedFor, timeout.Token);
+    }
+
+    /// <summary>
+    /// ADR-ARCH-085 decision 9, kept by ADR-ARCH-086 decision 3: a last value that is there and is not an address
+    /// stops the middleware before the scheme, so OpenIddict refuses the request.
+    /// </summary>
+    [Theory]
+    [InlineData("6.6.6.6,unreadable")]
+    [InlineData("6.6.6.6,203.0.113.7\"")]
+    public async Task ADR_ARCH_085_WithALastValueThatIsNotAnAddressTheSchemeIsNotReadEither(string forwardedFor)
+    {
+        using var timeout = NewTimeout();
+        using var host = await StartAsync(Loopback, timeout.Token);
+        using var client = new HttpClient { BaseAddress = host.Address };
+
+        await AssertRefusedAsync(client, "https", forwardedFor, timeout.Token);
+    }
+
+    /// <summary>From a peer that is not the known proxy, a quoted value changes nothing: the scheme is not read.</summary>
+    [Fact]
+    public async Task ADR_ARCH_086_Decision3_FromAnyOtherPeerAQuotedValueChangesNothing()
+    {
+        using var timeout = NewTimeout();
+        using var host = await StartAsync(HostSettings.FakeProxy, timeout.Token);
         using var client = new HttpClient { BaseAddress = host.Address };
 
         await AssertRefusedAsync(client, "https", "\"6.6.6.6,203.0.113.7", timeout.Token);

@@ -2,6 +2,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { DatabaseSync } from "node:sqlite";
+
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +12,8 @@ import { GET as complete } from "../../src/app/bff/sign-in/complete/route";
 import { POST as start } from "../../src/app/bff/sign-in/route";
 import { GET as forwarded } from "../../src/app/bff/[target]/[...path]/route";
 import { closeSessionStore, sessionStore } from "../../src/server/session";
+import { signInBucket } from "../../src/server/session/store";
+import { BROWSER, type Connection, fromConnection, PROXY } from "../support/connection";
 import { API, fakeHost, IDENTITY, KEYS, parseSetCookie, REDIRECT_URI, WEB } from "../support/sign-in";
 
 // The sign-in round trip through the BFF's Route Handlers (BP-002 TSK-2, contract.md §3.1,
@@ -27,6 +31,7 @@ let browser: Map<string, string>;
 let expiries: Map<string, number>;
 /** Every answer the browser received, as text: status, headers and body. */
 let answers: string[];
+let connection: Connection;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "bff-sign-in-"));
@@ -34,11 +39,13 @@ beforeEach(() => {
   browser = new Map();
   expiries = new Map();
   answers = [];
+  connection = {};
   vi.stubEnv("API_BASE_URL", API);
   vi.stubEnv("IDENTITY_BASE_URL", IDENTITY);
   vi.stubEnv("SESSION_DATABASE_PATH", join(dir, "sessions.db"));
   vi.stubEnv("WEB_BASE_URL", WEB);
   vi.stubEnv("IDENTITY_CLIENT_PRIVATE_KEY", KEYS.privatePem);
+  vi.stubEnv("WEB_KNOWN_PROXY", PROXY);
   vi.stubGlobal("fetch", host.asFetch());
   log = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -56,7 +63,9 @@ afterEach(() => {
 async function visit(handler: (request: NextRequest) => Promise<Response>, url: string, init: { method?: string; headers?: Record<string, string> } = {}) {
   for (const [name, at] of expiries) if (at <= Date.now()) browser.delete(name);
   const cookie = [...browser].map(([name, value]) => `${name}=${value}`).join("; ");
-  const response = await handler(new NextRequest(new URL(url, WEB), { ...init, headers: { ...(cookie && { cookie }), ...init.headers } }));
+  const response = await fromConnection(connection, () =>
+    handler(new NextRequest(new URL(url, WEB), { ...init, headers: { ...(cookie && { cookie }), ...init.headers } })),
+  );
   for (const line of response.headers.getSetCookie()) {
     const { name, value, attributes } = parseSetCookie(line);
     expiries.delete(name);
@@ -133,6 +142,8 @@ describe("asking to sign in", () => {
 
   it.each([
     ["WEB_BASE_URL", undefined],
+    ["WEB_KNOWN_PROXY", undefined],
+    ["WEB_KNOWN_PROXY", "not-an-address"],
     ["IDENTITY_CLIENT_PRIVATE_KEY", undefined],
     ["IDENTITY_CLIENT_PRIVATE_KEY", KEYS.privatePem.replace("PRIVATE", "SECRET")],
   ])("is a 500 with no body when %s is missing or refused, named in the log and never shown", async (name, value) => {
@@ -143,6 +154,65 @@ describe("asking to sign in", () => {
     const text = log.mock.calls.flat().map(String).join("\n");
     expect(text).toContain(name);
     expect(text).not.toContain(KEYS.privatePem.split("\n")[1]);
+  });
+});
+
+describe("the sign-ins an address starts (ADR-ARCH-086 decision 2)", () => {
+  const rows = () => {
+    const db = new DatabaseSync(join(dir, "sessions.db"));
+    try {
+      return Number(db.prepare("select count(*) as n from logins").get()!.n);
+    } finally {
+      db.close();
+    }
+  };
+
+  async function expectNothingStarted(response: Response, status: number, kept: number) {
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe("");
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(rows()).toBe(kept);
+  }
+
+  it("are refused past 200 at once: 429, when to ask again, nothing kept and no cookie; another address starts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let n = 0; n < 200; n++) expect((await ask()).status).toBe(200);
+    const refused = await ask();
+    expect(refused.headers.get("retry-after")).toBe("18");
+    await expectNothingStarted(refused, 429, 200);
+    vi.setSystemTime(Date.now() + 17_500);
+    expect((await ask()).headers.get("retry-after")).toBe("1");
+
+    // The same address written otherwise, and one the visitor forges, change nothing.
+    for (const forwardedFor of [`::ffff:${BROWSER}`, `6.6.6.6, ${BROWSER}`]) {
+      connection = { forwardedFor };
+      expect((await ask()).status).toBe(429);
+    }
+    // Another address, of another counter under this run's key.
+    const own = signInBucket(BROWSER, KEYS.privateKey);
+    const other = ["2001:db8::23", "2001:db8::24"].find((address) => signInBucket(address, KEYS.privateKey) !== own);
+    connection = { forwardedFor: other };
+    expect((await ask()).status).toBe(200);
+    const files = readdirSync(dir).map((name) => readFileSync(join(dir, name)).toString("latin1"));
+    for (const text of files) expect(text).not.toContain(BROWSER);
+  });
+
+  it.each([
+    ["from a peer that is not the proxy", { peer: "192.0.2.2" }],
+    ["without the browser's address", { forwardedFor: [] }],
+    ["with a last value that is not an address", { forwardedFor: `${BROWSER}, unknown` }],
+  ])("are refused %s: 503, nothing kept and no cookie", async (_, from) => {
+    await ask();
+    connection = from;
+    await expectNothingStarted(await ask(), 503, 1);
+  });
+
+  it("are a 503 without a cookie when the transaction cannot be kept", async () => {
+    await ask();
+    const db = new DatabaseSync(join(dir, "sessions.db"));
+    db.exec("create trigger refuse before insert on logins begin select raise(abort, 'forced'); end");
+    db.close();
+    await expectNothingStarted(await ask(), 503, 1);
   });
 });
 
