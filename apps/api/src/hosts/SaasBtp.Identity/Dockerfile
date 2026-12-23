@@ -63,7 +63,7 @@ RUN dotnet publish apps/api/src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj \
 RUN dotnet publish apps/api/src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj \
     -c Release --no-restore -o /probe
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:d5633778c754e89a386882eddf8dbee6942447a8a4b8267c19cf1e1158d0b0ac AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS final
 
 # Nothing is installed in this stage: the image holds the base image, the identity host and the
 # probe, and its build downloads nothing beyond the base images and NuGet (ADR-ARCH-039).

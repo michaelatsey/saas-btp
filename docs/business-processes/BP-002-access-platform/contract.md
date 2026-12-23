@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, ADR-ARCH-085, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -737,8 +737,8 @@ Cited, not decided here:
   (decision 10). A rooted or compromised device is decision 10's residual risk, not an open point.
   Where the BFF keeps its sessions (decision 6) is decided by ADR-ARCH-064.
 - The legal conformity of the records' retention (ADR-ARCH-050 decision 4).
-- The build, publication, deployment and health check of the identity host (ADR-ARCH-042,
-  Consequences).
+- The deployment of the identity host to production. Its build and publication are ADR-ARCH-065's, its
+  deployment to staging and its health check ADR-ARCH-085's.
 - The API's author check on captures (ADR-ARCH-051 decision 3), with the first capturing process.
 
 ## 11. Verification
@@ -826,6 +826,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-080: `.claude-context/context/decisions/architecture/ADR-ARCH-080-stop-page-script-and-stop-code-count.md`
 - ADR-ARCH-081: `.claude-context/context/decisions/architecture/ADR-ARCH-081-disputes-and-record-retention.md`
 - ADR-ARCH-084: `.claude-context/context/decisions/architecture/ADR-ARCH-084-client-address-through-the-cloudflare-tunnel.md`
+- ADR-ARCH-085: `.claude-context/context/decisions/architecture/ADR-ARCH-085-deploy-the-identity-host-to-staging.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

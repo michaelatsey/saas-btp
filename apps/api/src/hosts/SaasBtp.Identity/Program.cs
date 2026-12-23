@@ -77,8 +77,8 @@ if (withServer)
     // requires a signed-in person unless it declares itself anonymous.
     builder.Services.AddPersonAuthentication();
 
-    // The client's address behind the proxy (ADR-ARCH-084, #269): X-Forwarded-For read
-    // from the proxy ClientAddress__KnownProxy names only, one hop; required outside Development.
+    // The client's address and scheme behind the proxy (ADR-ARCH-084, ADR-ARCH-085): X-Forwarded-For and
+    // X-Forwarded-Proto read from the proxy ClientAddress__KnownProxy names only, one hop; required outside Development.
     builder.Services.AddClientAddress(builder.Environment);
     if (builder.Services.Any(service => service.ServiceType == typeof(ITransactionalUnitOfWork)))
     {

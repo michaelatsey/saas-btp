@@ -1,8 +1,8 @@
 name: Deliver API to staging
 
-# Publishes, then deploys to staging, the commit of every push to main whose CI API run succeeds
-# (ADR-ARCH-030). Started by GitHub when a CI API run completes, whatever its event and
-# conclusion: only the conditions on the publish job decide that anything runs. A run that fails
+# Publishes, then deploys to staging, the API and the identity host of the commit of every push to
+# main whose CI API run succeeds (ADR-ARCH-030, ADR-ARCH-085). Started by GitHub when a CI API run
+# completes, whatever its event and conclusion: only the conditions on the publish job decide that anything runs. A run that fails
 # can be an expected refusal, such as the ordering rule refusing a commit older than the one
 # staging runs; its log says which.
 #
@@ -41,12 +41,30 @@ jobs:
   # Runs only once every image the publication requires for the commit is published and
   # attested: the API, the runner and, each from the commit that added its Dockerfile on, the
   # identity host (ADR-ARCH-065) and the web application (ADR-ARCH-068); a failed one leaves the
-  # commit undeployed. It deploys the API and the runner only (deploy-api-staging.yml). The staging
+  # commit undeployed. This job runs the runner, then deploys the API (deploy-api-staging.yml). The staging
   # Environment's secrets are passed by name: a called workflow receives no other.
   deploy:
     name: deploy
     needs: publish
     uses: ./.github/workflows/deploy-api-staging.yml
+    with:
+      sha: ${{ github.event.workflow_run.head_sha }}
+    secrets:
+      DOPPLER_MIGRATOR_TOKEN: ${{ secrets.DOPPLER_MIGRATOR_TOKEN }}
+      COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+
+  # Beside the API's deployment, not after it: a failed one does not hold the identity host back, and
+  # the workflow runs the commit's runner itself. The two never overlap, their jobs being in one
+  # concurrency group. It leaves the host as it is when the commit changes nothing of its image
+  # (ADR-ARCH-085).
+  deploy-identity:
+    name: deploy-identity
+    needs: publish
+    uses: ./.github/workflows/deploy-identity-staging.yml
     with:
       sha: ${{ github.event.workflow_run.head_sha }}
     secrets:
