@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, ADR-ARCH-085, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, ADR-ARCH-085, ADR-ARCH-086, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -40,6 +40,10 @@ Parts of the applied ADRs that are history and not applied here:
   ADR-ARCH-059 decision 10, on the maintainer's explicit acceptance).
 - ADR-ARCH-055 decision 1, the field client's bullet: the sign-in page "loaded in a WebView" (amended
   by ADR-ARCH-059 decision 7).
+- ADR-ARCH-055 decision 7, the client's address behind the proxy (superseded by ADR-ARCH-084);
+  ADR-ARCH-084 decision 3's known gap and ADR-ARCH-085 decision 9's first bullet, for an unclosed quote,
+  ADR-ARCH-059 decision 8's wait, and ADR-ARCH-064 decision 7's refusal of `me/codes` (amended or settled by
+  ADR-ARCH-086).
 - ADR-ARCH-053 decision 6 and ADR-ARCH-044 decision 7, OpenIddict's own pruning statement (partly
   superseded by ADR-ARCH-061 decisions 3 and 4); ADR-ARCH-053 decision 6's "redeemed", for a refresh token
   with an expiration date, and ADR-ARCH-061 decision 3's "OpenIddict's selection is kept", for the token
@@ -231,7 +235,10 @@ its session checked as ADR-ARCH-057 decisions 3 and 4 state (401 with the bare c
 otherwise). The field application calls them with its own token; the web application through its
 BFF, which obtains the token by a refresh with `scope=identity` (ADR-ARCH-059 decision 6). The
 Turnstile token of a code for a new contact comes from the identity host's check page (ADR-ARCH-059
-decision 7). A code request forwarded by the BFF waits for the ADR of ADR-ARCH-059 decision 8. Each
+decision 7). Every request the BFF forwards to the identity host carries the signed
+proof of the browser's address, under which the host counts it; the host answers a web session without
+a valid proof 401, and the BFF, when it does not know the address, forwards nothing and answers 503
+(ADR-ARCH-086 decision 1). Each
 operation runs in one unit of work taking the locks of ADR-ARCH-057 decision 5, as ADR-ARCH-059
 decision 4 amends it. The code request has steps outside that unit of work, its recording (#276).
 Before it, when the request carries a Turnstile token, a check, a signed-in unit of work always
@@ -435,8 +442,8 @@ reading it. The proof compares whole responses with and without an account (ADR-
 
 | Boundary | What holds it |
 |---|---|
-| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-059 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-084, which supersedes ADR-ARCH-055 decision 7) |
-| Browser and the web application's server | The BFF of ADR-ARCH-059 decision 6: tokens only on the server; a session cookie `Secure`, `HttpOnly`, `SameSite=Strict`, `__Host-Http-`, and a `SameSite=Lax` cookie for the login transaction; a custom header required against CSRF; forwarding only to the API and the identity host's `/api/v1`; neither host accepts its cookies |
+| Client and identity host | HTTPS; the sign-in pages through the authorization code flow with PKCE, the field application in Custom Tabs, never a WebView, the clients registered with the permissions of ADR-ARCH-059 decisions 5 and 6, the web application's server authenticated with `private_key_jwt`; the person's tokens (ADR-ARCH-044); the identity host accepts only `saasbtp-identity` tokens and checks their session (ADR-ARCH-057 decisions 1, 3, 4); the console's cookie and passkey (ADR-ARCH-050 decision 2); Turnstile on code requests (ADR-ARCH-055 decision 1); the client's address from the known proxy only (ADR-ARCH-084, which supersedes ADR-ARCH-055 decision 7), its last value read without its quotes (ADR-ARCH-086 decision 3); for a session of the web client, the browser's address from the BFF's signed proof only (ADR-ARCH-086 decision 1) |
+| Browser and the web application's server | The BFF of ADR-ARCH-059 decision 6: tokens only on the server; a session cookie `Secure`, `HttpOnly`, `SameSite=Strict`, `__Host-Http-`, and a `SameSite=Lax` cookie for the login transaction; a custom header required against CSRF; forwarding only to the API and the identity host's `/api/v1`; neither host accepts its cookies; the browser's address from the web application's known proxy only, and the sign-ins one address may start limited (ADR-ARCH-086 decisions 1 and 2) |
 | Client and API host | `saasbtp-api` tokens validated, their session checked (ADR-ARCH-043); the API never receives a refresh token, so no token it holds yields an identity token (ADR-ARCH-057 decision 2) |
 | API and database | `app.user_id` set first from the validated token (ADR-ARCH-032 §3); `saasbtp_api` reads three columns of its own subject's authorizations through `identity.session_is_active` and nothing else of `identity` (ADR-ARCH-053 decision 5) |
 | Identity host and database | `saasbtp_identity`, forced row level security, no `security definer` (ADR-ARCH-053 decisions 1 to 3); on `access`, only `access.account_has_profile` and `access.profiles(user_id)` (ADR-ARCH-054 decision 1); no grant to `anon`, `authenticated` or `service_role` (ADR-ARCH-053 decision 3) |
@@ -602,8 +609,9 @@ In both applications (the field application and the web application):
 - It opens the identity host's check page for each code for a contact the account does not hold, and
   not for a contact the account holds (ADR-ARCH-055 decision 1, ADR-ARCH-057 decision 7,
   ADR-ARCH-059 decision 7).
-- On the web application, every operation that needs a code while signed in waits for the ADR of
-  ADR-ARCH-059 decision 8; the offers above do not.
+- On the web application, an operation that needs a code while signed in is forwarded as any other,
+  with the proof of the browser's address (ADR-ARCH-086 decision 1); a sign-in refused past the limit of
+  its address shows the text of a sign-in that could not start (ADR-ARCH-086 decision 2).
 
 In the field application only, since the web application captures nothing offline:
 - It keeps captures per author, sends and shows only the current person's, and tells a person who
@@ -732,10 +740,10 @@ Cited, not decided here:
   closing an account; adding outside a recovery a contact held by an account without a profile; how
   the new holder of a recycled number says the account is not theirs.
 - The named open parts of ADR-ARCH-059: how the sign-in pages carry a request across their steps
-  (decision 4); the client address of the code requests the BFF forwards (decision 8); PowerSync's
-  hosting (decision 9); how long another person's captures are kept on a shared device
+  (decision 4); PowerSync's hosting (decision 9); how long another person's captures are kept on a shared device
   (decision 10). A rooted or compromised device is decision 10's residual risk, not an open point.
-  Where the BFF keeps its sessions (decision 6) is decided by ADR-ARCH-064.
+  Where the BFF keeps its sessions (decision 6) is decided by ADR-ARCH-064, and the client address of
+  the requests it forwards (decision 8) by ADR-ARCH-086.
 - The legal conformity of the records' retention (ADR-ARCH-050 decision 4).
 - The deployment of the identity host to production. Its build and publication are ADR-ARCH-065's, its
   deployment to staging and its health check ADR-ARCH-085's.
@@ -827,6 +835,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-081: `.claude-context/context/decisions/architecture/ADR-ARCH-081-disputes-and-record-retention.md`
 - ADR-ARCH-084: `.claude-context/context/decisions/architecture/ADR-ARCH-084-client-address-through-the-cloudflare-tunnel.md`
 - ADR-ARCH-085: `.claude-context/context/decisions/architecture/ADR-ARCH-085-deploy-the-identity-host-to-staging.md`
+- ADR-ARCH-086: `.claude-context/context/decisions/architecture/ADR-ARCH-086-the-browsers-address-through-the-bff.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

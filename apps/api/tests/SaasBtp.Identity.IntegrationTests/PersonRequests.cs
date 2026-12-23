@@ -117,6 +117,38 @@ internal sealed class PersonRequests : IAsyncDisposable
             refreshed.Body.Value.GetProperty("refresh_token").GetString()!);
     }
 
+    /// <summary>
+    /// Signs in to <paramref name="account"/> through the web client, as the BFF does, then refreshes once with
+    /// <c>scope=identity</c>. A request with its identity token needs the proof of the browser's address.
+    /// </summary>
+    public async Task<PersonSession> SignInWebAsync(Guid account, string contact)
+    {
+        Dictionary<string, string> Assertion() => new()
+        {
+            ["client_assertion_type"] = TestClientKeys.JwtBearer,
+            ["client_assertion"] = TestClientKeys.Assertion(Issuer, now: Clock.Now),
+        };
+
+        var authorization = await AuthorizeAsync(
+            Client, account, contact, "offline_access api identity", TestClientKeys.WebClientId, HostSettings.WebRedirectUri);
+        var (status, exchanged) = await ExchangeAsync(Client, authorization, Assertion());
+        Assert.Equal(HttpStatusCode.OK, status);
+        var form = Assertion();
+        form["grant_type"] = "refresh_token";
+        form["client_id"] = TestClientKeys.WebClientId;
+        form["refresh_token"] = exchanged!.Value.GetProperty("refresh_token").GetString()!;
+        form["scope"] = "identity";
+        var refreshed = await TokenAsync(Client, form);
+        Assert.Equal(HttpStatusCode.OK, refreshed.Status);
+        var token = refreshed.Body!.Value.GetProperty("access_token").GetString()!;
+        return new PersonSession(
+            account,
+            Guid.Parse(new JsonWebToken(token).GetClaim("sid").Value),
+            exchanged.Value.GetProperty("access_token").GetString()!,
+            token,
+            refreshed.Body.Value.GetProperty("refresh_token").GetString()!);
+    }
+
     /// <summary>Seeds an account and signs in to it.</summary>
     public async Task<PersonSession> SignInAsync()
     {

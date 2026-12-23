@@ -4,7 +4,8 @@
 // `identityAvailable` (default true): when false, the identity host drops every connection.
 // The identity host's sign-in is tests/support/fake-identity-host.mjs's: its authorization endpoint
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
-// session it began.
+// session it began. GET /__stub/person-requests lists the person requests it received, with the
+// browser's address each one proved.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
 
@@ -75,6 +76,10 @@ createServer((req, res) => {
       ({ available, delayMs, identityAvailable } = state);
       res.writeHead(204).end();
     });
+    return;
+  }
+  if (req.method === "GET" && req.url === "/__stub/person-requests") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(identityHost.personRequests));
     return;
   }
   if (req.method === "GET" && req.url === "/__stub/health") {

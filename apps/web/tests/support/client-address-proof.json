@@ -1,0 +1,10 @@
+{
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAER0PMT8UPanr4/A1LLErMdg8Ioavc\n3mc7mnhNNaburoSbjElNH7+8B6lHVWq9e/0mJLwT9I+n7vS0qcaNJRaL6w==\n-----END PUBLIC KEY-----\n",
+  "identityBaseUrl": "https://id.example.test",
+  "issuedAt": 1800000000,
+  "clientAddress": "2001:db8::23",
+  "boundTo": "fixture-bearer",
+  "protected": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImNsaWVudC1hZGRyZXNzK2p3dCJ9",
+  "payload": "eyJpc3MiOiJzYWFzYnRwLXdlYiIsImF1ZCI6Imh0dHBzOi8vaWQuZXhhbXBsZS50ZXN0LyIsImNsaWVudF9hZGRyZXNzIjoiMjAwMTpkYjg6OjIzIiwiYXRoIjoiZzFld0ZsTnJ0cFR1eGhVV3BjWVNZN0NyMGtyQ0NuWUczTmtfcG03WXpRZyIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMDYwfQ",
+  "signature": "MzXV5_XunWlluePLRk9WtNqFSSQYHapXCJes8u2xDVqBKwu-bIZwcJSGqEnAz6oECgsxQQxXJb_sN5Ejqi8EPQ"
+}

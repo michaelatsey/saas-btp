@@ -60,7 +60,13 @@ pnpm --filter @saas-btp/web run test:e2e
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
   CSRF header and forwarding (`tests/server/session-store.test.ts`, `session-cookie.test.ts`,
   `csrf.test.ts`, `forward.test.ts`), its sign-in, its calls to the token endpoint and its refreshes
-  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`).
+  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`), and the browser's address, its proof
+  and the limit on sign-ins (`browser-address.test.ts`, `client-address-proof.test.ts`,
+  `sign-in-starts.test.ts`). A test that calls a Route Handler needing the address runs it in
+  `fromConnection` (`tests/support/connection.ts`).
+- `tests/support/client-address-proof.json` is a proof this application's code made, which the identity
+  host's suite checks too. After a change to the proof, make it again with
+  `UPDATE_CLIENT_ADDRESS_PROOF=1` on `client-address-proof.test.ts`, and run both suites.
 - The sign-in is proved against a fake identity host, `tests/support/fake-identity-host.mjs`, which
   the unit tests use as `fetch` and the screen tests over HTTP. It checks the client assertion, PKCE,
   the scopes and the redirect URI, and by default ends a session whose refresh token is used twice.
@@ -93,11 +99,15 @@ pnpm --filter @saas-btp/web run dev
   staging and production. `SESSION_DATABASE_PATH` is the absolute path of the BFF's SQLite session
   file (ADR-ARCH-064), its directory created at first use; `.env.example` gives a local one. None is
   a secret. A server started without one logs the variable and answers every request with a 500.
-- Signing in and refreshing a session need two more settings, read when first used
-  (`readSignInConfig`, `src/server/config.ts`): without them the server starts and serves the rest,
-  logs the variable's name, and answers a sign-in or a refresh with a 500.
+- Signing in, refreshing a session and calling the identity host need three more settings, read when
+  first used (`readSignInConfig`, `readKnownProxy`, `src/server/config.ts`): without them the server
+  starts and serves the rest, logs the variable's name, and answers those requests with a 500.
   - `WEB_BASE_URL`: the web application's own public origin. The one redirect URI is
     `<WEB_BASE_URL>/bff/sign-in/callback`, never built from a request's Host.
+  - `WEB_KNOWN_PROXY`, not a secret: the one IP address of the reverse proxy in front of this server, from
+    which alone `X-Forwarded-For` is read (ADR-ARCH-086 decision 1). Forwarding to the identity host and
+    starting a sign-in need it. `next dev` alone does without it, and takes the socket's address. The proxy's
+    address must be fixed: from any other peer, those requests are answered 503.
   - `IDENTITY_CLIENT_PRIVATE_KEY`, a secret: the private key of `saasbtp-web`, one unencrypted PEM
     block of an ECDSA key on P-256, given with its line breaks. `.env.example` gives the command that
     makes a local one. A refused value is never logged nor answered.
@@ -179,9 +189,16 @@ CSRF header and forwarding are ADR-ARCH-064's.
   with the session's token for that host and nothing of the browser's but `Content-Type` and
   `Accept`. A body of 10 MiB or more is refused 413: past that size the proxy passes it on cut short.
   Its answer is JSON only, checked for the session's tokens; anything else is a 502.
-- The identity host's `me/codes` and `sign-in` paths are refused until the ADR of ADR-ARCH-059
-  decision 8 (issue 321) carries the browser's address to the identity host
-  (`REFUSED_IDENTITY_PATHS`).
+- The identity host's `sign-in` paths are refused (`REFUSED_IDENTITY_PATHS`): they carry no session, so
+  the host would count them under this server's address.
+- Every request to the identity host's `/api/v1` carries the browser's address in a signed proof,
+  `X-SaasBtp-Client-Address` (`src/server/bff/client-address-proof.ts`, ADR-ARCH-086 decision 1); the host
+  refuses a web session without it. `browserAddress()` (`src/server/browser-address.ts`) is the only way to
+  read that address: never `request.headers`, which Next.js rewrites. Unknown, nothing is sent to the
+  identity host: a forward is a 503, a sign-out goes on here, `unconfirmed`.
+- One address starts 200 sign-ins at once, then one every 18 seconds; past it, `POST /bff/sign-in` is a 429
+  with `Retry-After`. At most 20,000 transactions are kept, the oldest going first (`startLogin`,
+  `src/server/session/store.ts`, ADR-ARCH-086 decision 2). Its transaction awaits nothing.
 - A person signs in through `src/server/bff/sign-in.ts`: `POST /bff/sign-in` answers the identity
   host's authorization URL, `GET /bff/sign-in/callback` exchanges the code, the page
   `/sign-in/complete` navigates by itself to `GET /bff/sign-in/complete`, which creates the session.
@@ -210,6 +227,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
   clients. They follow no redirect, and log the grant, the status and the OAuth error code only.
 - Unit tests of the session, the cookie, the CSRF header and the forwarding are in `tests/server/`;
   `e2e/bff.spec.ts` checks the same rules in the built server, `e2e/sign-in.spec.ts` the sign-in,
+  `e2e/browser-address.spec.ts` and `e2e/sign-in-limit.spec.ts` the browser's address and the limit,
   `tests/server/sign-out.test.ts` and `e2e/sign-out.spec.ts` signing out and ending the other sessions.
 
 ## The theme and the components

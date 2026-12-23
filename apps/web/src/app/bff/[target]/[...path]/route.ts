@@ -1,9 +1,12 @@
 import type { NextRequest } from "next/server";
 
+import { clientAddressProof } from "@/server/bff/client-address-proof";
 import { forward } from "@/server/bff/forward";
 import { freshSession } from "@/server/bff/refresh";
 import { tokenEndpoint } from "@/server/bff/token-endpoint";
+import { browserAddress } from "@/server/browser-address";
 import { serverClients } from "@/server/clients";
+import { readSignInConfig } from "@/server/config";
 import { sessionStore } from "@/server/session";
 import { readSessionId } from "@/server/session/cookie";
 
@@ -18,6 +21,8 @@ function handle(request: NextRequest): Promise<Response> {
       return id === undefined ? undefined : sessionStore().read(id);
     },
     freshSession: (session, target) => freshSession(session, target, { store: sessionStore(), tokens: tokenEndpoint }),
+    browserAddress,
+    proveAddress: (address, accessToken) => clientAddressProof(readSignInConfig(), address, accessToken),
   });
 }
 

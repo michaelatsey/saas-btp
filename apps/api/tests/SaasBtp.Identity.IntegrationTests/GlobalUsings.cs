@@ -20,5 +20,7 @@ global using OpenIddict.Abstractions;
 global using OpenIddict.Server;
 global using OpenIddict.Server.AspNetCore;
 global using SaasBtp.Identity.Adapters;
+global using SaasBtp.Identity.ClientAddress;
+global using SaasBtp.Identity.Clients;
 global using SaasBtp.Identity.Server;
 global using SaasBtp.Testing;

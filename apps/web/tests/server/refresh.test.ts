@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CLIENT_ADDRESS_HEADER, clientAddressProof } from "../../src/server/bff/client-address-proof";
 import { forward } from "../../src/server/bff/forward";
 import { freshSession, LEASE_MS, type RefreshOutcome } from "../../src/server/bff/refresh";
 import { createTokenEndpoint } from "../../src/server/bff/token-endpoint";
@@ -86,7 +87,8 @@ function gate() {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function accepted(path: string, token: string | undefined): Promise<number> {
-  return (await host.handle({ method: "GET", url: path, headers: new Headers({ authorization: `Bearer ${token}` }), body: "" })).status;
+  const headers = new Headers({ authorization: `Bearer ${token}`, [CLIENT_ADDRESS_HEADER]: clientAddressProof(config, "198.51.100.23", token ?? "", now()) });
+  return (await host.handle({ method: "GET", url: path, headers, body: "" })).status;
 }
 
 describe("a refresh", () => {
@@ -246,6 +248,8 @@ describe("a refresh that fails", () => {
           clients: createServerClients({ apiBaseUrl: "https://api.example.test", identityBaseUrl: IDENTITY }, upstream as unknown as typeof fetch),
           readSession: () => store.read(closing.id) ?? undefined,
           freshSession: fresh,
+          browserAddress: () => undefined,
+          proveAddress: () => "",
         });
       return { store, closing, upstream, ask };
     }

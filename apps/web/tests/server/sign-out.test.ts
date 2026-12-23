@@ -13,6 +13,7 @@ import { tokenEndpoint } from "../../src/server/bff/token-endpoint";
 import { closeSessionStore, sessionStore } from "../../src/server/session";
 import { openSessionStore } from "../../src/server/session/store";
 import { createBrowser } from "../support/browser";
+import { BROWSER, PROXY } from "../support/connection";
 import { API, fakeHost, IDENTITY, KEYS, parseSetCookie, WEB } from "../support/sign-in";
 
 // Signing out and ending every other session through the BFF's Route Handlers (BP-002 TSK-10,
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.stubEnv("SESSION_DATABASE_PATH", join(dir, "sessions.db"));
   vi.stubEnv("WEB_BASE_URL", WEB);
   vi.stubEnv("IDENTITY_CLIENT_PRIVATE_KEY", KEYS.privatePem);
+  vi.stubEnv("WEB_KNOWN_PROXY", PROXY);
   vi.stubGlobal("fetch", host.asFetch());
   log = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -111,6 +113,43 @@ describe("signing out", () => {
     expect((await means()).status).toBe(401);
     // This device only.
     expect((await means(other)).status).toBe(200);
+  });
+
+  it("tells the identity host the browser's address", async () => {
+    await signedIn();
+    await leave();
+    expect(host.personRequests).toEqual([{ method: "DELETE", url: OWN, address: BROWSER }]);
+  });
+
+  // ADR-ARCH-086 decision 1: without the proof, no call to the identity host, a refresh included.
+  it.each([
+    ["the address is not known", () => void (browser.connection.peer = "192.0.2.2")],
+    ["the setting is missing", () => void vi.stubEnv("WEB_KNOWN_PROXY", undefined)],
+    ["the key is missing", () => void vi.stubEnv("IDENTITY_CLIENT_PRIVATE_KEY", undefined)],
+  ])("asks the identity host nothing when %s: the session here is over all the same, unconfirmed", async (_, fault) => {
+    const { id } = await signedIn();
+    const [asked, refreshes] = [host.personRequests.length, host.tokenRequests.length];
+    fault();
+    const response = await leave();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ identityHost: "unconfirmed" });
+    expect([...browser.cookies.keys()]).toEqual([]);
+    expect(response.headers.getSetCookie().map((line) => parseSetCookie(line).name).sort()).toEqual([LOGIN, SESSION]);
+    expect(sessionStore().read(id)).toBeUndefined();
+    expect([host.personRequests.length, host.tokenRequests.length]).toEqual([asked, refreshes]);
+    expect(host.sessionsEnded()).toBe(0);
+  });
+
+  it("is still a 503 when, the address unknown, the session cannot be deleted", async () => {
+    await signedIn();
+    browser.connection.peer = "192.0.2.2";
+    vi.spyOn(sessionStore(), "delete").mockImplementation(() => {
+      throw new Error("database is locked");
+    });
+    const response = await leave();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ identityHost: "unconfirmed" });
+    expect(host.personRequests).toEqual([]);
   });
 
   it("is refused without the CSRF header, and the person stays signed in", async () => {

@@ -343,9 +343,12 @@ project in a deployment:
 - `ClientAddress__KnownProxy`: the one IP address of the reverse proxy in front of the identity host,
   Traefik, not a secret (ADR-ARCH-084). The Forwarded Headers Middleware, first in the pipeline, reads
   `X-Forwarded-For` and `X-Forwarded-Proto` from that address only, their last value only, and from no
-  other peer, the web application's server included (ADR-ARCH-059 decision 8). Behind the Cloudflare
+  other peer, the web application's server included: that server proves the browser's address instead
+  (below). Behind the Cloudflare
   Tunnel, the first's value is the visitor's address as Cloudflare's edge wrote it: Traefik appends
-  nothing. A last value the middleware cannot read leaves the proxy's address (ADR-ARCH-084 decision 3), and the scheme unread.
+  nothing. The host gives the middleware the text after the header's last comma only, without reading
+  quotes (ADR-ARCH-086 decision 3). A last value that is not an address leaves the proxy's address, and the
+  scheme unread; an empty one leaves the proxy's address only.
   `X-Forwarded-Proto` gives the request's scheme: outside Development, OpenIddict refuses with 400 a
   request the proxy did not receive over HTTPS, one without the header and one from any other peer
   (ADR-ARCH-085 decision 9). The proxy's address must be stable: through a proxy at another
@@ -354,6 +357,14 @@ project in a deployment:
   never its value. Never set `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, `DOTNET_FORWARDEDHEADERS_ENABLED`
   or `ForwardedHeaders_Enabled`: each trusts every peer, and the host refuses to start with any of them
   true. None of these is read while the OpenAPI document is generated.
+- The browser's address on the requests of the web application's server (ADR-ARCH-086 decision 1,
+  `ClientAddressProof`): every request with a token of a `saasbtp-web` session needs one
+  `X-SaasBtp-Client-Address`, a JWT of 60 seconds the BFF signs with its key, checked with
+  `Identity__WebClient__PublicKey` and bound to the access token by `ath`. Its address is then the
+  request's, for the limits and Siteverify. Missing or refused, the answer is a bare 401 and the log has the
+  reason, never a value; without the public key, every web session is refused. The header is ignored for any
+  other client and on anonymous endpoints. A test that calls a person endpoint as the web client adds it
+  (`TestClientKeys.AddressProof`, `Bench.Behind`).
 - `Delivery__Twilio__BaseAddress` and `Delivery__Resend__BaseAddress` are for tests only: honoured in
   Development as an `http` or `https` origin on a loopback host, where a test runs `ProviderStub`
   (`apps/api/tests/SaasBtp.Testing`). Outside Development, either one set refuses the start; the

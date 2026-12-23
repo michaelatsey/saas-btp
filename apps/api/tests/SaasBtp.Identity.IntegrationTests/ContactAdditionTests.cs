@@ -855,6 +855,15 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         /// <summary>The peer address the bench's requests come from; null for the default, <c>203.0.113.9</c>.</summary>
         public IPAddress? From { get; set; }
 
+        /// <summary>
+        /// The values of the header <see cref="ClientAddressProof.Header"/> sent with an access token, each a line of
+        /// its own; null for none (ADR-ARCH-086 decision 1).
+        /// </summary>
+        public Func<string, string[]>? Proofs { get; set; }
+
+        /// <summary>The requests come from the BFF for the browser at <paramref name="address"/>, with its proof.</summary>
+        public void Behind(string address) => Proofs = token => [TestClientKeys.AddressProof(token, address, Clock.Now)];
+
         public static async Task<Bench> StartAsync(ReadinessDatabase database, int day, (string Route, string Ceiling)? ceilings = null, string? application = null,
             Action<IWebHostBuilder>? configure = null)
         {
@@ -893,6 +902,13 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
         public async Task<Signed> SignInAsync(Guid account, string contact) =>
             new(account, await Person.SignInAsync(account, Normalized(contact)), contact);
 
+        /// <summary>As <see cref="SignInAsync(string, string[])"/>, through the web client.</summary>
+        public async Task<Signed> SignInWebAsync(string first, params string[] more)
+        {
+            var account = await SeedAsync(first, more);
+            return new(account, await Person.SignInWebAsync(account, Normalized(first)), first);
+        }
+
         public Task<Guid> SeedAsync(string first, params string[] more) =>
             IdentityAccounts.SeedAsync(_database.Migrated.Database.SuperuserConnectionString, DateTimeOffset.UtcNow, Seeded(first), [.. more.Select(Seeded)]);
 
@@ -921,6 +937,8 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
                 request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {person.Session.IdentityToken}");
                 if (From is { } from)
                     request.Headers.TryAddWithoutValidation(Peer.Header, from.ToString());
+                if (Proofs?.Invoke(person.Session.IdentityToken) is { Length: > 0 } proofs)
+                    request.Headers.TryAddWithoutValidation(ClientAddressProof.Header, proofs);
                 using var response = await Person.Client.SendAsync(request, token);
                 var body = await response.Content.ReadAsStringAsync(token);
 
@@ -950,10 +968,13 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
 
         public async Task<HttpStatusCode> SignInCodeTaskAsync(string contact)
         {
-            using var response = await Person.Client.PostAsync(
-                new Uri("/api/v1/sign-in/codes", UriKind.Relative),
-                JsonContent.Create(new { contact, turnstileToken = $"signin-{Guid.NewGuid():N}" }),
-                Token);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/sign-in/codes")
+            {
+                Content = JsonContent.Create(new { contact, turnstileToken = $"signin-{Guid.NewGuid():N}" }),
+            };
+            if (Proofs?.Invoke("") is { Length: > 0 } proofs)
+                request.Headers.TryAddWithoutValidation(ClientAddressProof.Header, proofs);
+            using var response = await Person.Client.SendAsync(request, Token);
             return response.StatusCode;
         }
 
@@ -1147,9 +1168,13 @@ public sealed partial class ContactAdditionTests(ReadinessDatabase database) : I
 
         public Func<Task>? Calling { get; set; }
 
+        /// <summary>The visitor's address the last verification named, <c>remoteip</c>.</summary>
+        public string? RemoteIp { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var form = await request.Content!.ReadAsStringAsync(cancellationToken);
+            RemoteIp = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(form)["remoteip"];
             var signIn = form.Contains("response=signin", StringComparison.Ordinal);
             if (!signIn)
             {

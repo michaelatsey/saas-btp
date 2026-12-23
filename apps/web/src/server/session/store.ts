@@ -10,7 +10,7 @@
 // bytes, lives only in the browser's cookie; a row is keyed by the identifier's SHA-256, and its data
 // is encrypted with AES-256-GCM under a key derived from the identifier by HKDF-SHA256. The file
 // alone opens no session and yields no token, and no key needs to be kept as a secret.
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, type KeyObject, randomBytes } from "node:crypto";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 /** An access token and when it expires, in milliseconds since the epoch. */
@@ -58,8 +58,14 @@ export type SessionStore = {
   completeRefresh(id: string, holder: string, data: SessionData): boolean;
   deleteHeld(id: string, holder: string): boolean;
   releaseLease(id: string, holder: string): boolean;
-  /** Keeps a sign-in's step for `lifetimeMs`, and gives its identifier: a new one, unless `id` is given. */
-  createLogin(step: LoginStep, data: object, lifetimeMs: number, id?: string): string;
+  /**
+   * Starts a sign-in: keeps its transaction for `lifetimeMs` and gives its identifier, or, when the
+   * address's `bucket` (`signInBucket`) is past its limit, keeps nothing and gives the time to wait
+   * (ADR-ARCH-086 decision 2). Throws, nothing changed, when the store fails.
+   */
+  startLogin(data: object, lifetimeMs: number, bucket: number): { id: string } | { retryAfterMs: number };
+  /** Keeps a later step of a sign-in for `lifetimeMs`, and gives its identifier: a new one, unless `id` is given. */
+  createLogin(step: Exclude<LoginStep, "transaction">, data: object, lifetimeMs: number, id?: string): string;
   /** Takes the row out, so that it serves once; undefined if there is none for that step. */
   takeLogin(step: LoginStep, id: string): unknown;
   /** Reads the row and leaves it there. */
@@ -77,10 +83,19 @@ export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a statement waits for the other container's lock. `DatabaseSync` is synchronous: a
- * wait blocks this process's event loop, so every statement is a short one of its own
- * (ADR-ARCH-064, Consequences).
+ * wait blocks this process's event loop, so every statement is a short one of its own, but for the start
+ * of a sign-in, one transaction of a few bounded statements (ADR-ARCH-064, Consequences; ADR-ARCH-086
+ * decision 2).
  */
 export const BUSY_TIMEOUT_MS = 2000;
+
+/** Each start of a sign-in costs its bucket this time, up to an hour ahead: 200 at once, then one every 18 s. */
+const START_COST_MS = 18_000;
+const START_WINDOW_MS = 60 * 60 * 1000;
+/** The login transactions kept: past it, the oldest go. */
+const MAX_TRANSACTIONS = 20_000;
+/** The expired rows of `logins` one write removes at most, so that none holds the lock for long. */
+const SWEEP_ROWS = 1000;
 
 /** SQLite's primary result code for a lock another connection holds: the low byte of `errcode`. */
 const SQLITE_BUSY = 5;
@@ -90,6 +105,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const KEY_INFO = "saasbtp-web session v1";
+const STARTS_KEY_INFO = "saasbtp-web sign-in starts v1";
 
 // A change to this table stays readable and writable by the previous release, since both run
 // during a rolling update: add columns with defaults, never rename or drop (ADR-ARCH-064).
@@ -109,21 +125,27 @@ const SCHEMA = `
     data blob not null
   ) strict;
   create index if not exists logins_expires_at on logins (expires_at);
+  create table if not exists sign_in_starts (
+    bucket integer primary key,
+    clear_at integer not null
+  ) strict;
 `;
 
-// Added after the table's first release, so with defaults: the previous release names its columns in
+// Added after a table's first release, so with defaults: the previous release names its columns in
 // every statement, and neither reads nor writes these.
-const LEASE_COLUMNS = {
-  lease_until: "integer not null default 0",
-  lease_holder: "text not null default ''",
+const ADDED_COLUMNS = {
+  sessions: { lease_until: "integer not null default 0", lease_holder: "text not null default ''" },
+  // 1 for a transaction `startLogin` keeps, the only rows its bound counts and removes.
+  logins: { is_transaction: "integer not null default 0" },
 };
+const ADDED_INDEX = "create index if not exists logins_transactions on logins (expires_at) where is_transaction = 1;";
 
-function addLeaseColumns(db: DatabaseSync): void {
-  const present = () => new Set(db.prepare("select name from pragma_table_info('sessions')").all().map((column) => column.name));
-  for (const [name, definition] of Object.entries(LEASE_COLUMNS)) {
+function addColumns(db: DatabaseSync, table: keyof typeof ADDED_COLUMNS): void {
+  const present = () => new Set(db.prepare("select name from pragma_table_info(?)").all(table).map((column) => column.name));
+  for (const [name, definition] of Object.entries(ADDED_COLUMNS[table])) {
     if (present().has(name)) continue;
     try {
-      db.exec(`alter table sessions add column ${name} ${definition}`);
+      db.exec(`alter table ${table} add column ${name} ${definition}`);
     } catch (error) {
       // The other container may have added it since it was looked for.
       if (!present().has(name)) throw error;
@@ -163,6 +185,18 @@ function open(id: string, hash: Buffer, nonce: Uint8Array, sealed: Uint8Array, i
   }
 }
 
+/**
+ * The counter of the sign-ins an address starts, one of 65,536 (ADR-ARCH-086 decision 2): the first 16
+ * bits of a keyed digest of the normalised address, so that the store holds no address and nobody without
+ * the key can choose one that shares another's counter. The key is derived from the BFF's private key: the
+ * containers of a rolling update, which hold the same one, count together.
+ */
+export function signInBucket(address: string, privateKey: KeyObject): number {
+  const { d } = privateKey.export({ format: "jwk" });
+  const key = Buffer.from(hkdfSync("sha256", Buffer.from(d!, "base64url"), Buffer.alloc(0), STARTS_KEY_INFO, 32));
+  return createHmac("sha256", key).update(address, "utf8").digest().readUInt16BE(0);
+}
+
 type Row = { created_at: number; expires_at: number; nonce: Uint8Array; data: Uint8Array };
 
 export function openSessionStore(path: string, options: { now?: () => number } = {}): SessionStore {
@@ -172,7 +206,9 @@ export function openSessionStore(path: string, options: { now?: () => number } =
     // WAL lets the other container read while this one writes; both are on one host (ADR-ARCH-064).
     db.exec("pragma journal_mode = wal;");
     db.exec(SCHEMA);
-    addLeaseColumns(db);
+    addColumns(db, "sessions");
+    addColumns(db, "logins");
+    db.exec(ADDED_INDEX);
   } catch (error) {
     db.close();
     throw error;
@@ -190,10 +226,18 @@ export function openSessionStore(path: string, options: { now?: () => number } =
   );
   const removeHeld = db.prepare("delete from sessions where id_hash = ? and lease_holder = ?");
   const release = db.prepare("update sessions set lease_until = 0, lease_holder = '' where id_hash = ? and lease_holder = ?");
-  const insertLogin = db.prepare("insert into logins (id_hash, expires_at, nonce, data) values (?, ?, ?, ?)");
+  const insertLogin = db.prepare("insert into logins (id_hash, expires_at, nonce, data, is_transaction) values (?, ?, ?, ?, ?)");
   const takeLogin = db.prepare("delete from logins where id_hash = ? returning expires_at, nonce, data");
   const selectLogin = db.prepare("select expires_at, nonce, data from logins where id_hash = ?");
-  const sweepLogins = db.prepare("delete from logins where expires_at <= ?");
+  const sweepLogins = db.prepare(
+    `delete from logins where rowid in (select rowid from logins where expires_at <= ? order by expires_at limit ${SWEEP_ROWS})`,
+  );
+  // Leaves room for the one about to be kept.
+  const trimTransactions = db.prepare(
+    `delete from logins where rowid in (select rowid from logins where is_transaction = 1 order by expires_at desc limit -1 offset ${MAX_TRANSACTIONS - 1})`,
+  );
+  const selectStart = db.prepare("select clear_at from sign_in_starts where bucket = ?");
+  const countStart = db.prepare("insert into sign_in_starts (bucket, clear_at) values (?, ?) on conflict (bucket) do update set clear_at = excluded.clear_at");
   const readable = db.prepare("select data from sessions limit 1");
   const writable = db.prepare("delete from sessions where false");
 
@@ -265,12 +309,42 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       return Number(release.run(idHash(id), holder).changes) > 0;
     },
 
+    startLogin(data, lifetimeMs, bucket) {
+      // Encrypted before the lock is taken: the transaction holds it for its statements only.
+      const id = randomBytes(ID_BYTES).toString("base64url");
+      const hash = idHash(id, loginInfo("transaction"));
+      const { nonce, sealed } = seal(id, hash, data, loginInfo("transaction"));
+      db.exec("begin immediate");
+      try {
+        const at = now();
+        const limit = at + START_WINDOW_MS;
+        const stored = (selectStart.get(bucket) as { clear_at: number } | undefined)?.clear_at ?? 0;
+        const clearAt = Math.max(Math.min(stored, limit), at) + START_COST_MS;
+        if (clearAt > limit) {
+          // Past the limit only when the clock was set back: brought to it, or the address would stay refused
+          // until the clock catches up. Nothing else is ever written by a refusal.
+          if (stored > limit) countStart.run(bucket, limit);
+          db.exec(stored > limit ? "commit" : "rollback");
+          return { retryAfterMs: clearAt - limit };
+        }
+        countStart.run(bucket, clearAt);
+        sweepLogins.run(at);
+        trimTransactions.run();
+        insertLogin.run(hash, at + lifetimeMs, nonce, sealed, 1);
+        db.exec("commit");
+        return { id };
+      } catch (error) {
+        if (db.isTransaction) db.exec("rollback");
+        throw error;
+      }
+    },
+
     createLogin(step, data, lifetimeMs, id = randomBytes(ID_BYTES).toString("base64url")) {
       const at = now();
       sweepLogins.run(at);
       const hash = idHash(id, loginInfo(step));
       const { nonce, sealed } = seal(id, hash, data, loginInfo(step));
-      insertLogin.run(hash, at + lifetimeMs, nonce, sealed);
+      insertLogin.run(hash, at + lifetimeMs, nonce, sealed, 0);
       return id;
     },
 

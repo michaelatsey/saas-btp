@@ -44,6 +44,7 @@ internal static class PersonAuthentication
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<SessionRead>();
+        services.AddSingleton<ClientAddressProof>();
         services.AddAuthentication().AddJwtBearer(Scheme, _ => { });
 
         // Runs after the handler's own configuration from Authentication:Schemes:Person and replaces what it

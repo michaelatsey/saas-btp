@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="OpenApiDocumentPath" Value="$(MSBuildProjectDirectory)/../../openapi/identity-v1.json" />
+    <!-- A proof the web application's own code made (ADR-ARCH-086 decision 1). -->
+    <AssemblyMetadata Include="ClientAddressProofPath" Value="$(MSBuildProjectDirectory)/../../../web/tests/support/client-address-proof.json" />
     <Using Include="Xunit" />
   </ItemGroup>
 
