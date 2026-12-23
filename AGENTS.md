@@ -91,3 +91,14 @@ its step, not to find as many points as possible.
   with its priority, and is not a regression.
 - The verdict is `block` when a blocking finding remains or a resolution is unresolved,
   `approve` otherwise.
+
+## A choice two models have signed (ADR-ORG-017)
+
+- When the issue names a design record (`Implements design: ...`) or cites a decision record made
+  from one, check that the plan or the diff follows the signed choice and meets its checks. Do not
+  judge the choice again.
+- A finding may reopen it only on a fact the record does not hold: name that fact and its source.
+  Preferring another option is not one.
+- When the run's input gives you another role than reviewer, a designer for instance, follow that
+  role. The sections "You never write" and "You never read secrets" still apply; the review rules
+  do not.
