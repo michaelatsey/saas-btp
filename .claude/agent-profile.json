@@ -10,7 +10,7 @@
   "issues": {
     "convention": ".claude-context/context/product/issues-convention.md",
     "classification": "labels",
-    "labels": ["type:*", "prio:*", "ctx:*"]
+    "labels": ["type:*", "prio:*", "ctx:*", "offline"]
   },
   "protected_paths": [
     { "class": 9, "patterns": [".github/workflows/deliver-*.yml", ".github/workflows/deploy-*.yml", ".github/workflows/publish-*.yml", "infra/coolify/**"] },
@@ -29,5 +29,21 @@
     "main_moved_free_stops_per_issue": 2,
     "minutes_per_run": 180,
     "minutes_per_codex_review": 15
+  },
+  "business_process": {
+    "directory": "docs/business-processes",
+    "domain": "docs/domain",
+    "situations": [
+      "no network",
+      "work done offline that is sent late",
+      "two people changing the same thing at once",
+      "a right withdrawn meanwhile",
+      "a phone shared by several people"
+    ],
+    "forbidden_terms": [
+      "PostgreSQL", "Supabase", "SQLite", "SQL", "PowerSync", "MicroKit", ".NET", "ASP.NET", "Next.js", "React Native", "Expo",
+      "OpenIddict", "OAuth", "JWT", "API", "HTTP", "JSON", "endpoint", "webhook",
+      "Twilio", "Turnstile", "Coolify", "Cloudflare", "Docker", "Doppler"
+    ]
   }
 }
