@@ -6,7 +6,8 @@ name: Check Supabase auth settings
 # differ from that decision (scripts/ci/check-supabase-auth-settings.sh). Where it runs and
 # where its credential lives: ADR-ARCH-041.
 #
-# How it is started: every day by the schedule below, against staging; or by hand, from main:
+# How it is started: by hand, from main. It no longer runs on a schedule since the identity host is
+# deployed to staging (ADR-ARCH-085); it stays until the API accepts the identity service's tokens:
 #   gh workflow run check-supabase-auth-settings.yml --ref main -f environment=staging
 # Only staging is offered. Production is added by its own change once the maintainer has
 # created its Environment and credential (ADR-ORG-004 section 4).
@@ -24,16 +25,14 @@ name: Check Supabase auth settings
 # (docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 # scripts/ci/check-settings-check-environment.test.sh checks both.
 #
-# Until the maintainer has created the Environment restricted to main, every run, the
-# scheduled one included, fails at the environment gate by design: running a workflow that
-# references an environment that does not exist creates it, with no protection rules or
-# secrets (docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/
-# manage-environments), so the check job, which references it, needs the gate. The gate then
-# reports the Environment as missing or, if a run has already created it, as not restricted
-# to main; GitHub does not say at which point of a run the environment is created.
+# Until the maintainer has created the Environment restricted to main, every run fails at the
+# environment gate by design: running a workflow that references an environment that does not
+# exist creates it, with no protection rules or secrets
+# (docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments),
+# so the check job, which references it, needs the gate. The gate then reports the Environment as
+# missing or, if a run has already created it, as not restricted to main; GitHub does not say at which point of a run the environment is created.
 #
-# The Environment's name is settings-check-<environment>, from the dispatch input, staging for
-# the schedule.
+# The Environment's name is settings-check-<environment>, from the dispatch input.
 on:
   workflow_dispatch:
     inputs:
@@ -43,14 +42,6 @@ on:
         type: choice
         options:
           - staging
-  schedule:
-    # Daily, in UTC (the schedule's time zone by default), at a minute off the hour: GitHub
-    # documents that the schedule event "can be delayed during periods of high loads", that
-    # "High load times include the start of every hour", and advises another time of the hour
-    # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows,
-    # schedule). A schedule runs on the default branch only, and in a public repository is
-    # disabled after 60 days without activity.
-    - cron: '23 5 * * *'
 
 permissions: {}
 
@@ -77,7 +68,7 @@ jobs:
       - name: Check that the Environment exists and is restricted to main
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ENVIRONMENT: settings-check-${{ inputs.environment || 'staging' }}
+          ENVIRONMENT: settings-check-${{ inputs.environment }}
         run: |
           # gate:begin
           fail() { echo "::error::$1"; exit 1; }
@@ -161,7 +152,7 @@ jobs:
     # deployment: false is not used: GitHub does not state that the branch policy is enforced
     # for a job that sets it. The ref checks here and in the gate record the reason in the log
     # (ADR-ARCH-041). Each run creates a deployment record; no permission is added for it.
-    environment: settings-check-${{ inputs.environment || 'staging' }}
+    environment: settings-check-${{ inputs.environment }}
     permissions:
       contents: read
     steps:

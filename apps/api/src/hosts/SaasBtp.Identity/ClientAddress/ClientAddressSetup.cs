@@ -3,20 +3,21 @@ using Microsoft.AspNetCore.HttpOverrides;
 namespace SaasBtp.Identity.ClientAddress;
 
 /// <summary>
-/// The client address the identity host's pipeline settles on (ADR-ARCH-084, ADR-ARCH-059
-/// decision 8): the Forwarded Headers Middleware, first in the pipeline, reads <c>X-Forwarded-For</c>
-/// only from the proxy <c>ClientAddress:KnownProxy</c> names, one hop, so that the per-IP limit and
-/// Siteverify's <c>remoteip</c> get the client's address and not the proxy's.
+/// The client address and the scheme the identity host's pipeline settles on (ADR-ARCH-084, ADR-ARCH-085,
+/// ADR-ARCH-059 decision 8): the Forwarded Headers Middleware, first in the pipeline, reads
+/// <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> only from the proxy <c>ClientAddress:KnownProxy</c>
+/// names, one hop, so that the per-IP limit and Siteverify's <c>remoteip</c> get the client's address and not
+/// the proxy's, and OpenIddict sees the https request the client made and not the proxy's http one.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The middleware's options (Microsoft Learn, "Configure ASP.NET Core to work with proxy servers and load
 /// balancers", and "Security considerations for the ASP.NET Core Kestrel web server", Deployment
-/// topologies, read on 2026-12-05): <c>XForwardedFor</c> only, <c>ForwardLimit</c> 1 (the rightmost value,
+/// topologies, read on 2026-12-05): <c>XForwardedFor</c> and <c>XForwardedProto</c>, <c>ForwardLimit</c> 1 (the rightmost value,
 /// the one Cloudflare's edge wrote: the proxy appends none, ADR-ARCH-084 decisions 1 and 3),
 /// <c>KnownProxies</c> cleared then holding the proxy's address alone, in its IPv4-mapped IPv6 form too since a dual-mode socket gives an IPv4 peer in that form, and
 /// <c>KnownIPNetworks</c> cleared (not the obsolete <c>KnownNetworks</c>, ASPDEPR005). Any other peer,
-/// the web application's server among them, is not a known proxy: its header is ignored, and its own
+/// the web application's server among them, is not a known proxy: its headers are ignored, and its own
 /// address is the client's.
 /// </para>
 /// <para>
@@ -33,8 +34,9 @@ namespace SaasBtp.Identity.ClientAddress;
 /// all three set (Microsoft Learn, Kestrel security considerations, Deployment topologies).
 /// </para>
 /// <para>
-/// <c>X-Forwarded-Proto</c> is not processed: the scheme behind the proxy belongs to the identity
-/// host's deployment (contract.md §10), to be added there by decision.
+/// OpenIddict's transport check is not turned off outside Development (ADR-ARCH-085): a request from the known proxy
+/// without <c>X-Forwarded-Proto</c>, or whose last value is <c>http</c>, and any request from another peer
+/// stay http, and its endpoints refuse them.
 /// </para>
 /// <para>
 /// None of this is registered while the host generates its OpenAPI document (<c>Program.cs</c>).
@@ -46,7 +48,7 @@ internal static class ClientAddressSetup
     public const string ForwardedHeadersSwitch = "ForwardedHeaders_Enabled";
 
     public const string SwitchRule =
-        "ForwardedHeaders_Enabled (ASPNETCORE_FORWARDEDHEADERS_ENABLED, DOTNET_FORWARDEDHEADERS_ENABLED) must not be true: it trusts every peer's X-Forwarded-For; set ClientAddress:KnownProxy instead.";
+        "ForwardedHeaders_Enabled (ASPNETCORE_FORWARDEDHEADERS_ENABLED, DOTNET_FORWARDEDHEADERS_ENABLED) must not be true: it trusts every peer's forwarded headers; set ClientAddress:KnownProxy instead.";
 
     /// <summary>Registers the client address's settings, checked when the host starts, and the middleware's options.</summary>
     public static IServiceCollection AddClientAddress(this IServiceCollection services, IHostEnvironment environment)
@@ -65,7 +67,7 @@ internal static class ClientAddressSetup
         services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<ClientAddressOptions>>((forwarded, client) =>
             {
-                forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+                forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
                 forwarded.ForwardLimit = 1;
                 forwarded.KnownProxies.Clear();
                 forwarded.KnownIPNetworks.Clear();

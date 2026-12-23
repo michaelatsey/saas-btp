@@ -275,3 +275,9 @@ jobs:
       - name: Test the image workflows
         if: ${{ !cancelled() }}
         run: bash scripts/ci/identity-image-workflows.test.sh
+
+      # The identity host's deployment to staging (ADR-ARCH-085): its scripts and the workflow's own steps,
+      # run against stubs of Coolify, docker and gh. It reaches no network and needs what the test above does.
+      - name: Test the identity host's deployment
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/deploy-identity-staging.test.sh

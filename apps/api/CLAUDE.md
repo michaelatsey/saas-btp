@@ -93,7 +93,8 @@ The identity host (ADR-ARCH-042 decision 1) starts with no setting in Developmen
 dependency is the database its Identity context connects to, as `saasbtp_identity` (ADR-ARCH-053
 decision 1), through `ConnectionStrings__SaasBtp`, read from its own Doppler project in a
 deployment: `/health/live` answers 200, and `/health/ready` answers 503 until that connection string
-points to a reachable database and the field client is registered:
+points to a reachable database and the field client is registered, and the web client too when its
+settings are set (below):
 
 ```bash
 dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- --urls http://127.0.0.1:5081
@@ -196,7 +197,10 @@ project in a deployment:
   sign-ins in progress, which start again from the application. Their own fields are removed from the
   request before OpenIddict logs it. The pages are Razor components rendered as static HTML, in the
   module's `SaasBtp.Identity.Pages`, which only `SaasBtp.Identity.Adapters` references (ADR-ARCH-071);
-  their texts are `SignInPageTexts`', in Features.
+  their texts are `SignInPageTexts`', in Features. Right after a creation, before the redirect, they offer a
+  second contact (#319, ADR-ARCH-073): its code is requested and the contact added through the handlers of
+  the signed-in requests, for the account just created, which an encrypted field of the pages carries.
+  « Plus tard », or the contact added, ends that flow with the redirect.
 - The Turnstile check page (#317) answers `GET` and `POST /check`, anonymous and absent from the OpenAPI
   document (ADR-ARCH-059 decisions 4, 7 and 14). A client opens it with `client_id` and `return_uri` in the query
   for a code proving a new contact while signed in; the page shows the widget with the action `new_contact_code`,
@@ -232,6 +236,10 @@ project in a deployment:
   against the notice named by its recipient contact, subject and date (201 with the dispute's address, 404 when no
   notice matches, 422 for a field), and `GET /console/disputes/{id}` reads the disputed account's notices and delivery
   statuses, recipients masked (ADR-ARCH-081, #288).
+- The console's assisted request (`GET` and `POST /console/assisted`) returns from the check page under the
+  client identifier `saasbtp-console`, with `<IdentityOrigin>/console/assisted` as its URI in
+  `CheckPage:ReturnUris`. It counts in no address's code requests (ADR-ARCH-056 decision 1). The requester
+  enters the code on `/assisted`, which is anonymous.
 - The stop page (ADR-ARCH-049 decisions 3 and 4, ADR-ARCH-080, #284) is served at `GET /stop`, with its one script
   `GET /stop/page.js` and its JSON posts `POST /stop/notice`, `POST /stop/code` and `POST /stop`: anonymous,
   unversioned and absent from the OpenAPI document. A stop link carries its secret in the fragment, and the script
@@ -334,11 +342,13 @@ project in a deployment:
   logs a Warning naming the setting and the alert stays due.
 - `ClientAddress__KnownProxy`: the one IP address of the reverse proxy in front of the identity host,
   Traefik, not a secret (ADR-ARCH-084). The Forwarded Headers Middleware, first in the pipeline, reads
-  `X-Forwarded-For` from that address only, its last value only, and from no other peer, the web
-  application's server included (ADR-ARCH-059 decision 8). Behind the Cloudflare Tunnel, that value is the
-  visitor's address as Cloudflare's edge wrote it: Traefik appends nothing. A last value the
-  middleware cannot read leaves the proxy's address (ADR-ARCH-084 decision 3). `X-Forwarded-Proto` is not
-  processed (contract.md section 10). The proxy's address must be stable: through a proxy at another
+  `X-Forwarded-For` and `X-Forwarded-Proto` from that address only, their last value only, and from no
+  other peer, the web application's server included (ADR-ARCH-059 decision 8). Behind the Cloudflare
+  Tunnel, the first's value is the visitor's address as Cloudflare's edge wrote it: Traefik appends
+  nothing. A last value the middleware cannot read leaves the proxy's address (ADR-ARCH-084 decision 3), and the scheme unread.
+  `X-Forwarded-Proto` gives the request's scheme: outside Development, OpenIddict refuses with 400 a
+  request the proxy did not receive over HTTPS, one without the header and one from any other peer
+  (ADR-ARCH-085 decision 9). The proxy's address must be stable: through a proxy at another
   address every request counts against that address. Unset, no forwarded header is read: the host refuses to start outside
   Development, and in every environment with a value that is not one IP address, naming the setting and
   never its value. Never set `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, `DOTNET_FORWARDEDHEADERS_ENABLED`
@@ -388,7 +398,7 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/ho
   verified and delivered to staging, ADR-ARCH-030; how the runner is sequenced before the
   API, ADR-ARCH-024; how secrets reach them, ADR-ARCH-025. ADR-ARCH-065 extends ADR-ARCH-022,
   ADR-ARCH-030 and ADR-ARCH-039 to the identity host image, which is built, checked, attested
-  and published with them, and not deployed yet (#292).
+  and published with them; ADR-ARCH-085 decides its deployment to staging.
 - The build context is the repository root. The root `.dockerignore` is an allow-list: a file
   or a project a Dockerfile needs must be let back in there, or the build does not see it. A module's
   Pages project is such a project (ADR-ARCH-071).
@@ -420,10 +430,9 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/ho
 - The identity host image is built as the API's (ADR-ARCH-065): the same base images, nothing
   installed, and the same probe, unchanged, in `/probe`, with the same `HEALTHCHECK`. Its
   `/health/ready` runs the database check (3 s) and checks that wait on nothing (field client,
-  server keys, delivery settings): the probe's 4 s cover the whole request, so a failing check
-  ends with the host's 503 or the probe's own timeout, both unhealthy. Its behaviour outside
-  Development, and the Coolify check of its application, are the identity host's deployment
-  (#292).
+  web client when its settings are set, server keys, delivery settings): the probe's 4 s cover the whole request, so a failing check
+  ends with the host's 503 or the probe's own timeout, both unhealthy. The Coolify check
+  of its application is the API's, above (ADR-ARCH-085 decision 10).
 - The runner image is chiseled: no shell. Without `GSS Encryption Mode=Disable` in its
   connection string, it prints that `libgssapi_krb5.so.2` cannot be loaded, then connects
   normally; Npgsql documents the message as harmless.
@@ -432,14 +441,20 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/ho
   commit's identity entry ends with a notice; a commit that lost the Dockerfile fails). The
   workflow is the one `.github/workflows/deliver-api-staging.yml` calls once `CI API` passes on
   a push to `main`, before deploying the commit to staging with
-  `.github/workflows/deploy-api-staging.yml`, which deploys the API and the runner only; a
-  failed image, the identity host's included, leaves the commit undeployed. Both can also be
+  `.github/workflows/deploy-api-staging.yml`, which runs the runner and deploys the API, and
+  `.github/workflows/deploy-identity-staging.yml`, which runs the runner and deploys the identity
+  host; a failed image, the identity host's included, leaves the commit undeployed. Each can also be
   dispatched by hand from `main` with the full SHA of a commit on `main`. The
   publish workflow never overwrites an existing tag: an image already published from the same
   commit is reported, not pushed again, so a run where one image failed is completed by
   dispatching it again. A deployment refuses a digest without a valid attestation; an
   automatic one also refuses a commit older than the one staging runs, while a manual one
   (rollback) does not.
+- The identity host's deployment (ADR-ARCH-085) stops the running container before it starts the new
+  one, so the host is down meanwhile, and after a failure until the next deployment. An automatic one
+  leaves the host as it is when no commit since the one it runs touched what makes its image; deploy by
+  hand after changing a setting. Never deploy an identity host image older than ADR-ARCH-085's commit:
+  it reports itself healthy and refuses every request behind the proxy.
 
 ## Tests
 
