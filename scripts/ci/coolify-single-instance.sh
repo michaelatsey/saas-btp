@@ -16,7 +16,8 @@
 #   scripts/ci/coolify-single-instance.sh replace <image name> <sha256:digest>
 #
 # Environment: COOLIFY_URL (https://<host>), APP_UUID, COOLIFY_API_TOKEN (read, write and deploy
-# abilities). The token goes to curl through a config read from a pipe, never through its arguments.
+# abilities), COOLIFY_ACCESS_CLIENT_ID and COOLIFY_ACCESS_CLIENT_SECRET. Coolify is called through
+# coolify-api.sh, which keeps them out of curl's arguments and says who refused, Access or Coolify.
 # Everything but `read`'s answer goes to the log; every failure exits non-zero after an ::error:: line,
 # having changed nothing more.
 #
@@ -50,13 +51,17 @@ log() { echo "$*" >&2; }
 clock() { date -u +%s; }
 fail() { echo "::error::$*" >&2; exit 1; }
 
-coolify() {
-  printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_API_TOKEN" \
-    | curl --silent --show-error --fail-with-body --max-time 30 --config - "$@"
-}
+# coolify_settings, and coolify <kind of answer> <curl arguments>, which returns $COOLIFY_REFUSED on a
+# refusal by Access or Coolify.
+source "$(dirname "${BASH_SOURCE[0]}")/coolify-api.sh"
+
+# Whether this run has begun to change the application. A refusal is final until then; afterwards it is
+# asked again like any failure, since giving up on one answer would leave the application down.
+changing=false
 
 # reading <limit> <what> <function>: calls the function every INTERVAL seconds until it returns 0.
-# 1 means "not yet", 2 "the answer could not be read", which fails after three in a row, 3 "never".
+# 1 means "not yet", 2 "the answer could not be read", which fails after three in a row, 3 "never",
+# $COOLIFY_REFUSED a refusal: "never" while nothing is changed, 2 afterwards.
 # Returns 0, or 1 once it has said why it gave up. The caller calls it in a condition, where bash
 # ignores set -e: each function tests its own commands.
 reading() {
@@ -65,6 +70,7 @@ reading() {
   while true; do
     result=0
     "$check" || result=$?
+    if [[ "$result" == "$COOLIFY_REFUSED" && "$changing" == true ]]; then result=2; fi
     case "$result" in
       0) return 0 ;;
       1) unread=0 ;;
@@ -91,7 +97,7 @@ list_deployments() {
   local page rows skip=0 count held
   deployments=
   while true; do
-    page=$(coolify "$COOLIFY_URL/api/v1/deployments/applications/$APP_UUID?skip=$skip&take=$PAGE") || return 1
+    page=$(coolify deployments "$COOLIFY_URL/api/v1/deployments/applications/$APP_UUID?skip=$skip&take=$PAGE") || return
     jq -e '(.count | type == "number") and (.deployments | type == "array")
            and all(.deployments[]; (.deployment_uuid | type == "string") and (.status | type == "string"))' \
       <<<"$page" >/dev/null 2>&1 || return 1
@@ -107,9 +113,11 @@ list_deployments() {
 }
 
 settled() {
-  local now verdict
-  if ! list_deployments; then
+  local now verdict result=0
+  list_deployments || result=$?
+  if ((result != 0)); then
     log "The application's deployments could not be read."
+    if ((result == COOLIFY_REFUSED)); then return "$COOLIFY_REFUSED"; fi
     return 2
   fi
   now=$(clock) || return 2
@@ -138,16 +146,20 @@ wait_settled() { reading "$SETTLED_LIMIT" "Waiting for the application's deploym
 
 # The application's image name, tag and status in $name, $tag and $state; whether Coolify holds that a
 # container of it exists in $present, and whether it reaches the server in $reached: "true", "false", or
-# "null" when the answer does not say.
+# "null" when the answer does not say. Returns 2 when they cannot be read, $COOLIFY_REFUSED on a refusal.
 read_application() {
-  local application
-  application=$(coolify "$COOLIFY_URL/api/v1/applications/$APP_UUID") || return 1
-  jq -e '.status | type == "string" and length > 0' <<<"$application" >/dev/null 2>&1 || return 1
-  name=$(jq -r '.docker_registry_image_name // empty' <<<"$application" | tr -d '\r\n') || return 1
-  tag=$(jq -r '.docker_registry_image_tag // empty' <<<"$application" | tr -d '\r\n') || return 1
-  state=$(jq -r '.status' <<<"$application" | tr -d '\r\n') || return 1
-  present=$(jq -r '.container_present | tostring' <<<"$application" | tr -d '\r\n') || return 1
-  reached=$(jq -r '.server_status | tostring' <<<"$application" | tr -d '\r\n') || return 1
+  local application result=0
+  application=$(coolify application "$COOLIFY_URL/api/v1/applications/$APP_UUID") || result=$?
+  if ((result != 0)); then
+    if ((result == COOLIFY_REFUSED)); then return "$COOLIFY_REFUSED"; fi
+    return 2
+  fi
+  jq -e '.status | type == "string" and length > 0' <<<"$application" >/dev/null 2>&1 || return 2
+  name=$(jq -r '.docker_registry_image_name // empty' <<<"$application" | tr -d '\r\n') || return 2
+  tag=$(jq -r '.docker_registry_image_tag // empty' <<<"$application" | tr -d '\r\n') || return 2
+  state=$(jq -r '.status' <<<"$application" | tr -d '\r\n') || return 2
+  present=$(jq -r '.container_present | tostring' <<<"$application" | tr -d '\r\n') || return 2
+  reached=$(jq -r '.server_status | tostring' <<<"$application" | tr -d '\r\n') || return 2
 }
 
 log_application() { log "Application status: $state; container present: $present; server reached: $reached"; }
@@ -162,24 +174,27 @@ is_stopped() {
 }
 
 stopped() {
-  read_application || return 2
+  read_application || return
   log_application
   is_stopped
 }
 
 # The last word before the digest changes: read again when it could not be, final when it is not stopped.
 still_stopped() {
-  read_application || return 2
+  read_application || return
   is_stopped || { log_application; return 3; }
 }
 
 # Returns 0 once the application has read as stopped for STOPPED_FOR seconds, 1 as soon as it reads as
-# anything else, 2 when it cannot be read three times in a row.
+# anything else, 2 when it cannot be read three times in a row, or once if that is a refusal while nothing
+# is changed.
 stays_stopped() {
-  local until unread=0
+  local until unread=0 result
   until=$(($(clock) + STOPPED_FOR))
   while true; do
-    if read_application; then
+    result=0
+    read_application || result=$?
+    if ((result == 0)); then
       unread=0
       if ! is_stopped; then
         log_application
@@ -187,6 +202,7 @@ stays_stopped() {
       fi
       if (($(clock) >= until)); then return 0; fi
     else
+      if [[ "$result" == "$COOLIFY_REFUSED" && "$changing" == false ]]; then return 2; fi
       unread=$((unread + 1))
       if ((unread >= 3)); then return 2; fi
     fi
@@ -195,14 +211,14 @@ stays_stopped() {
 }
 
 healthy() {
-  read_application || return 2
+  read_application || return
   log_application
   [[ "$state" == running:healthy ]]
 }
 
 followed() {
   local status
-  status=$(coolify "$COOLIFY_URL/api/v1/deployments/$deployment" | jq -er '.status | strings') || return 2
+  status=$(coolify deployment "$COOLIFY_URL/api/v1/deployments/$deployment" | jq -er '.status | strings') || return 2
   log "Deployment $deployment: $status"
   case "$status" in
     finished) return 0 ;;
@@ -217,7 +233,7 @@ followed() {
 
 check_version() {
   local version major minor patch
-  version=$(coolify "$COOLIFY_URL/api/v1/version") || fail "Coolify's version could not be read."
+  version=$(coolify version "$COOLIFY_URL/api/v1/version") || fail "Coolify's version could not be read."
   # A pre-release of 4.5.1 may not hold the change: only a plain version is accepted.
   if ! [[ "$version" =~ ^\"?v?([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})\"?$ ]]; then
     fail "Coolify's version could not be read."
@@ -233,9 +249,8 @@ check_version() {
 
 # Points the application at $payload's image.
 pointed() {
-  coolify --request PATCH --header 'Content-Type: application/json' --data "$payload" \
+  coolify updated --request PATCH --header 'Content-Type: application/json' --data "$payload" \
     "$COOLIFY_URL/api/v1/applications/$APP_UUID" >&2 || return 2
-  log ""
 }
 
 replace() {
@@ -258,9 +273,9 @@ replace() {
   # already read, and Coolify runs it when its queue allows, possibly once the new container has started.
   if ((held != 0)); then
     log "Stopping the application ($state)."
-    coolify --request POST "$COOLIFY_URL/api/v1/applications/$APP_UUID/stop?docker_cleanup=false" >&2 \
+    changing=true
+    coolify message --request POST "$COOLIFY_URL/api/v1/applications/$APP_UUID/stop?docker_cleanup=false" >&2 \
       || fail "Coolify did not take the stop request; the image is left as it is."
-    log ""
     reading "$STOP_LIMIT" "Waiting for the application to stop" stopped \
       || fail "The application is not proved stopped; its image is left as it is. Coolify may still run the stop later, and take down the container that runs then."
     stays_stopped || fail "The application is not read as stopped any more; its image is left as it is, and nothing is deployed."
@@ -276,10 +291,11 @@ replace() {
   # application is down meanwhile.
   payload=$(jq -n --arg name "$image" --arg tag "$new_tag" \
     '{docker_registry_image_name: $name, docker_registry_image_tag: $tag}')
+  changing=true
   reading 60 "Setting the application's image" pointed || fail "Coolify refused the new image; nothing is deployed."
   log "Application set to $image, tag $new_tag"
 
-  response=$(coolify --request POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID") \
+  response=$(coolify queued --request POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID") \
     || fail "Coolify did not take the deployment request."
   log "$response"
   message=$(jq -r '.deployments[0].message // empty' <<<"$response" 2>/dev/null) || message=
@@ -295,7 +311,7 @@ replace() {
       # Best effort: whatever Coolify answers, the deployment may still go on. The next run waits
       # until it has read that it ended.
       log "Deployment $deployment is no longer followed: asking Coolify to cancel it."
-      coolify --request POST "$COOLIFY_URL/api/v1/deployments/$deployment/cancel" >&2 \
+      coolify message --request POST "$COOLIFY_URL/api/v1/deployments/$deployment/cancel" >&2 \
         || log "The cancellation was not accepted."
     fi
     fail "The deployment of $image@$digest did not succeed."
@@ -309,10 +325,7 @@ replace() {
   log "$image@$digest deployed by Coolify deployment $deployment; status $state"
 }
 
-if ! [[ "${COOLIFY_URL:-}" =~ ^https://[^/]+$ ]] || ! [[ "${APP_UUID:-}" =~ ^[A-Za-z0-9_-]+$ ]] \
-    || [[ -z "${COOLIFY_API_TOKEN:-}" ]]; then
-  fail "Set COOLIFY_URL (https://<host>, no trailing slash), the application's uuid and COOLIFY_API_TOKEN in the staging Environment."
-fi
+coolify_settings || exit 1
 
 case "${1:-} $#" in
   "check-version 1") check_version ;;

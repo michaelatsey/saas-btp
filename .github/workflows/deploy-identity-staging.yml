@@ -21,6 +21,8 @@ name: Deploy identity host to staging
 # variable of its own:
 #   secrets   DOPPLER_MIGRATOR_TOKEN  service token of saas-btp-migrator / stg
 #             COOLIFY_API_TOKEN       Coolify API token with the write, deploy and read abilities
+#             COOLIFY_ACCESS_CLIENT_ID, COOLIFY_ACCESS_CLIENT_SECRET  the service token that
+#                                     Cloudflare Access asks for in front of Coolify
 #   variables COOLIFY_URL             base URL of the Coolify instance, https://...
 #             COOLIFY_IDENTITY_APPLICATION_UUID  uuid of the staging identity host application
 on:
@@ -41,6 +43,10 @@ on:
       DOPPLER_MIGRATOR_TOKEN:
         required: true
       COOLIFY_API_TOKEN:
+        required: true
+      COOLIFY_ACCESS_CLIENT_ID:
+        required: true
+      COOLIFY_ACCESS_CLIENT_SECRET:
         required: true
 
 permissions:
@@ -182,6 +188,8 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_IDENTITY_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
         run: |
           bash scripts/ci/coolify-single-instance.sh check-version
           application=$(bash scripts/ci/coolify-single-instance.sh read)
@@ -247,6 +255,8 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_IDENTITY_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
           CURRENT: ${{ steps.order.outputs.current }}
           CURRENT_IMAGE: ${{ steps.coolify.outputs.image }}
           CURRENT_TAG: ${{ steps.coolify.outputs.tag }}
@@ -320,6 +330,8 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_IDENTITY_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
           IDENTITY_DIGEST: ${{ steps.digests.outputs.identity }}
         run: |
           bash scripts/ci/coolify-single-instance.sh replace "$IDENTITY_IMAGE" "$IDENTITY_DIGEST"

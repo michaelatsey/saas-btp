@@ -2,7 +2,7 @@
 #
 # Tests the identity host's deployment to staging (ADR-ARCH-085); nothing is deployed and no network is
 # reached:
-# - scripts/ci/coolify-single-instance.sh, against a stub Coolify that keeps its state from one run to
+# - scripts/ci/coolify-single-instance.sh, and coolify-api.sh through it, against a stub Coolify that keeps its state from one run to
 #   the next: one instance never two, a deployment that outlived the run that asked for it included;
 # - scripts/ci/identity-image-changed.sh, on a scratch repository and on this repository's Dockerfile;
 # - the steps of deploy-identity-staging.yml, run in the workflow's order as its bash does, with stubs
@@ -22,8 +22,9 @@ API=.github/workflows/deploy-api-staging.yml
 SETTINGS=.github/workflows/check-supabase-auth-settings.yml
 CI=.github/workflows/ci-api-images.yml
 COOLIFY=scripts/ci/coolify-single-instance.sh
+HELPER=scripts/ci/coolify-api.sh
 CHANGED=scripts/ci/identity-image-changed.sh
-for f in "$WORKFLOW" "$DELIVER" "$API" "$SETTINGS" "$CI" "$COOLIFY" "$CHANGED"; do
+for f in "$WORKFLOW" "$DELIVER" "$API" "$SETTINGS" "$CI" "$COOLIFY" "$HELPER" "$CHANGED"; do
   [ -f "$f" ] || { echo "no such file: $f" >&2; exit 2; }
 done
 root=$PWD
@@ -76,6 +77,13 @@ checkout = steps[2]["with"]
 check(checkout.get("fetch-depth") == 0 and "ref" not in checkout and checkout.get("persist-credentials") is False,
       "workflow: main's own scripts, with the whole history")
 uuids = {s["env"]["APP_UUID"] for s in steps if "APP_UUID" in s.get("env", {})}
+service = {n: "${{ secrets.%s }}" % n for n in ("COOLIFY_API_TOKEN", "COOLIFY_ACCESS_CLIENT_ID", "COOLIFY_ACCESS_CLIENT_SECRET")}
+calling = [s for s in steps if "coolify-single-instance.sh" in s.get("run", "")]
+check(len(calling) == 3 and all({k: v for k, v in s["env"].items() if k in service} == service for s in calling)
+      and not any("secrets.COOLIFY" in str(s) for s in steps if s not in calling),
+      "workflow: the API token and Access's service token, in the steps that call Coolify only")
+check(on["workflow_call"]["secrets"] == {n: {"required": True} for n in ["DOPPLER_MIGRATOR_TOKEN", *service]},
+      "workflow: the four secrets are required of a caller")
 check(uuids == {"${{ vars.COOLIFY_IDENTITY_APPLICATION_UUID }}"}, "workflow: the identity host application, never the API's")
 
 # The steps copied from the API's deployment stay the same but for the image's name.
@@ -102,7 +110,7 @@ check(j.get("uses") == "./" + workflow and j.get("needs") == "publish" and "if" 
       "deliver: the identity host is deployed once every image is published, whatever becomes of the API's deployment")
 check(j.get("with") == jobs["deploy"]["with"] == {"sha": "${{ github.event.workflow_run.head_sha }}"}, "deliver: the triggering run's commit")
 check(j.get("secrets") == jobs["deploy"]["secrets"] and j.get("permissions") == jobs["deploy"]["permissions"],
-      "deliver: the two secrets by name, and the API deployment's permissions")
+      "deliver: the API deployment's secrets by name, and its permissions")
 
 s, on = load(settings)
 check(set(on) == {"workflow_dispatch"}, "settings check: by hand only, no schedule")
@@ -130,14 +138,19 @@ cat > "$work/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 cat > "$STATE/stdin"
-grep -q 'Authorization: Bearer test-token' "$STATE/stdin" || { echo "no token" >&2; exit 22; }
-[[ "$*" != *test-token* ]] || { echo "the token is in the arguments" >&2; exit 99; }
+# Every call: the three headers in the config, and none of their values in the arguments.
+for header in 'Authorization: Bearer test-token' 'CF-Access-Client-Id: test-id.access' 'CF-Access-Client-Secret: test-secret'; do
+  grep -qxF "header = \"$header\"" "$STATE/stdin" || { echo "stub: no header $header" >&2; : > "$STATE/no-header"; exit 99; }
+done
+[[ "$*" != *test-* ]] || { echo "stub: a credential in the arguments" >&2; : > "$STATE/no-header"; exit 99; }
+# respond <status> [address]: what --write-out asks for, after the body.
+respond() { printf '\n%s %s' "$1" "${2:-}"; }
 method=GET data= url=
 while [ $# -gt 0 ]; do
   case "$1" in
     --request) method=$2; shift ;;
     --data) data=$2; shift ;;
-    --header | --max-time | --config) shift ;;
+    --header | --max-time | --config | --write-out) shift ;;
     https://*) url=${1#https://coolify.test/api/v1} ;;
   esac
   shift
@@ -156,7 +169,17 @@ esac
 echo "$kind" >> "$STATE/calls"
 # A slow Coolify: every answer takes $STATE/slow seconds.
 if [ -e "$STATE/slow" ]; then echo $(($(cat "$STATE/clock") + $(cat "$STATE/slow"))) > "$STATE/clock"; fi
-if [ -e "$STATE/fail-$kind" ]; then echo "curl: (22) The requested URL returned error: 500" >&2; exit 22; fi
+if [ -e "$STATE/fail-$kind" ]; then echo '{"message":"Server Error"}'; respond 500; exit 0; fi
+# $STATE/refusal: who refuses every call, and how.
+# $STATE/refuse-once-<request>: the same, for the next such request only.
+refusal=$(cat "$STATE/refusal" 2>/dev/null || true)
+if [ -e "$STATE/refuse-once-$kind" ]; then refusal=$(cat "$STATE/refuse-once-$kind"); rm "$STATE/refuse-once-$kind"; fi
+case "$refusal" in
+  html-200) echo '<html>'; respond 200; exit 0 ;;
+  access-401) echo '<!DOCTYPE html><html>'; respond 401; exit 0 ;;
+  access-302) echo '<html>'; respond 302 'https://team.cloudflareaccess.com/cdn-cgi/access/login?meta=signed-value'; exit 0 ;;
+  coolify-401) echo '{"message":"Unauthenticated."}'; respond 401; exit 0 ;;
+esac
 . "$STUBS/state.sh"
 case "$kind" in
   version) cat "$STATE/version" ;;
@@ -171,7 +194,7 @@ case "$kind" in
        present=true; if [[ "$(cat "$STATE/status")" == exited* ]]; then present=false; fi
        if [ -e "$STATE/present" ]; then present=$(cat "$STATE/present"); fi
        jq -nc --argjson p "$present" --argjson r "$(cat "$STATE/server" 2>/dev/null || echo true)" --arg i "$(cat "$STATE/image")" --arg t "$(cat "$STATE/tag")" --arg s "$(cat "$STATE/status")" \
-         '{docker_registry_image_name: $i, docker_registry_image_tag: $t, status: $s, server_status: $r}
+         '{uuid: "app-1", docker_registry_image_name: $i, docker_registry_image_tag: $t, status: $s, server_status: $r}
           + (if $p == "missing" then {} else {container_present: $p} end)' ;;
   stop) echo '{"message":"Application stopping request queued."}'; echo exited > "$STATE/status"; rm -f "$STATE/present" ;;
   patch)
@@ -179,7 +202,7 @@ case "$kind" in
     jq -r .docker_registry_image_tag <<<"$data" > "$STATE/tag"
     echo '{"uuid":"app-1"}' ;;
   deploy)
-    if [ -e "$STATE/queue-nothing" ]; then echo '{"deployments":[]}'; exit 0; fi
+    if [ -e "$STATE/queue-nothing" ]; then echo '{"deployments":[]}'; respond 200; exit 0; fi
     # A container still there when another is deployed: two instances.
     if [ "$(cat "$STATE/present" 2>/dev/null)" = true ]; then : > "$STATE/overlap"; fi
     uuid="d-$(jq length "$STATE/deployments.json")"
@@ -197,6 +220,7 @@ case "$kind" in
   cancel) uuid=${url#/deployments/}; set_status "${uuid%/cancel}" cancelled-by-user; echo '{"message":"Deployment cancelled successfully."}' ;;
 esac
 if [ -e "$STATE/on-$kind" ]; then . "$STATE/on-$kind"; fi
+respond 200
 SH
 cat > "$work/state.sh" <<'SH'
 clock() { cat "$STATE/clock"; }
@@ -284,6 +308,7 @@ coolify() {
   : > "$STATE/calls"; : > "$STATE/sleeps"
   set +e
   out=$(PATH="$work/bin:$PATH" COOLIFY_URL=https://coolify.test APP_UUID=app-1 COOLIFY_API_TOKEN=test-token \
+        COOLIFY_ACCESS_CLIENT_ID="${CLIENT_ID-test-id.access}" COOLIFY_ACCESS_CLIENT_SECRET="${CLIENT_SECRET-test-secret}" \
         timeout 120 bash "$root/$COOLIFY" "$@" 2>&1)
   status=$?
   set -e
@@ -295,7 +320,7 @@ expect() {
   local got=failure
   [ "$status" -ne 0 ] || got=success
   if [ "$got" = "$1" ] && [ "$(changes)" = "$2" ] && { [ "$1" = success ] || grep -q '^::error::' <<<"$out"; } \
-      && grep -qF -- "${4:-}" <<<"$out" && ! grep -q test-token <<<"$out"; then ok "$3"
+      && grep -qF -- "${4:-}" <<<"$out" && ! grep -qE 'test-(token|id|secret)|signed-value' <<<"$out"; then ok "$3"
   else ko "$3 (exit $status, changes '$(changes)'): $out"; fi
 }
 points_at() { [ "$(cat "$STATE/tag")" = "sha256-${1#sha256:}" ]; }
@@ -439,6 +464,55 @@ expect failure "" "version: an answer that fails is refused"
 
 }
 
+# ---------------------------------------------------------------- the refusals, Access's and Coolify's
+# The text that each refusal's error holds.
+refused_by() { if [[ "$1" == access-* ]]; then echo "Cloudflare Access refused"; else echo "Coolify refused"; fi; }
+setting_of() { if [[ "$1" == access-* ]]; then echo COOLIFY_ACCESS_CLIENT_SECRET; else echo COOLIFY_API_TOKEN; fi; }
+refusals() {
+for refusal in access-401 access-302 coolify-401; do
+  for command in check-version read wait-settled "replace $IMAGE $NEW"; do
+    coolify_state running:healthy
+    echo "$refusal" > "$STATE/refusal"
+    read -ra words <<<"$command"
+    coolify "${words[@]}"
+    expect failure "" "refusal: $refusal to ${command%% *}: says who, and changes nothing" "$(refused_by "$refusal")"
+    grep -q "^::error::.*$(setting_of "$refusal")" <<<"$out" || ko "refusal: $refusal to ${command%% *}: the setting is expected: $out"
+  done
+  staging "$A" running:healthy
+  echo "$refusal" > "$STATE/refusal"
+  run_workflow workflow_dispatch "$B"
+  expect failure "" "refusal: $refusal stops the workflow at its first call, before the runner" "$(refused_by "$refusal")"
+  [ "$(cat "$STATE/calls")" = version ] || ko "refusal: $refusal: one call is expected: $(tr '\n' ' ' < "$STATE/calls")"
+done
+# A refusal that the next request would not meet: final while nothing is changed, the runner included.
+for refusal in access-401 access-302 coolify-401 html-200; do
+  staging "$A" running:healthy
+  echo "$refusal" > "$STATE/refuse-once-list"
+  run_workflow workflow_dispatch "$B"
+  expect failure "" "refusal: one $refusal to the listing is final before the runner" "Staging is left untouched"
+  [ "$(tr '\n' ' ' < "$STATE/calls")" = "version app list " ] || ko "refusal: one $refusal: no other call is expected: $(tr '\n' ' ' < "$STATE/calls")"
+  coolify_state exited
+  echo "echo $refusal > \"\$STATE/refuse-once-app\"; rm \"\$STATE/on-sleep\"" > "$STATE/on-sleep"
+  coolify replace "$IMAGE" "$NEW"
+  expect failure "" "refusal: one $refusal is final while the application is only watched" "it is left as it is"
+  # The application is down: giving up on one answer would leave it there.
+  for request in list app; do
+    coolify_state running:healthy
+    echo "echo $refusal > \"\$STATE/refuse-once-$request\"" > "$STATE/on-stop"
+    coolify replace "$IMAGE" "$NEW"
+    expect success "stop patch deploy" "refusal: one $refusal ($request) after the stop is asked again"
+  done
+done
+for name in CLIENT_ID CLIENT_SECRET; do
+  staging "$A" running:healthy
+  declare "$name="
+  run_workflow workflow_dispatch "$B"
+  unset "$name"
+  expect failure "" "refusal: no COOLIFY_ACCESS_$name: stops before the runner" "COOLIFY_ACCESS_$name"
+  [ ! -s "$STATE/calls" ] || ko "refusal: no COOLIFY_ACCESS_$name: no call is expected"
+done
+}
+
 # ---------------------------------------------------------------- the settled reading
 settled() {
 coolify_state exited
@@ -466,8 +540,16 @@ jq -c 'map(.status = "finished")' "$STATE/deployments.json" > "$STATE/d.tmp"; mv
 coolify wait-settled
 if [ "$status" -eq 0 ] && [ "$(grep -c '^list$' "$STATE/calls")" -eq 2 ]; then ok "settled: every page is read"; else ko "settled: every page is read: $out"; fi
 
+# Listings that are not Coolify's: refused at once.
+for answer in '{"count":1}' '{"deployments":[]}' '{"message":"Unauthenticated."}' '' '<html>'; do
+  coolify_state running:healthy
+  echo "$answer" > "$STATE/list-answer"
+  coolify replace "$IMAGE" "$NEW"
+  expect failure "" "settled: the listing '$answer' is not Coolify's: no stop, no digest" "is not Coolify's"
+  [ "$(grep -c '^list$' "$STATE/calls")" -eq 1 ] || ko "settled: the listing '$answer': one call is expected"
+done
 # Listings that cannot be read, or not whole: three readings, then nothing.
-for answer in '{"count":101,"deployments":[]}' '{"count":1}' '{"deployments":[]}' '{"message":"Unauthenticated."}' '' '<html>' \
+for answer in '{"count":101,"deployments":[]}' \
               '{"count":1,"deployments":[{"deployment_uuid":"d"}]}' \
               '{"count":1,"deployments":[{"deployment_uuid":"d","status":"finished"}]}' \
               '{"count":1,"deployments":[{"deployment_uuid":"d","status":"finished","updated_at":"yesterday"}]}'; do
@@ -607,7 +689,7 @@ else ko "compare: this repository's own Dockerfile is read: $answer"; fi
 repo=$work/delivery
 git init -q -b main "$repo"
 mkdir -p "$repo/scripts/ci"
-cp "$COOLIFY" "$CHANGED" "$repo/scripts/ci/"
+cp "$COOLIFY" "$HELPER" "$CHANGED" "$repo/scripts/ci/"
 commit "$DOCKERFILE" 'FROM sdk
 COPY src/host/ src/host/' > /dev/null
 A=$(commit src/host/Program.cs one)
@@ -641,6 +723,7 @@ run_workflow() {
       CURRENT="$(value current)" CURRENT_IMAGE="$(value image)" CURRENT_TAG="$(value tag)" \
       ConnectionStrings__Migrations="${CONNECTION-Host=db}" \
       COOLIFY_URL=https://coolify.test APP_UUID=app-1 COOLIFY_API_TOKEN=test-token \
+      COOLIFY_ACCESS_CLIENT_ID="${CLIENT_ID-test-id.access}" COOLIFY_ACCESS_CLIENT_SECRET="${CLIENT_SECRET-test-secret}" \
       timeout 120 bash --noprofile --norc -eo pipefail "$file" 2>&1)$'\n' || code=$?
     if [ "$code" -ne 0 ]; then status=$code; return; fi
   done
@@ -763,7 +846,7 @@ done
 # ---------------------------------------------------------------- the run
 # Each section has its own Coolify and repository, so they run side by side; their results are read in
 # order. One that ends early is a failure, not fewer passes.
-sections=(replacement version settled two_runs two_readings comparison steps ordering skip unfinished)
+sections=(replacement version refusals settled two_runs two_readings comparison steps ordering skip unfinished)
 for section in "${sections[@]}"; do
   (set -e; "$section"; echo "end of section") > "$work/$section.txt" 2>&1 &
 done
@@ -775,6 +858,8 @@ for section in "${sections[@]}"; do
   [ "$(tail -1 "$work/$section.txt")" = "end of section" ] || ko "$section: stopped before its end"
 done
 
+if compgen -G "$work/state-*/no-header" > /dev/null; then ko "every call has the three headers, and no argument holds their values"
+else ok "every call has the three headers, and no argument holds their values"; fi
 if compgen -G "$work/state-*/overlap" > /dev/null; then ko "no case deploys while the old container is there"
 else ok "no case deploys while the old container is there"; fi
 

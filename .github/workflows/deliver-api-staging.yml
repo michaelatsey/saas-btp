@@ -52,6 +52,8 @@ jobs:
     secrets:
       DOPPLER_MIGRATOR_TOKEN: ${{ secrets.DOPPLER_MIGRATOR_TOKEN }}
       COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+      COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
     permissions:
       contents: read
       packages: read
@@ -70,6 +72,8 @@ jobs:
     secrets:
       DOPPLER_MIGRATOR_TOKEN: ${{ secrets.DOPPLER_MIGRATOR_TOKEN }}
       COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+      COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
     permissions:
       contents: read
       packages: read
