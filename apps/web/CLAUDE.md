@@ -137,8 +137,20 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/web/Docker
   machine (issue #442).
 
 - The image, its health check and its publication are ADR-ARCH-068's. `ci-api-images.yml` builds,
-  checks and starts it on every pull request; `publish-api-images.yml` publishes it. It is not
-  deployed yet (issue 321).
+  checks and starts it on every pull request; `publish-api-images.yml` publishes it.
+- Its deployment to staging is ADR-ARCH-087's. `deliver-api-staging.yml` calls
+  `.github/workflows/deploy-web-staging.yml` on every push to `main`, once the API and the identity host are
+  deployed; dispatch it by hand from `main` with a full SHA for a rollback, or when one of those two failed. It
+  replaces the container by a rolling update, and refuses a commit older than the one that added the workflow, so
+  never rename that file without reading decision 4.
+- On staging the settings above come from the Doppler config `saas-btp-web` / `stg`, each through a variable of the
+  Coolify application that refers to it: a key added in Doppler needs its variable. A changed value applies at the
+  next deployment or restart. Coolify's health check stays on, type CMD, `node /app/apps/web/healthcheck.mjs`: the
+  deployment refuses to run without it.
+- The session file is on the Volume Mount `/var/lib/saas-btp-web`, at `/var/lib/saas-btp-web/sessions.db`. Never
+  give the application a host port, a fixed container name or a second server, and never let Coolify's cleanup
+  delete unused volumes. Coolify's disk usage alert of the server is what watches the volume (decision 7).
+- Every answer carries `X-Robots-Tag: noindex` (`next.config.ts`, `e2e/indexing.spec.ts`, decision 6).
 - It runs `next start` on the production dependencies only: a package the server needs at run time
   goes in `dependencies`, or the container does not start.
 - The build context is the repository root, and the root `.dockerignore` is an allow-list: a new

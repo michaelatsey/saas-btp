@@ -1,7 +1,7 @@
 name: Deliver API to staging
 
-# Publishes, then deploys to staging, the API and the identity host of the commit of every push to
-# main whose CI API run succeeds (ADR-ARCH-030, ADR-ARCH-085). Started by GitHub when a CI API run
+# Publishes, then deploys to staging, the API, the identity host and the web application of the commit
+# of every push to main whose CI API run succeeds (ADR-ARCH-030, ADR-ARCH-085, ADR-ARCH-087). Started by GitHub when a CI API run
 # completes, whatever its event and conclusion: only the conditions on the publish job decide that anything runs. A run that fails
 # can be an expected refusal, such as the ordering rule refusing a commit older than the one
 # staging runs; its log says which.
@@ -71,6 +71,24 @@ jobs:
       sha: ${{ github.event.workflow_run.head_sha }}
     secrets:
       DOPPLER_MIGRATOR_TOKEN: ${{ secrets.DOPPLER_MIGRATOR_TOKEN }}
+      COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+      COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+
+  # After the API and the identity host, and only when both succeeded: a release of the web application
+  # may call what its own commit adds to them (ADR-ARCH-087). When one failed, the web application stays
+  # as it is, until the next push or a run of deploy-web-staging.yml by hand.
+  deploy-web:
+    name: deploy-web
+    needs: [publish, deploy, deploy-identity]
+    uses: ./.github/workflows/deploy-web-staging.yml
+    with:
+      sha: ${{ github.event.workflow_run.head_sha }}
+    secrets:
       COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
       COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
       COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
