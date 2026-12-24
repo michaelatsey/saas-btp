@@ -281,3 +281,9 @@ jobs:
       - name: Test the identity host's deployment
         if: ${{ !cancelled() }}
         run: bash scripts/ci/deploy-identity-staging.test.sh
+
+      # The API's deployment to staging: its Coolify calls through Cloudflare Access (issue #524), the
+      # workflow's own steps run against a local server. It reaches no network and needs curl besides.
+      - name: Test the API's deployment
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/deploy-api-staging.test.sh

@@ -11,8 +11,11 @@ name: Deploy API to staging
 # Set up in the GitHub Environment "staging" (ADR-ARCH-025):
 #   secrets   DOPPLER_MIGRATOR_TOKEN  service token of saas-btp-migrator / stg
 #             COOLIFY_API_TOKEN       Coolify API token with the write, deploy and read abilities
+#             COOLIFY_ACCESS_CLIENT_ID, COOLIFY_ACCESS_CLIENT_SECRET  the service token that
+#                                     Cloudflare Access asks for in front of Coolify
 #   variables COOLIFY_URL             base URL of the Coolify instance, https://...
 #             COOLIFY_API_APPLICATION_UUID  uuid of the staging API application
+# Coolify is called through scripts/ci/coolify-api.sh, which says who refused a call, Access or Coolify.
 # The Doppler config holds the runner's connection string as MIGRATIONS_CONNECTION_STRING.
 on:
   workflow_dispatch:
@@ -32,6 +35,10 @@ on:
       DOPPLER_MIGRATOR_TOKEN:
         required: true
       COOLIFY_API_TOKEN:
+        required: true
+      COOLIFY_ACCESS_CLIENT_ID:
+        required: true
+      COOLIFY_ACCESS_CLIENT_SECRET:
         required: true
 
 permissions:
@@ -181,15 +188,15 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_API_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
         run: |
-          if ! [[ "$COOLIFY_URL" =~ ^https://[^/]+$ ]] || [[ -z "$APP_UUID" ]] || [[ -z "$COOLIFY_API_TOKEN" ]]; then
-            echo "::error::Set COOLIFY_URL (https://<host>, no trailing slash), COOLIFY_API_APPLICATION_UUID and COOLIFY_API_TOKEN in the staging Environment."
+          source scripts/ci/coolify-api.sh
+          coolify_settings
+          if ! application=$(coolify application "$COOLIFY_URL/api/v1/applications/$APP_UUID"); then
+            echo "::error::The API application could not be read; the reason is above. Staging is left untouched."
             exit 1
           fi
-          # The token goes to curl through a config read from a pipe, never through its arguments.
-          application=$(printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_API_TOKEN" \
-            | curl --silent --show-error --fail-with-body --max-time 30 --config - \
-                "$COOLIFY_URL/api/v1/applications/$APP_UUID")
           echo "API application before this deployment: $(jq -r '"\(.docker_registry_image_name), tag \(.docker_registry_image_tag), status \(.status)"' <<<"$application")"
           echo "image=$(jq -r '.docker_registry_image_name // empty' <<<"$application" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
           echo "tag=$(jq -r '.docker_registry_image_tag // empty' <<<"$application" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
@@ -283,16 +290,19 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_API_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
           API_DIGEST: ${{ steps.digests.outputs.api }}
         run: |
+          source scripts/ci/coolify-api.sh
           tag="sha256-${API_DIGEST#sha256:}"
           payload=$(jq -n --arg name "$API_IMAGE" --arg tag "$tag" \
             '{docker_registry_image_name: $name, docker_registry_image_tag: $tag}')
-          printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_API_TOKEN" \
-            | curl --silent --show-error --fail-with-body --max-time 30 --config - \
-                --request PATCH --header 'Content-Type: application/json' --data "$payload" \
-                "$COOLIFY_URL/api/v1/applications/$APP_UUID"
-          echo
+          if ! coolify updated --request PATCH --header 'Content-Type: application/json' --data "$payload" \
+              "$COOLIFY_URL/api/v1/applications/$APP_UUID"; then
+            echo "::error::Coolify did not take the new image; the reason is above. Nothing is deployed."
+            exit 1
+          fi
           echo "API application set to $API_IMAGE, tag $tag"
 
       - name: Deploy the API and wait for Coolify
@@ -300,14 +310,15 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           APP_UUID: ${{ vars.COOLIFY_API_APPLICATION_UUID }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_ACCESS_CLIENT_ID }}
+          COOLIFY_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_ACCESS_CLIENT_SECRET }}
           API_DIGEST: ${{ steps.digests.outputs.api }}
         run: |
-          coolify() {
-            printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_API_TOKEN" \
-              | curl --silent --show-error --fail-with-body --max-time 30 --config - "$@"
-          }
-
-          response=$(coolify --request POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID")
+          source scripts/ci/coolify-api.sh
+          if ! response=$(coolify queued --request POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID"); then
+            echo "::error::Coolify did not take the deployment request; the reason is above."
+            exit 1
+          fi
           echo "$response"
           message=$(jq -r '.deployments[0].message // empty' <<<"$response")
           deployment=$(jq -r '.deployments[0].deployment_uuid // empty' <<<"$response")
@@ -318,12 +329,12 @@ jobs:
             exit 1
           fi
 
-          # A failed status request does not stop a deployment Coolify keeps running: the run only
-          # gives up after three in a row.
+          # A failed status request, a refused one included, does not stop a deployment Coolify keeps
+          # running: the run only gives up after three in a row.
           deadline=$((SECONDS + 15 * 60))
           failed_reads=0
           while true; do
-            if ! status=$(coolify "$COOLIFY_URL/api/v1/deployments/$deployment" | jq -r '.status'); then
+            if ! status=$(coolify deployment "$COOLIFY_URL/api/v1/deployments/$deployment" | jq -r '.status'); then
               failed_reads=$((failed_reads + 1))
               if (( failed_reads >= 3 )); then
                 echo "::error::Could not read the status of Coolify deployment $deployment three times in a row."
@@ -350,7 +361,7 @@ jobs:
             sleep 10
           done
 
-          application=$(coolify "$COOLIFY_URL/api/v1/applications/$APP_UUID")
+          application=$(coolify application "$COOLIFY_URL/api/v1/applications/$APP_UUID")
           name=$(jq -r '.docker_registry_image_name' <<<"$application")
           tag=$(jq -r '.docker_registry_image_tag' <<<"$application")
           echo "API application: $name, tag $tag, status $(jq -r '.status' <<<"$application")"

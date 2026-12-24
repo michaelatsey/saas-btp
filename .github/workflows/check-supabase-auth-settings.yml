@@ -20,8 +20,9 @@ name: Check Supabase auth settings
 #   Management API limited to the staging project with Auth Config (Read) and Auth Signing
 #   Keys (Read) only, and SUPABASE_PROJECT_REF, the staging project's reference.
 # No other workflow references this Environment, and no job here receives the deployment
-# credentials (DOPPLER_MIGRATOR_TOKEN, COOLIFY_API_TOKEN): GitHub makes an environment's
-# secrets "only available to workflow jobs that reference the environment"
+# credentials (DOPPLER_MIGRATOR_TOKEN, COOLIFY_API_TOKEN, COOLIFY_ACCESS_CLIENT_ID,
+# COOLIFY_ACCESS_CLIENT_SECRET): GitHub makes an environment's secrets "only available to workflow
+# jobs that reference the environment"
 # (docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 # scripts/ci/check-settings-check-environment.test.sh checks both.
 #
