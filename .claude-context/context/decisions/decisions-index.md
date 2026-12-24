@@ -47,8 +47,9 @@ Options rejected and why.
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| ADR-PROD-001 | Market entry through Safety (not Quality) | accepted |
+| ADR-PROD-001 | Market entry through Safety (not Quality) | superseded by ADR-PROD-003 |
 | ADR-PROD-002 | Founding creation (BP-001) does not verify the legal link between the requester and the declared organization; organization is taken as declared | accepted |
+| ADR-PROD-003 | Market entry through Safety in Côte d'Ivoire kept; the site journal and its daily report, not Quality, follow the pilot; legal rationale corrected: safety coordination comes from law n° 2019-576, its fine is the project owner's, and no legal compliance is promised | accepted |
 | ADR-ARCH-017 | Solution layout for the .NET side of the monorepo | superseded by ADR-ARCH-020 |
 | ADR-ARCH-018 | HTTP API surface: Minimal APIs, major version in the URL, committed OpenAPI | accepted; §4 extended to the identity host by ADR-ARCH-057 (its document at `apps/api/openapi/identity-v1.json`); §4 applied to a second package, `packages/identity-client`, by ADR-ARCH-059 |
 | ADR-ARCH-019 | Schema migrations with DbUp, run before the application | accepted |

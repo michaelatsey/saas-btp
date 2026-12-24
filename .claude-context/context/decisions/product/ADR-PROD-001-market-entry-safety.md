@@ -1,6 +1,6 @@
 # ADR-PROD-001 — Market entry through Safety (not Quality)
 
-Status: accepted
+Status: superseded by ADR-PROD-003
 Date: 2026-06-28
 
 ## Context

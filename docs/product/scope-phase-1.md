@@ -1,36 +1,62 @@
 # Scope — Phase 1 (Vertical MVP)
 
-Status: defined (2026-06-28). This is a STEERING document (strategy, increments,
-goals, metrics, risks, validation). It does NOT hold detailed feature specs — those
-live in `specifications/`. It does NOT hold architecture debates — those live in
-`decisions/`. Source of truth for features: Projets.docx. Product rules:
-CLAUDE.md. Market rationale: ADR-PROD-001.
+Status: defined (2026-06-28), perimeter and order revised on 2026-12-24. This is a STEERING document
+(strategy, increments, goals, metrics, risks, validation). It does NOT hold detailed feature specs:
+those live in `docs/business-processes/` and `specifications/`. It does NOT hold architecture debates:
+those live in `decisions/`. Vision and product principles: `product-vision.md`. Market rationale:
+ADR-PROD-003.
 
 ---
 
 ## 1. Principle
 
-Phase 1 is NOT built all at once. The full Phase 1 perimeter is the TARGET; it is
-delivered as a sequence of vertical increments. Each increment is end-to-end
+Phase 1 is NOT built all at once. Its perimeter is the pilot, then the first commercial
+version; it is delivered as a sequence of vertical increments. Each increment is end-to-end
 (capture -> lifecycle -> offline sync -> dashboard) and ships real field value.
 
 This protects the two biggest unknowns from being deferred: offline-first
 reliability (the technical bet) and the corrective-action lifecycle (the product
-differentiator per Projets.docx).
+differentiator).
 
 Only the CURRENT increment is detailed below. Later increments stay one line in the
 sequence table until we attack them — no upfront work on deferred increments.
 
 ---
 
-## 2. Phase 1 target perimeter (the destination)
+## 2. Perimeter
 
-Safety (audits, sensibilisations, constats), Quality (audits, non-conformities),
-Corrective Actions (transversal), Reporting (daily/weekly/blocking points),
-Workforce, Stock, Offline synchronization (cross-cutting from increment 1).
+| Feature | Pilot | First commercial version | Afterwards |
+|---------|-------|--------------------------|------------|
+| Company, site, members and invitation | yes | yes | yes |
+| Withdrawal of a person's access (#166) | yes, simple | yes | yes |
+| Offline capture and photos | yes | yes | yes |
+| Safety audit | yes, on a fixed grid | yes | yes |
+| Constats and near misses | yes | yes | yes |
+| Corrective actions, verified and closed | yes | yes | yes |
+| Dashboard of a site | yes | yes | yes |
+| PDF audit report | yes, one template | yes | yes |
+| Site journal: daily headcount, photos of delivery notes, reuse of the constats and actions already recorded | no | yes | yes |
+| Daily report in PDF | no | yes | yes |
+| Reminders and notifications | no | yes | yes |
+| Sharing through WhatsApp | no | yes | yes |
+| Multi-site view | no | yes | yes |
+| A company's own audit grid | no | to confirm | yes |
+| Safety briefings (sensibilisations) | no | to confirm | yes |
+| Quality non-conformities | no | no | yes |
+| Snag lists (réserves) | no | no | yes |
+| Subcontractors | no | no | yes |
+| Stock | no | no | on demand |
+| Regulatory registers | no | no | on demand |
+| Integrations, AI | no | no | on demand |
 
-Explicitly OUT of Phase 1 (CLAUDE.md 5): workflow designer, BPMN editor,
-generic automation, advanced form builder, rule engine, no-code system.
+"To confirm" is settled with companies, not by a design. "On demand" is built only when a company asks
+for it.
+
+"Reminders and notifications" are those of the site's work, such as a deadline that passes. The codes
+and security notices of an account (BP-002) are part of the pilot.
+
+Explicitly OUT of Phase 1: workflow designer, BPMN editor, generic automation, advanced form builder,
+rule engine, no-code system.
 
 ---
 
@@ -38,23 +64,21 @@ generic automation, advanced form builder, rule engine, no-code system.
 
 | # | Increment | Why this order |
 |---|-----------|----------------|
-| 1 | **Safety constat -> Corrective action -> dashboard** | Market entry is safety (ADR-PROD-001); constat carries a full lifecycle; proves offline + corrective-action cycle at once |
-| 2 | Quality non-conformity -> Corrective action | Reuses the proven CorrectiveActions contract; only the source context changes |
-| 3 | Safety audits + sensibilisations | Structured capture on a proven Safety context |
-| 4 | Daily / weekly reporting + dashboards | Aggregates existing data; read-model heavy |
-| 5 | Workforce + Stock | Independent, lower-risk domains |
+| 1 | **Pilot: safety constats and audit -> corrective action -> dashboard** | Market entry is safety (ADR-PROD-003); a constat carries a full lifecycle; proves offline and the corrective action at once |
+| 2 | First commercial version: site journal and daily report, reminders, sharing, multi-site view | Reuses what the pilot records; gives a reason to open the application every day |
+| 3 | Quality non-conformities, snag lists, subcontractors | Reuses the proven corrective actions; only the source changes |
 
 Order is revisable on field-partner signal; the technical skeleton is identical
 across increments, so resequencing is cheap.
 
 ---
 
-## 4. Increment 1 — Safety constat to corrective action
+## 4. Increment 1 — The pilot: safety, from the finding to its verified correction
 
 ### 4.1 Business goal
 
-Let a site team record a safety finding and drive it to resolution, even with no
-network, replacing the Excel/WhatsApp/paper loop with a traceable digital one.
+Let a site team record a safety finding, on the spot or during an audit, and drive it to
+resolution, even with no network, replacing the Excel/WhatsApp/paper loop with a traceable digital one.
 
 ### 4.2 Personas
 
@@ -69,9 +93,11 @@ Secondary — Responsable QHSE / Directeur
 ### 4.3 Business value
 
 - Replace paper/Excel/WhatsApp findings with a single traceable system.
-- Stop corrective actions from being forgotten (assignment + deadline + reminders).
-- Improve regulatory compliance and traceability (CI: mandatory site insurance,
-  SPS coordination, penal liability — ADR-PROD-001).
+- Stop corrective actions from being forgotten (assignment + deadline + verification).
+- Keep evidence of what was seen, decided and corrected on the site. In Côte d'Ivoire, safety
+  coordination is owed on a site where several companies work, and each of them writes a safety plan on
+  the sites the law lists; who bears what, and what was not verified, is in ADR-PROD-003. The product
+  promises no legal compliance.
 - Reduce reporting time.
 
 ### 4.4 User journey
@@ -89,6 +115,7 @@ Later (desktop): review -> validate -> close -> dashboard reflects it
 - The action can be progressed, verified (conforme / non conforme) and closed.
 - All of it syncs reliably on reconnect; conflicts handled, no data loss.
 - The safety dashboard reflects synced data, scoped per site.
+- A safety audit is carried out on a fixed grid, fully offline, and gives a PDF report on one template.
 
 Detailed field-level rules: `specifications/safety/constat.md` and
 `specifications/corrective-actions/corrective-action.md` (created JIT).
@@ -119,8 +146,9 @@ immutable) live in the corrective-action spec (created JIT) to avoid pre-inventi
 
 - Local-first writes; automatic sync on reconnect; conflict resolution; optimistic UI.
 - Photos captured offline, uploaded on sync (Media context).
-- Platform decision (offline web PWA vs Phase 2 Expo app): see the removed ADR-ARCH-003 (tag
-  `archive/pre-reset`).
+- Platform: the field application is on Android, the web application is online only (ADR-ARCH-059).
+- How captures are kept, sent and reconciled: ADR-ARCH-082. What a device receives and when it stops:
+  ADR-ARCH-083.
 
 ### 4.9 Dependencies
 
@@ -130,18 +158,19 @@ Increment 1 depends on:
 - Site (construction sites, each in one workspace)
 - Offline sync infrastructure (PowerSync)
 - Media storage (Supabase Storage)
-- Notification scheduling (reminders, critical-severity alerts)
 
 ### 4.10 Bounded contexts touched
 
-`Access`, `Site`, `Safety`, `CorrectiveActions`, `Media`, `Notifications`.
+`Access`, `Site`, `Safety`, `CorrectiveActions`, `Media`. Where the audit and its report belong is
+settled by the design of the increment (#364).
 Full decomposition: `.claude-context/context/architecture/architecture.md`.
 
 ### 4.11 Out of increment 1 (non-goals)
 
-Audit templates, advanced search, PDF export, analytics beyond the minimal
-dashboard, role administration UI, bulk actions, quality/NC, sensibilisations,
-configurable forms, electronic signature. Deferred to later increments.
+A company's own audit grid, any PDF other than the audit report, reminders and notifications of the
+site's work, the site journal, the multi-site view, advanced search, analytics beyond the minimal
+dashboard, role administration UI, bulk actions, quality/NC, sensibilisations, configurable forms,
+electronic signature. Section 2 says which come later.
 
 ### 4.12 Definition of done
 
@@ -150,6 +179,8 @@ configurable forms, electronic signature. Deferred to later increments.
 - Action progressed, verified, closed.
 - Reliable sync after reconnect (no loss, conflicts handled).
 - Safety dashboard reflects synced data, per site.
+- Audit on the fixed grid carried out offline, its PDF report produced.
+- A person's access withdrawn by the company (#166).
 
 ### 4.13 Success metrics (targets to validate, not yet proven)
 
@@ -186,4 +217,5 @@ Technical risks (mitigation = integration tests, spikes)
 - The corrective-action lifecycle is the real differentiator.
 - Photos are central to a credible constat.
 - Per-site scoping is sufficient for increment 1.
-- Safety is the fastest market entry (ADR-PROD-001).
+- Safety is the fastest market entry (ADR-PROD-003).
+- One audit grid is enough to start.
