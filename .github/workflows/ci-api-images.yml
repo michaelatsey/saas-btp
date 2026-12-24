@@ -287,3 +287,9 @@ jobs:
       - name: Test the API's deployment
         if: ${{ !cancelled() }}
         run: bash scripts/ci/deploy-api-staging.test.sh
+
+      # The web application's deployment to staging (ADR-ARCH-087): the workflow's own steps, run against
+      # stubs of Coolify, docker and gh. It reaches no network and needs what the image workflows' test does.
+      - name: Test the web application's deployment
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/deploy-web-staging.test.sh

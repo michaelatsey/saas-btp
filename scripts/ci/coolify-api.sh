@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 #
 # The calls to the Coolify API, through Cloudflare Access (issue #524). Sourced, not run, by
-# deploy-api-staging.yml's steps and by coolify-single-instance.sh, whose shell has pipefail set:
+# the steps of deploy-api-staging.yml and deploy-web-staging.yml and by coolify-single-instance.sh, whose
+# shell has pipefail set:
 #
 #   coolify_settings
 #       fails, naming every setting that is missing or malformed, never its value
@@ -16,7 +17,8 @@
 # to curl through a config read from a pipe, never through its arguments, and are taken out of whatever
 # an answer holds.
 #
-# Tested by scripts/ci/deploy-api-staging.test.sh and scripts/ci/deploy-identity-staging.test.sh.
+# Tested by scripts/ci/deploy-api-staging.test.sh, scripts/ci/deploy-identity-staging.test.sh and
+# scripts/ci/deploy-web-staging.test.sh.
 
 COOLIFY_REFUSED=4
 COOLIFY_CREDENTIALS=(COOLIFY_API_TOKEN COOLIFY_ACCESS_CLIENT_ID COOLIFY_ACCESS_CLIENT_SECRET)
@@ -25,7 +27,7 @@ coolify_settings() {
   local LC_ALL=C wrong=() name
   [[ "${COOLIFY_URL:-}" =~ ^https://[^/]+$ ]] || wrong+=("COOLIFY_URL (https://<host>, no trailing slash)")
   [[ "${APP_UUID:-}" =~ ^[A-Za-z0-9_-]+$ ]] \
-    || wrong+=("the application's uuid (COOLIFY_API_APPLICATION_UUID or COOLIFY_IDENTITY_APPLICATION_UUID)")
+    || wrong+=("the application's uuid (COOLIFY_API_APPLICATION_UUID, COOLIFY_IDENTITY_APPLICATION_UUID or COOLIFY_WEB_APPLICATION_UUID)")
   # Each goes between quotes on a line of curl's config: no space, line break, quote or backslash.
   for name in "${COOLIFY_CREDENTIALS[@]}"; do
     if [[ -z "${!name:-}" || "${!name}" == *[![:graph:]]* || "${!name}" == *[\"\\]* ]]; then wrong+=("$name"); fi

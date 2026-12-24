@@ -6,7 +6,8 @@ name: Deploy API to staging
 # (ADR-ARCH-030). Called by "Deliver API to staging" once CI API passes on a push to main, and
 # dispatched by hand from main to deploy a given commit again, an older one included (rollback).
 # Only an automatic deployment is held to the ordering rule. The identity host is deployed by
-# deploy-identity-staging.yml (ADR-ARCH-085).
+# deploy-identity-staging.yml (ADR-ARCH-085), the web application by deploy-web-staging.yml
+# (ADR-ARCH-087).
 #
 # Set up in the GitHub Environment "staging" (ADR-ARCH-025):
 #   secrets   DOPPLER_MIGRATOR_TOKEN  service token of saas-btp-migrator / stg
@@ -57,8 +58,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: staging
-    # One deployment of staging at a time, the identity host's included (deploy-identity-staging.yml is
-    # in this group), and a running one is never cancelled: stopping the
+    # One deployment of staging at a time, the identity host's and the web application's included
+    # (deploy-identity-staging.yml and deploy-web-staging.yml are in this group), and a running one is never cancelled: stopping the
     # runner mid-script, or the API between its two Coolify calls, would leave staging half
     # deployed. With queue: max a pending one is not cancelled either, so an older commit queued
     # last cannot evict a newer one waiting. GitHub does not guarantee the order of the queue: the
@@ -361,7 +362,10 @@ jobs:
             sleep 10
           done
 
-          application=$(coolify application "$COOLIFY_URL/api/v1/applications/$APP_UUID")
+          if ! application=$(coolify application "$COOLIFY_URL/api/v1/applications/$APP_UUID"); then
+            echo "::error::The API application could not be read once its deployment had finished; the reason is above. The image it points at is not checked."
+            exit 1
+          fi
           name=$(jq -r '.docker_registry_image_name' <<<"$application")
           tag=$(jq -r '.docker_registry_image_tag' <<<"$application")
           echo "API application: $name, tag $tag, status $(jq -r '.status' <<<"$application")"

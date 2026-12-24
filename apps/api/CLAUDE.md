@@ -454,7 +454,8 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/api/src/ho
   a push to `main`, before deploying the commit to staging with
   `.github/workflows/deploy-api-staging.yml`, which runs the runner and deploys the API, and
   `.github/workflows/deploy-identity-staging.yml`, which runs the runner and deploys the identity
-  host; a failed image, the identity host's included, leaves the commit undeployed. Each can also be
+  host, then, once both have succeeded, `.github/workflows/deploy-web-staging.yml`, which deploys the web
+  application (ADR-ARCH-087); a failed image, the identity host's included, leaves the commit undeployed. Each can also be
   dispatched by hand from `main` with the full SHA of a commit on `main`. The
   publish workflow never overwrites an existing tag: an image already published from the same
   commit is reported, not pushed again, so a run where one image failed is completed by

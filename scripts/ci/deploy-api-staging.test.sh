@@ -82,7 +82,7 @@ done < "$work/structure.txt"
 # ---------------------------------------------------------------- Access and Coolify
 # The state is the directory that $work/current names. Every request is written to its file requests, as
 # "<kind> <headers>", headers being "all" when the three are there with their values. A file answer-<kind>
-# names the answer to give instead of Coolify's own.
+# names the answer to give instead of Coolify's own, and answer-<kind>-<n> the one to give to the nth such request only.
 TOKEN='7|test-token' ID=test-id.access SECRET=test-secret
 cat > "$work/server.py" <<'PY'
 import http.server, json, os, sys
@@ -117,7 +117,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with open(path("requests"), "a") as f:
             f.write(kind + (" all\n" if sent == ("Bearer " + token, client, secret) else " missing\n"))
         seen = open(path("requests")).read().count(kind + " ")
-        location = None
+        nth = path("answer-%s-%d" % (kind, seen))
+        if os.path.exists(nth):
+            status, ctype, text, *rest = ANSWERS[open(nth).read().strip()]
+            return self.send(status, ctype, text, rest[0] if rest else None)
         if os.path.exists(path("answer-" + kind)):
             # "<answer> [times]": Coolify's own answer comes back after that many.
             name, *times = open(path("answer-" + kind)).read().split()
@@ -320,6 +323,14 @@ for answer in html-502 access-401 json-200; do
   echo "$answer" > "$STATE/answer-follow"
   run_workflow workflow_run
   expect failure "read runner patch deploy follow follow follow" "status: $answer three times in a row fails" "three times in a row"
+done
+
+# The last reading, once the deployment has finished: its own error line, whatever Access or Coolify answers.
+for answer in coolify-500 html-502 access-401 coolify-401 json-200; do
+  staging
+  echo "$answer" > "$STATE/answer-read-2"
+  run_workflow workflow_run
+  expect failure "$ALL" "last reading: $answer fails with its own error" "The API application could not be read once its deployment had finished"
 done
 
 echo "deploy-api-staging.test.sh: $pass passed, $fail failed"

@@ -14,6 +14,10 @@ const nextConfig: NextConfig = {
   // (Next.js docs, cacheComponents and partialPrefetching).
   cacheComponents: true,
   partialPrefetching: true,
+  // No search engine indexes the application, whatever the answer and the environment (ADR-ARCH-087): the
+  // public site is another application (ADR-ARCH-059). No robots.txt that forbids crawling: a crawler must
+  // read this header.
+  headers: () => [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
   // The client packages export TypeScript source; Turbopack transpiles workspace packages by itself,
   // so no `transpilePackages` (Next.js docs, transpilePackages).
   turbopack: {
