@@ -141,8 +141,9 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
 ## 7. Increment 1 — contexts in play
 
 `Access`, `Site`, `Safety` (constat), `CorrectiveActions` (lifecycle), `Media`
-(photos), `Notifications` (reminders/critical alerts). Quality, Workforce, Stock,
-Reporting are NOT built in increment 1.
+(photos). Quality, Workforce, Stock, Reporting are NOT built in increment 1, nor the
+reminders and alerts of `Notifications` (`docs/product/scope-phase-1.md`, section 2). Where
+the pilot's safety audit and its PDF report belong is settled by its design (#364).
 
 ---
 
@@ -150,7 +151,7 @@ Reporting are NOT built in increment 1.
 
 | Decision | ADR |
 |----------|-----|
-| Market entry = Safety first | ADR-PROD-001 (decided) |
+| Market entry = Safety first | ADR-PROD-003 (decided) |
 | CorrectiveActions as a separate context | removed ADR-ARCH-002 (tag `archive/pre-reset`), not re-decided |
 | Field client platform (Android on Expo, with PowerSync) | ADR-ARCH-059 (decided; the question of the removed ADR-ARCH-003, tag `archive/pre-reset`, is settled) |
 | Offline conflict-resolution strategy for safety data | ADR-ARCH-082 (decided) |
