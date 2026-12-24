@@ -45,5 +45,30 @@
       "OpenIddict", "OAuth", "JWT", "API", "HTTP", "JSON", "endpoint", "webhook",
       "Twilio", "Turnstile", "Coolify", "Cloudflare", "Docker", "Doppler"
     ]
+  },
+  "sensitive_areas": [
+    { "paths": ["apps/api/src/hosts/**", "apps/api/src/modules/Identity/SaasBtp.*/**"], "stake": "who can sign in, as whom, and for how long" },
+    { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change" },
+    { "paths": ["apps/web/src/app/bff/**", "apps/web/src/server/**"], "stake": "the browser's session, its tokens and what is forwarded in its name" },
+    { "paths": [".github/workflows/**", "infra/coolify/**"], "stake": "what is deployed, from which commit, and the secrets that deploy it" }
+  ],
+  "shared_resources": [
+    { "name": "migration-number", "what": "the next number of the DbUp scripts", "paths": ["apps/api/database/SaasBtp.Migrations/Scripts/**"] },
+    { "name": "decision-record", "what": "the next ADR number, and the index that every new ADR adds a line to", "paths": [".claude-context/context/decisions/**"] },
+    { "name": "identity-client", "what": "the identity host's OpenAPI document and the client generated from it", "paths": ["apps/api/openapi/identity-v1.json", "packages/identity-client/**"] },
+    { "name": "identity-registration", "what": "the lists where each service and endpoint of the Identity module is registered", "paths": ["apps/api/src/modules/Identity/SaasBtp.Identity.Adapters/IdentityModule.cs", "apps/api/src/modules/Identity/SaasBtp.Identity.Features/FeatureRegistration.cs", "apps/api/src/modules/Identity/SaasBtp.Identity.Features/FeatureEndpoint.cs"] },
+    { "name": "api-guide", "what": "the API's guide, which most server issues change", "paths": ["apps/api/CLAUDE.md"] },
+    { "name": "web-guide", "what": "the web application's guide, which most web issues change", "paths": ["apps/web/CLAUDE.md"] },
+    { "name": "bp-contract", "what": "the contract of a Business Process, which its issues bring up to date", "paths": ["docs/business-processes/*/contract.md"] },
+    { "name": "nuget-versions", "what": "the one list of .NET package versions", "paths": ["Directory.Packages.props"] },
+    { "name": "pnpm-lock", "what": "the lockfile of every JavaScript package", "paths": ["pnpm-lock.yaml"] },
+    { "name": "staging", "what": "the one staging environment, where a proof observes one version at a time" }
+  ],
+  "review_topics": {
+    "quality-rules": [".editorconfig", "Directory.Build.props", "**/eslint.config.*", "apps/web/import-boundaries.mjs", "apps/mobile/eslint/**", "**/tsconfig.json", "**/vitest.config.*", "**/jest.config.js", "**/playwright.config.ts", "apps/api/tests/SaasBtp.Architecture.Tests/**", "apps/web/tests/architecture/**", "apps/web/e2e/rules.ts", "scripts/ci/check-*.sh", "scripts/ci/test-api.sh"],
+    "silent-failures": ["apps/api/src/hosts/**/*.cs", "apps/api/src/modules/*/SaasBtp.*/**/*.cs", "apps/web/src/**/*.ts", "apps/web/src/**/*.tsx", "apps/mobile/src/**", "libraries/*/src/**/*.cs", "scripts/**/*.sh"],
+    "tests": ["**/tests/**", "apps/web/e2e/**", "apps/mobile/e2e/**", "**/*.test.sh"],
+    "database": ["apps/api/database/SaasBtp.Migrations/Scripts/**", "apps/api/src/modules/*/SaasBtp.*.Adapters/Persistence/**", "libraries/MicroKit.Persistence/src/**", "apps/web/src/server/session/**", "infra/supabase/**"],
+    "accessibility": ["apps/web/src/**/*.tsx", "apps/web/src/app/globals.css", "apps/mobile/src/**/*.tsx", "apps/api/src/modules/Identity/SaasBtp.Identity.Pages/**", "design/registry.json"]
   }
 }

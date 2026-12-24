@@ -81,6 +81,10 @@ Every issue body follows the same six headings:
 - Context — what is true today that makes it necessary; link the inventory, ADR or
   issue it comes from.
 - Scope — what this issue covers.
+  A sub-issue that `/deliver-bp` derives ends its Scope with two lines, `- Code areas (forecast): ...`
+  and `- Shared resources (forecast): ...`: where the work is expected, and what it cannot share with
+  an issue that runs beside it (form: README of `atseandco/agent-delivery`). It is a forecast, neither
+  a permission nor a limit; an issue without them is valid.
 - Out of scope — what it deliberately does not, so the scope cannot widen silently.
 - Done when — invariants, stated as verifiable outcomes, never as steps.
 - Proof — the method that will demonstrate those invariants.
@@ -327,7 +331,9 @@ followed by a `json` code block with these fields:
 | `outcome` | `pr-opened` (a pull request that closes the issue, opened during the run; `pull_request` is its number), `stopped` (a stop declared during the run; `stop_reason` is its reason), or `interrupted` |
 | `attempts_before`, `attempt_limit` | the attempts counted when the run started, and the bound |
 | `review_cycles` | the highest cycle reached per review step |
-| `codex` | `calls` (step, cycle, exit code, tokens Codex reported) and `total_tokens` |
+| `codex` | `calls` (step, cycle, exit code, tokens Codex reported and, since agent-delivery 1.10.0, model, effort and seconds) and `total_tokens`. The targeted check of a plan is the step `plan-targeted`, with a `null` cycle, and `review_cycles` leaves it out |
+| `claude_reviews` | one entry per review by the subagent: step, cycle, seconds; `null` when it could not be read. Added by agent-delivery 1.10.0 |
+| `steps`, `alerts` | the steps of the skill seen in the run, in order (`step`, `name`, `cycle`, `began_at`), and the loops the status line warned of (`kind`, `count`, `repeats`); `null` when their state could not be read. Added by agent-delivery 1.15.0. A record that lacks a key comes from a version that did not measure it |
 | `docker` | the Docker workloads this workspace ran through `scripts/ci/docker-lock.sh` in the run's window: `workloads`, `waited_seconds` (time waiting for the machine-wide lock) and `held_seconds` (time holding it); `status` is `measured`, or `not-read` when the workspace has no readable log, the counts then `null`, never zero. Added by #494 without a new schema version: a reader that does not know the field ignores it |
 | `claude_cost` | `estimated_usd`, the run's share of the session's cumulative cost the status line reports; `status` is `estimated`, `stale` (no update since the run started) or `not-read`, and an unread cost is never a zero; `baseline` is `snapshot` or `assumed-zero` (no update before the run started). A client-side estimate at list price, not a billed amount |
 

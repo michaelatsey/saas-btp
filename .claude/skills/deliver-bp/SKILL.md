@@ -168,6 +168,12 @@ Rules:
   its Scope and Out of scope match the extended breakdown. An existing sub-issue's body is
   never edited by this skill: one that an accepted decision changed (for BP-002, the bodies
   ADR-ARCH-059 lists in its Consequences) is updated outside this run.
+- Code areas and shared resources. End the Scope of each new sub-issue with its two lines,
+  `- Code areas (forecast): ...` and `- Shared resources (forecast): ...`, in the form that the
+  plugin's README gives ("The code areas of an issue"): take the paths and the owners that the
+  contract names, then look in the repository for the tests, the generated files and the guides
+  that change with them, and write `none` when there is none. The resources are those of
+  `shared_resources` in `.claude/agent-profile.json`. It is a forecast, not a permission.
 - Priorities: `prio:critical` blocks the increment; otherwise the BP's issue priority, lower
   for work no other sub-issue needs.
 - A question only the client can answer is never guessed: stop and ask (ADR-ORG-004
@@ -190,6 +196,11 @@ Exit 2: the labels could not be read, the list was empty, or `graph.json` is mis
 mode; `check` never passes without them; stop. A clean check prints the feature order and the
 creation order.
 
+Then run `agent-delivery-areas check <scratch>/breakdown` (the plugin's, on the Bash tool's PATH)
+and correct the breakdown until it exits `0`, `$D check` run again after each correction; then
+`agent-delivery-areas conflicts <scratch>/breakdown`, which names each pair of sub-issues that
+overlaps with neither waiting for the other. An overlap refuses nothing.
+
 The rest of the Definition of Ready is judgment: "Done when" verifiable (DoR 2), the slice
 small enough (DoR 5), the offline behavior described (DoR 6), every known dependency linked
 (DoR 4). Check each issue against items 1 to 6 yourself, and write the table, one row per
@@ -203,7 +214,7 @@ step 5 only when every issue meets every item of the table.
 
 ## 6. Dry run
 
-With `--dry-run`: print the breakdown directory, the `check` output and the DoR table, and
+With `--dry-run`: print the breakdown directory, the outputs of step 5 and the DoR table, and
 stop. No review, no GitHub write.
 
 ## 7. Have the breakdown reviewed
@@ -231,9 +242,11 @@ deciding, and stopping for the maintainer. Only these points differ:
   (`breakdown digest: <d>`); the repository-relative paths of the three BP documents;
   `manifest.json` and every body, verbatim, each under its file name; in extend mode,
   `graph.json` verbatim, the parent's current body among it; the DoR table; the latest output
-  of `$D check`; then, from the second cycle on, that reviewer's own earlier blocking findings,
-  each under the identifier `review.sh ids` gives it, with what the author changed for it;
-  that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
+  of `$D check`, and of `agent-delivery-areas check` and `conflicts`, on which the reviewers look at
+  whether an area is as narrow as the contract allows, whether a place or a resource that the work
+  needs is missing, and whether an overlap hides a missing dependency; then, from the second cycle
+  on, that reviewer's own earlier blocking findings, each under the identifier `review.sh ids`
+  gives it, with what the author changed for it; that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
   body: no issue exists yet.
 - The breakdown names no finding identifier either (the plugin's `skills/fix-issue/SKILL.md`, One
   cycle, item 1). Before building the inputs of each cycle, run
@@ -258,6 +271,12 @@ it>`; and, for an output that is not a review output (`review.sh check` exit 5),
 decision, never a reviewer's approval, and it never starts a third cycle.
 
 ## 8. Create the issues
+
+Before anything is written, run `agent-delivery-withheld check <file>` on
+`<scratch>/breakdown/manifest.json` and on every body of `<scratch>/breakdown/`: these texts become
+public. Exit `15` refuses a text that holds a weakness this repository keeps out of public texts
+(`SECURITY.md`): stop for the maintainer, in the conversation only. Exit `2`: the text could not be
+checked; stop.
 
 `$D create <scratch>/breakdown BP-XXX --agreed <claude.json> <codex.json>`, the last cycle's
 two outputs; or, on the maintainer's decision, `$D create <scratch>/breakdown BP-XXX --decided

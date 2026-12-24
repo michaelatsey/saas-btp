@@ -71,6 +71,8 @@ pnpm --filter @saas-btp/web run test:e2e
   the unit tests use as `fetch` and the screen tests over HTTP. It checks the client assertion, PKCE,
   the scopes and the redirect URI, and by default ends a session whose refresh token is used twice.
   The key pair is made by each run, never committed.
+- A test never strips or parses HTML with a regular expression, which CodeQL refuses: it reads the DOM
+  (`textContent`, a Playwright locator).
 - `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
   `build` first. It starts `next start` on port 3100 and a stub of the API and the identity host
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
