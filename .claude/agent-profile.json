@@ -24,6 +24,10 @@
     { "class": 2, "patterns": ["Directory.Packages.props", "global.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"] },
     { "class": 1, "patterns": ["docs/**", "README.md"] }
   ],
+  "launch_limits": {
+    "in_progress": 4,
+    "exclusive": ["staging"]
+  },
   "deployments": ["staging", "mobile-staging"],
   "verification": [
     { "paths": ["apps/api/**"], "instructions": "apps/api/CLAUDE.md" },
@@ -39,6 +43,7 @@
   "board": {
     "feature": "type:story",
     "priorities": ["prio:critical", "prio:high", "prio:normal", "prio:low"],
+    "by_hand": "by-hand",
     "headings": ["Goal", "Context", "Scope", "Out of scope", "Done when", "Proof"]
   },
   "business_process": {

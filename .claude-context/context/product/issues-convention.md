@@ -67,6 +67,7 @@ their label just-in-time, when they enter active work - never up front.
 | Label | Meaning |
 |-------|---------|
 | `offline` | Touches offline capture, local-first writes, or synchronization (the product differentiator). Applied on top of a `type:*` label. |
+| `by-hand` | No agent takes it as it stands: a maintainer's action in a console, a measure, a decision or an event still to come. The board lists it apart, and `claude-agent next` never starts it. Applied on top of the other labels, and removed once an agent can do the work. |
 
 This is a personal-account repository, so organization-level issue types are
 unavailable: the `type:*` labels carry that role.
