@@ -5,13 +5,18 @@ import Constants from "expo-constants";
 // (https://docs.expo.dev/versions/latest/sdk/constants/). A missing or invalid address is refused, its
 // variable named in the log and a French message on screen (src/app/_layout.tsx).
 
-export type RuntimeConfig = { apiBaseUrl: string; identityBaseUrl: string };
+export type RuntimeConfig = {
+  apiBaseUrl: string;
+  identityBaseUrl: string;
+  /** Where the sign-in returns (ADR-ARCH-088); a development build without it cannot sign in. */
+  signInReturnUrl?: string;
+};
 
 export class RuntimeConfigError extends Error {
   override name = "RuntimeConfigError";
 }
 
-const FIELDS = { apiBaseUrl: "API_BASE_URL", identityBaseUrl: "IDENTITY_BASE_URL" } as const;
+const FIELDS = { apiBaseUrl: "API_BASE_URL", identityBaseUrl: "IDENTITY_BASE_URL", signInReturnUrl: "WEB_BASE_URL" } as const;
 
 function address(extra: Record<string, unknown>, field: keyof typeof FIELDS): string {
   const value = extra[field];
@@ -34,5 +39,9 @@ function address(extra: Record<string, unknown>, field: keyof typeof FIELDS): st
 
 export function readRuntimeConfig(extra: Record<string, unknown> | undefined = Constants.expoConfig?.extra): RuntimeConfig {
   const values = extra ?? {};
-  return { apiBaseUrl: address(values, "apiBaseUrl"), identityBaseUrl: address(values, "identityBaseUrl") };
+  const addresses = { apiBaseUrl: address(values, "apiBaseUrl"), identityBaseUrl: address(values, "identityBaseUrl") };
+  if (values.signInReturnUrl === undefined) return addresses;
+  const signInReturnUrl = address(values, "signInReturnUrl");
+  if (!signInReturnUrl.startsWith("https:")) throw new RuntimeConfigError("WEB_BASE_URL (extra.signInReturnUrl) must be an https URL.");
+  return { ...addresses, signInReturnUrl };
 }

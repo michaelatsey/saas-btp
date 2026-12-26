@@ -1,4 +1,4 @@
-import { renderRouter, screen } from "expo-router/testing-library";
+import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
 
 import { resolveAppConfig } from "../../config/resolve";
 
@@ -14,7 +14,7 @@ jest.mock("@/config/runtime-config", () => {
 
 function extraOf(env: Record<string, string | undefined>) {
   const resolved = resolveAppConfig(env);
-  return { variant: resolved.variant, apiBaseUrl: resolved.apiBaseUrl, identityBaseUrl: resolved.identityBaseUrl };
+  return { variant: resolved.variant, apiBaseUrl: resolved.apiBaseUrl, identityBaseUrl: resolved.identityBaseUrl, signInReturnUrl: resolved.signInReturnUrl };
 }
 
 async function start(extra: Record<string, unknown>, initialUrl = "/") {
@@ -36,6 +36,13 @@ it("starts the development variant on its first screen with no variable set", as
   expect(screen.queryByTestId("config-error")).not.toBeOnTheScreen();
   expect(await screen.findByText("Indisponible")).toBeOnTheScreen();
   expect(console.error).not.toHaveBeenCalled();
+});
+
+it("says that a build without the web application's address cannot sign in, and opens nothing", async () => {
+  await start(extraOf({}), "/sign-in");
+  await fireEvent.press(await screen.findByRole("button", { name: "Se connecter" }));
+  expect(await screen.findByText(/^Cette version de l’application ne permet pas de se connecter\./)).toBeOnTheScreen();
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it("opens the first screen on a link to no route", async () => {

@@ -58,6 +58,13 @@ describe("refuses", () => {
     ["src/config/new.ts", 'import { ping } from "@saas-btp/api-client"; export const x = ping;', PATH],
     // src/clients.ts
     ["src/clients.ts", 'import { themes } from "@/theme/theme"; export const x = themes;', PATH],
+    // src/session
+    ["src/session/new.ts", 'import { HomeScreen } from "@/features/home/HomeScreen"; export const x = HomeScreen;', PATH],
+    ["src/session/new.ts", 'import { BODY_TEXT } from "@/ui/field"; export const x = BODY_TEXT;', PATH],
+    ["src/session/new.ts", 'import { themes } from "@/theme/theme"; export const x = themes;', PATH],
+    ["src/session/new.ts", 'import { useRouter } from "expo-router"; export const x = useRouter;', NAMED],
+    ["src/clients.ts", 'import { createSession } from "@/session/session"; export const x = createSession;', PATH],
+    ["src/ui/new.tsx", 'import { createSession } from "@/session/session"; export const x = createSession;', PATH],
     // The build configuration
     ["config/new.ts", 'import { createClients } from "../src/clients"; export const x = createClients;', PATH],
     ["app.config.ts", 'import { readRuntimeConfig } from "./src/config/runtime-config"; export default readRuntimeConfig;', PATH],
@@ -121,6 +128,13 @@ describe("accepts", () => {
       `import { createClient } from "@saas-btp/api-client/client"; import { createConfig } from "@saas-btp/identity-client/client";
        import type { RuntimeConfig } from "@/config/runtime-config"; export type X = RuntimeConfig; export const x = [createClient, createConfig];`,
     ],
+    [
+      "src/session/new.ts",
+      `import { readMeans } from "@saas-btp/identity-client"; import { useClients } from "@/clients"; import type { RuntimeConfig } from "@/config/runtime-config";
+       import { createSession } from "./session"; export type X = RuntimeConfig; export const x = [readMeans, useClients, createSession];`,
+    ],
+    ["src/app/new.tsx", 'import { useSession } from "@/session/session-context"; export default useSession;'],
+    [HOME, 'import { useSession } from "@/session/session-context"; export const x = useSession;'],
     [
       "app.config.ts",
       'import { resolveAppConfig } from "./config/resolve"; import { PRODUCT_NAME } from "./src/config/product"; export default [resolveAppConfig, PRODUCT_NAME];',

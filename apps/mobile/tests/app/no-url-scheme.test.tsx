@@ -3,9 +3,11 @@ import * as Linking from "expo-linking";
 import { ExpoRoot, router } from "expo-router";
 import { Linking as PlatformLinking } from "react-native";
 
+import * as nativeIntent from "@/app/+native-intent";
 import * as notFound from "@/app/+not-found";
 import * as layout from "@/app/_layout";
 import * as index from "@/app/index";
+import * as signIn from "@/app/sign-in";
 
 // The application declares no URL scheme and turns the router's debugging route off (ADR-ARCH-069
 // decision 1). In a release build expo-linking throws when asked for a URL without a scheme: the
@@ -19,6 +21,7 @@ jest.mock("expo-constants", () => {
     APP_VARIANT: "staging",
     API_BASE_URL: "https://api.example.test",
     IDENTITY_BASE_URL: "https://identity.example.test",
+    WEB_BASE_URL: "https://app.example.test",
     EAS_PROJECT_ID: "00000000-0000-0000-0000-000000000000",
   };
   const resolved = execFileSync("expo", ["config", "--type", "public", "--json"], { cwd: process.cwd(), env, encoding: "utf8" });
@@ -34,7 +37,7 @@ jest.mock("expo-linking", () => {
   return { ...actual, createURL: jest.fn(actual.createURL) };
 });
 
-const ROUTES: Record<string, unknown> = { "./_layout.tsx": layout, "./index.tsx": index, "./+not-found.tsx": notFound };
+const ROUTES: Record<string, unknown> = { "./_layout.tsx": layout, "./index.tsx": index, "./sign-in.tsx": signIn, "./+not-found.tsx": notFound, "./+native-intent.ts": nativeIntent };
 const context = Object.assign((id: string) => ROUTES[id], {
   keys: () => Object.keys(ROUTES),
   resolve: (id: string) => id,

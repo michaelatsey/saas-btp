@@ -22,11 +22,12 @@ const features = readdirSync(join(ROOT, "src/features"), { withFileTypes: true }
 
 // All a place may import besides npm packages, itself included. Anything else is refused.
 const BOUNDARIES = [
-  { place: ["src/app"], may: src("app", "features", "theme", "config", "clients.ts") },
+  { place: ["src/app"], may: src("app", "features", "session", "theme", "config", "clients.ts") },
   ...features.map((name) => ({
     place: [`src/features/${name}`],
-    may: [...src(`features/${name}`, "ui", "theme", "config", "clients.ts"), ...GENERATED_PACKAGES],
+    may: [...src(`features/${name}`, "session", "ui", "theme", "config", "clients.ts"), ...GENERATED_PACKAGES],
   })),
+  { place: ["src/session"], may: [...src("session", "config", "clients.ts"), ...GENERATED_PACKAGES] },
   { place: ["src/ui"], may: src("ui", "theme") },
   { place: ["src/theme"], may: [...src("theme"), "design/registry.json"] },
   { place: ["src/config"], may: src("config") },
@@ -105,7 +106,7 @@ module.exports = [
   },
   {
     files: ["src/**"],
-    ignores: ["src/app/**", "src/features/*/**", "src/ui/**", "src/theme/**", "src/config/**", "src/clients.ts"],
+    ignores: ["src/app/**", "src/features/*/**", "src/session/**", "src/ui/**", "src/theme/**", "src/config/**", "src/clients.ts"],
     rules: { "no-restricted-syntax": ["error", { selector: "Program", message: `This file has no place in src/ ${PLACES_RULE}.` }] },
   },
   {

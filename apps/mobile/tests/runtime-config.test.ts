@@ -8,6 +8,16 @@ describe("readRuntimeConfig", () => {
     });
   });
 
+  it("reads the sign-in's return when the build has one, and refuses one that is not https", () => {
+    const addresses = { apiBaseUrl: "https://api.example.test", identityBaseUrl: "https://id.example.test" };
+    const signInReturnUrl = "https://app.example.test/field/sign-in/return";
+    expect(readRuntimeConfig({ ...addresses, signInReturnUrl }).signInReturnUrl).toBe(signInReturnUrl);
+    for (const value of ["http://app.example.test/field/sign-in/return", "placeholder-pass", 1]) {
+      expect(() => readRuntimeConfig({ ...addresses, signInReturnUrl: value })).toThrow(/WEB_BASE_URL \(extra.signInReturnUrl\)/);
+      expect(() => readRuntimeConfig({ ...addresses, signInReturnUrl: value })).not.toThrow(/placeholder-pass/);
+    }
+  });
+
   it("refuses a missing or invalid address, naming its variable", () => {
     expect(() => readRuntimeConfig({ identityBaseUrl: "https://id.example.test" })).toThrow(/API_BASE_URL \(extra.apiBaseUrl\).*not set/);
     expect(() => readRuntimeConfig({ apiBaseUrl: "https://api.example.test", identityBaseUrl: "file:///x" })).toThrow(/IDENTITY_BASE_URL/);

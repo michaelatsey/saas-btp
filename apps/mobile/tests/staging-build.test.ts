@@ -21,8 +21,9 @@ const PROJECT_ID = "00000000-0000-4000-8000-000000000000";
 const PREVIEW = {
   API_BASE_URL: "https://api.staging.example.test",
   IDENTITY_BASE_URL: "https://identity.staging.example.test",
+  WEB_BASE_URL: "https://app.staging.example.test",
 };
-const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "EAS_PROJECT_ID"];
+const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "WEB_BASE_URL", "EAS_PROJECT_ID"];
 
 const STAND_IN = `#!${process.execPath}
 const { appendFileSync } = require("node:fs");
@@ -77,6 +78,7 @@ const STAGING = {
   androidPackage: "com.atseandco.rocelis.staging",
   apiBaseUrl: PREVIEW.API_BASE_URL,
   identityBaseUrl: PREVIEW.IDENTITY_BASE_URL,
+  signInReturnUrl: `${PREVIEW.WEB_BASE_URL}/field/sign-in/return`,
   easProjectId: PROJECT_ID,
 };
 
@@ -84,7 +86,7 @@ describe("the staging build's command", () => {
   it.each<[string, Record<string, string>]>([
     ["the delivery workflow's environment", {}],
     ["a shell that has the staging variant", { APP_VARIANT: "staging" }],
-    ["a shell that has local addresses", { API_BASE_URL: "http://192.168.1.20:5080", IDENTITY_BASE_URL: "not a URL" }],
+    ["a shell that has local addresses", { API_BASE_URL: "http://192.168.1.20:5080", IDENTITY_BASE_URL: "not a URL", WEB_BASE_URL: "not a URL" }],
   ])("gives every eas call a config that resolves, from %s", (_name, inherited) => {
     const calls = easCalls(PREVIEW, inherited);
     const resolved = calls.map((call) => resolveAppConfig(call.env));
@@ -99,11 +101,11 @@ describe("the staging build's command", () => {
     expect(build.args).toEqual(["build", "--platform", "android", "--profile", "staging", "--non-interactive", "--no-wait"]);
   });
 
-  it.each(["API_BASE_URL", "IDENTITY_BASE_URL"] as const)(
+  it.each(["API_BASE_URL", "IDENTITY_BASE_URL", "WEB_BASE_URL"] as const)(
     "is refused when the preview environment's %s is missing or empty, whatever the shell has",
     (name) => {
       const { [name]: _removed, ...missing } = PREVIEW;
-      const inherited = { API_BASE_URL: "https://shell.example.test", IDENTITY_BASE_URL: "https://shell.example.test" };
+      const inherited = { API_BASE_URL: "https://shell.example.test", IDENTITY_BASE_URL: "https://shell.example.test", WEB_BASE_URL: "https://web.example.test" };
       for (const preview of [missing, { ...PREVIEW, [name]: "" }]) {
         const build = easCalls(preview, inherited).at(-1)!;
         expect(build.args[0]).toBe("build");
