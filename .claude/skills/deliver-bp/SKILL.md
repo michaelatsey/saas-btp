@@ -224,8 +224,8 @@ The review is the agent-delivery plugin's (ADR-ORG-016), installed outside this 
 `$(dirname "$(dirname "$(realpath "$(command -v agent-delivery-review)")")")`. If
 `agent-delivery-review` is not found, stop: the plugin is not enabled in this session.
 
-Apply the "Agreement review" section of the plugin's `skills/fix-issue/SKILL.md`, under that
-root, as written, reading its `${CLAUDE_PLUGIN_ROOT}` as that root, its `review.sh` as
+Apply the plugin's `skills/fix-issue/agreement-review.md`, under that root, as written, with
+`agreement-exits.md` beside it at an exit code other than `0`, reading its `${CLAUDE_PLUGIN_ROOT}` as that root, its `review.sh` as
 `agent-delivery-review` and its subagent as `agent-delivery:reviewer`:
 scratch directory, cycles, the two reviewers, `review.sh` and its exit codes, the ledger,
 deciding, and stopping for the maintainer. Only these points differ:
@@ -248,8 +248,8 @@ deciding, and stopping for the maintainer. Only these points differ:
   on, that reviewer's own earlier blocking findings, each under the identifier `review.sh ids`
   gives it, with what the author changed for it; that reviewer answers each identifier in its `resolutions`. In derive mode there is no issue
   body: no issue exists yet.
-- The breakdown names no finding identifier either (the plugin's `skills/fix-issue/SKILL.md`, One
-  cycle, item 1). Before building the inputs of each cycle, run
+- The breakdown names no finding identifier either (the plugin's
+  `skills/fix-issue/agreement-review.md`, One cycle, item 1). Before building the inputs of each cycle, run
   `agent-delivery-review noids <scratch>/breakdown/manifest.json` followed by
   every body of `<scratch>/breakdown/`. Exit `10` names the identifiers, their lines and their
   files: rewrite those files without them, and go through step 5 again.
