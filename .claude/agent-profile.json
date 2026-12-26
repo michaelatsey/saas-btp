@@ -30,6 +30,11 @@
     "minutes_per_run": 180,
     "minutes_per_codex_review": 15
   },
+  "board": {
+    "feature": "type:story",
+    "priorities": ["prio:critical", "prio:high", "prio:normal", "prio:low"],
+    "headings": ["Goal", "Context", "Scope", "Out of scope", "Done when", "Proof"]
+  },
   "business_process": {
     "directory": "docs/business-processes",
     "domain": "docs/domain",
@@ -50,6 +55,7 @@
     { "paths": ["apps/api/src/hosts/**", "apps/api/src/modules/Identity/SaasBtp.*/**"], "stake": "who can sign in, as whom, and for how long" },
     { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change" },
     { "paths": ["apps/web/src/app/bff/**", "apps/web/src/server/**"], "stake": "the browser's session, its tokens and what is forwarded in its name" },
+    { "paths": ["apps/mobile/src/session/**", "apps/mobile/src/clients.ts"], "stake": "the field application's session, its tokens and what is sent in its name" },
     { "paths": [".github/workflows/**", "infra/coolify/**"], "stake": "what is deployed, from which commit, and the secrets that deploy it" }
   ],
   "critical_areas": [
