@@ -162,8 +162,16 @@ pnpm --filter @saas-btp/mobile start
   sent without a connection, nor by itself when the connection comes back.
 - The calls to `/connect/token` are in `token-endpoint.ts`, outside the generated clients:
   `expo-auth-session` builds them, and they are sent with a limit that ends them.
-- The sign-in's return is read by the session from React Native's `Linking`. `src/app/+native-intent.ts`
-  gives the router `/sign-in` in its place: never read a code or a `state` in a route.
+- The sign-in's return is read by the session from React Native's `Linking`: the link received before it
+  listens by `getInitialURL`, a later one by the `url` event. The first needs the generated activity to
+  keep a new intent that carries a link (`config/keep-new-intent.ts`): without it, the return to an
+  application Android ended is lost. The session handles every link it is given and drops none: the
+  `state` decides. `src/app/+native-intent.ts` gives the router `/sign-in` in its place: never read a code
+  or a `state` in a route.
+- The sign-in's message is given to the screen reader by `use-announced-message.ts`
+  (`src/features/access-platform/`): it is added to a live region already on the screen, one region per
+  attempt, with a text that is never exactly the same twice. A region that appears with its text is not
+  read out on Android.
 
 ## The theme
 

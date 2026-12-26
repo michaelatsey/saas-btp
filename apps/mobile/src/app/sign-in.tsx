@@ -18,5 +18,5 @@ export default function SignInRoute() {
   }, [signedIn, leave]);
   // The problem has been seen once the person leaves the screen.
   useEffect(() => session.dismiss, [session]);
-  return <SignInScreen state={view.signIn} onSignIn={() => void session.signIn()} onLeave={leave} />;
+  return <SignInScreen state={view.signIn} returns={view.returns} onSignIn={() => void session.signIn()} onLeave={leave} />;
 }
