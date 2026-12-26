@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { check, NON_TEXT_RATIO, requirements, TEXT_RATIO } from "../support/contrast";
+import { check, NON_TEXT_RATIO, requirements, STATUSES, TEXT_RATIO } from "../support/contrast";
 import { readThemeItem, resolved } from "../support/theme";
 
 const item = readThemeItem();
@@ -8,11 +8,13 @@ const item = readThemeItem();
 describe.each(["light", "dark"] as const)("the theme's colours in %s", (scheme) => {
   const vars = resolved(item, scheme);
 
-  it("declares the status pairs the rules need", () => {
-    for (const name of ["success", "warning", "destructive"]) {
-      expect(vars, name).toHaveProperty(name);
-      expect(vars, `${name}-foreground`).toHaveProperty(`${name}-foreground`);
+  // Read from the scheme's own block: a token missing from `dark` would take its light value.
+  it("declares every token the rules name", () => {
+    const own = Object.keys(item.cssVars[scheme]);
+    for (const status of STATUSES) {
+      expect(own).toEqual(expect.arrayContaining([status, `${status}-foreground`, `${status}-subtle`]));
     }
+    expect(own).toEqual(expect.arrayContaining(["brand", "brand-foreground", "link", "divider"]));
   });
 
   it("meets every ratio of the field interface rules", () => {
@@ -25,6 +27,26 @@ describe.each(["light", "dark"] as const)("the theme's colours in %s", (scheme) 
       for (const surface of ["background", "card", "popover"]) {
         expect(measured).toContainEqual({ foreground: token, surface, minimum: NON_TEXT_RATIO });
       }
+    }
+  });
+
+  it("measures the brand, the links, and each status on its pair and its subtle surface", () => {
+    const measured = requirements(vars);
+    const text = [
+      ["brand-foreground", "brand"],
+      ["foreground", "muted"],
+      ...["background", "card", "popover", "muted"].map((surface) => ["link", surface]),
+      ...STATUSES.flatMap((status) => [
+        [`${status}-foreground`, status],
+        [status, `${status}-subtle`],
+        ["foreground", `${status}-subtle`],
+      ]),
+    ];
+    for (const [foreground, surface] of text) {
+      expect(measured).toContainEqual({ foreground, surface, minimum: TEXT_RATIO });
+    }
+    for (const surface of ["background", "card", "popover"]) {
+      expect(measured).toContainEqual({ foreground: "info", surface, minimum: NON_TEXT_RATIO });
     }
   });
 });
@@ -55,6 +77,16 @@ describe("the contrast check itself", () => {
     const failures = check({ ...passing, input: "oklch(0.85 0 0)" });
     expect(failures.map((f) => [f.foreground, f.surface])).toContainEqual(["input", "background"]);
     expect(failures.every((f) => f.minimum === NON_TEXT_RATIO)).toBe(true);
+  });
+
+  it.each([
+    ["a link too light for its surface", { link: "oklch(0.75 0 0)" }, "link", "background"],
+    ["a status too close to its subtle surface", { info: "oklch(0.7 0 0)", "info-subtle": "oklch(0.95 0 0)" }, "info", "info-subtle"],
+    ["the text of the brand's surface", { brand: "oklch(0.7 0 0)", "brand-foreground": "oklch(1 0 0)" }, "brand-foreground", "brand"],
+    ["the text of a neutral badge", { muted: "oklch(0.4 0 0)" }, "foreground", "muted"],
+  ])("fails %s", (_, wrong, foreground, surface) => {
+    const failures = check({ ...passing, ...wrong } as Record<string, string>);
+    expect(failures.map((f) => [f.foreground, f.surface, f.minimum])).toContainEqual([foreground, surface, TEXT_RATIO]);
   });
 
   it("composes a translucent boundary over its surface before measuring", () => {

@@ -13,5 +13,5 @@ export const SERVICE: Record<ServiceState, Status> = {
     word: "Indisponible",
     sentence: "Le service ne répond pas. Vérifiez votre connexion, puis vérifiez à nouveau.",
   },
-  checking: { tone: "warning", Icon: LoaderCircle, word: "Vérification en cours" },
+  checking: { tone: "info", Icon: LoaderCircle, word: "Vérification en cours" },
 };

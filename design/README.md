@@ -10,10 +10,15 @@ shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made m
 
 ## The theme
 
-- Every value is provisional: the brand (colours, fonts, logo, product name) belongs to the product's
-  marketing work and is not decided. The item's `meta` lists every provisional key, the values that
-  differ from what the shadcn CLI generated, and why each one changed.
-- To change a value: edit `registry.json`, then install it into the web application and commit both:
+- The colours are the Rocelis brand's, in light and dark. The item's `meta` lists what is still
+  provisional (the fonts, the radius, `chart-2` to `chart-5`), says why the colours differ from what
+  the shadcn CLI generated, and records in `hex` the hexadecimal value of each colour, which its
+  `oklch()` value must give back exactly (`apps/web/tests/theme/brand-values.test.ts`).
+- A token is named for its use, not for the brand's own name of the colour: shadcn's `accent` is the
+  surface behind a hovered item, and the brand's gold is `brand`. When to use `brand`, `link`,
+  `divider`, `info` and the `-subtle` surfaces: `field-interface-rules.md`, "The colours and their use".
+- To change a value: edit `registry.json`, `meta.hex` included, then install it into the web
+  application and commit both:
 
   ```bash
   pnpm --filter @saas-btp/web run theme:install

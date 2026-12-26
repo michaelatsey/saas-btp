@@ -2,11 +2,11 @@ import { CloudOff, LoaderCircle, type LucideIcon, Wifi, WifiOff } from "lucide-r
 
 // What a status is, and the statuses every screen shows, each by its colour, an icon and a French
 // word, never by colour alone (design/field-interface-rules.md, rule 5). The tone names one of rule
-// 5's pairs, drawn `<tone>-foreground` on `<tone>`. A state not known yet is drawn in the warning
-// pair, told apart by its own icon and word: rule 5 has no other pair. A status only one feature
-// shows is defined in that feature (ADR-ARCH-069 decision 3).
+// 5's pairs, drawn `<tone>-foreground` on `<tone>`. A state not known yet is drawn in the info pair,
+// told apart by its own icon and word. A status only one feature shows is defined in that feature
+// (ADR-ARCH-069 decision 3).
 
-export type Tone = "success" | "warning";
+export type Tone = "success" | "warning" | "info";
 
 export type Status = {
   tone: Tone;
@@ -22,7 +22,7 @@ export type SyncState = "inactive";
 export const CONNECTION: Record<ConnectionState, Status> = {
   online: { tone: "success", Icon: Wifi, word: "Connecté au réseau" },
   offline: { tone: "warning", Icon: WifiOff, word: "Hors connexion", sentence: "Vous pouvez continuer à travailler." },
-  unknown: { tone: "warning", Icon: LoaderCircle, word: "Vérification de la connexion" },
+  unknown: { tone: "info", Icon: LoaderCircle, word: "Vérification de la connexion" },
 };
 
 export const SYNC: Record<SyncState, Status> = {

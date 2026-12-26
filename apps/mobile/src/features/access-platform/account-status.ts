@@ -7,5 +7,5 @@ import type { Status } from "@/ui/status";
 export const ACCOUNT: Record<SessionView["account"], Status> = {
   "signed-in": { tone: "success", Icon: CircleUserRound, word: "Connecté" },
   "signed-out": { tone: "warning", Icon: UserRoundX, word: "Non connecté" },
-  loading: { tone: "warning", Icon: LoaderCircle, word: "Vérification du compte" },
+  loading: { tone: "info", Icon: LoaderCircle, word: "Vérification du compte" },
 };

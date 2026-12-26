@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 
 import { axeDefects, ruleDefects } from "./checks";
-import { clippedText, compose, focusIndicatorRatio, horizontalOverflow, iconRatio, interactive, textSizes } from "./rules";
+import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, iconRatio, interactive, settled, textSizes } from "./rules";
 
 const STUB = "http://127.0.0.1:4010";
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
@@ -73,6 +73,9 @@ for (const state of ["available", "unavailable"] as const) {
     const vars = scheme === "light" ? item.cssVars.light : { ...item.cssVars.light, ...item.cssVars.dark };
     const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(compose(body)).toBe(compose(vars.background));
+    // The line above the card's action is a decorative separator, not a control's edge.
+    const separator = await page.locator('[data-slot="card-footer"]').evaluate((el) => getComputedStyle(el).borderTopColor);
+    expect(compose(separator)).toBe(compose(vars.divider));
 
     // A status by its colour, an icon and a French word.
     const status = page.locator(`[data-api-status="${state}"]`);
@@ -101,6 +104,31 @@ for (const state of ["available", "unavailable"] as const) {
     expect(offOrigin(requests, baseURL)).toEqual([]);
   });
 }
+
+test("the focus ring stands apart from the button it surrounds", async ({ page }) => {
+  await setApi(true);
+  await open(page, "available");
+  const button = page.getByRole("button", { name: "Vérifier à nouveau" });
+  await page.keyboard.press("Tab");
+  while (!(await button.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab");
+  await settled(page);
+  const { fill, shadow } = await button.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { fill: s.backgroundColor, shadow: s.boxShadow };
+  });
+  // The rings drawn around the button, from the closest to its fill: "<colour> <x> <y> <blur> <spread>".
+  const rings = shadow
+    .split(/,(?![^(]*\))/)
+    .map((layer) => ({ colour: layer.match(/[a-z]+\([^)]*\)/)![0], spread: parseFloat(layer.trim().split(/\s+/).at(-1)!) }))
+    .filter(({ colour, spread }) => alpha(colour) > 0 && spread > 0)
+    .sort((a, b) => a.spread - b.spread)
+    .map(({ colour }) => compose(colour));
+  // A gap, then the ring: each at 3:1 against what it touches, so the ring is never read as the button's edge.
+  expect(rings, shadow).toHaveLength(2);
+  const [gap, ring] = rings;
+  expect(contrast(gap, compose(fill)), `gap ${gap} on ${fill}`).toBeGreaterThanOrEqual(3);
+  expect(contrast(ring, gap), `ring ${ring} on ${gap}`).toBeGreaterThanOrEqual(3);
+});
 
 test("the page while the API is being read meets the rules", async ({ page, baseURL }, testInfo) => {
   const scheme = testInfo.project.name as "light" | "dark";

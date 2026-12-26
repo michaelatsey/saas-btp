@@ -141,6 +141,16 @@ describe.each(["light", "dark"] as const)("the first screen, %s", (mode) => {
   }
 });
 
+it("tells a state not known yet by the info tone, and what needs care by the warning tone", () => {
+  expect([SERVICE.checking.tone, CONNECTION.unknown.tone]).toEqual(["info", "info"]);
+  expect([SERVICE.unavailable.tone, CONNECTION.offline.tone, SYNC.inactive.tone]).toEqual(["warning", "warning", "warning"]);
+});
+
+it("separates the connection bar from the content by the divider", async () => {
+  await show("light", "available");
+  expect(style(screen.getByTestId("connection-bar")).borderBottomColor).toBe(themes.light.colours.divider);
+});
+
 it("reads the service again from its primary action", async () => {
   const { readStatus, answer } = await show("light", "available");
   await fireEvent.press(screen.getByRole("button", { name: "Vérifier à nouveau" }));

@@ -9,7 +9,7 @@ const SRC = fileURLToPath(new URL("../../src", import.meta.url));
 // A boundary or a focus indicator drawn through an alpha (`ring-ring/50`, `border-input/40`,
 // `outline-ring/50`, `dark:border-border/50`) is not the colour the contrast test measures: the
 // tokens that draw them must be used opaque.
-const TRANSLUCENT_BOUNDARY = /(?<![\w-])(?:ring|border|outline|ring-offset)-(?:ring|input|border|primary|destructive|success|warning|foreground)\/\d+/;
+const TRANSLUCENT_BOUNDARY = /(?<![\w-])(?:ring|border|outline|ring-offset)-(?:ring|input|border|primary|destructive|success|warning|info|link|brand|foreground)\/\d+/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -32,6 +32,7 @@ describe("boundaries and focus indicators are drawn as measured", () => {
     expect(TRANSLUCENT_BOUNDARY.test("focus-visible:ring-ring/50")).toBe(true);
     expect(TRANSLUCENT_BOUNDARY.test("@apply border-border outline-ring/50;")).toBe(true);
     expect(TRANSLUCENT_BOUNDARY.test("aria-invalid:ring-destructive/20")).toBe(true);
+    expect(TRANSLUCENT_BOUNDARY.test("border-info/40")).toBe(true);
     expect(TRANSLUCENT_BOUNDARY.test("focus-visible:ring-ring border-input")).toBe(false);
   });
 });

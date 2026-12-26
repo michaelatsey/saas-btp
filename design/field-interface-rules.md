@@ -23,12 +23,15 @@ maintainer verifies it.
    Checked:
    - the theme's values, `apps/web/tests/theme/contrast.test.ts`: every `<name>` /
      `<name>-foreground` pair and `foreground` on `background` at 4.5:1; `muted-foreground` on
-     `background`, `card`, `popover` and `muted` at 4.5:1; `border`, `input`, `ring`, `primary`,
-     `destructive`, `success` and `warning` on `background`, `card` and `popover` at 3:1; a
-     translucent value composed over its surface first;
+     `background`, `card`, `popover` and `muted` at 4.5:1, and `link` on the same four; `foreground`
+     on `muted` at 4.5:1; each status (`success`, `warning`, `destructive`, `info`) and `foreground`
+     on that status's `-subtle` surface at 4.5:1; `border`, `input`, `ring`, `primary` and each status
+     on `background`, `card` and `popover` at 3:1; a translucent value composed over its surface
+     first;
    - the rendered page, `apps/web/e2e/first-page.spec.ts`: each control's boundary as rendered (its
      border, or its own background where that forms its edge) against the surface next to it, at
-     rest and on hover; each target's focus indicator as drawn, reached by the keyboard; each status
+     rest and on hover; each target's focus indicator as drawn, reached by the keyboard, and the gap
+     that keeps it apart from the button's own fill, whose colour can be close to it; each status
      icon, the loading indicator and the primary action's icon while it works; axe-core's colour
      contrast, an undecided result counting as a failure;
    - `apps/web/tests/theme/component-alpha.test.ts`: no component draws a boundary or a focus
@@ -43,8 +46,11 @@ maintainer verifies it.
    Checked: `apps/web/e2e/rules.ts` `textSizes`.
 
 5. **A status is never colour alone.** A status is shown by its colour, an icon and a French word
-   together. The icon and the word are drawn in `<status>-foreground` on `<status>` (`success`,
-   `warning`, `destructive`), a pair rule 2 measures.
+   together. The statuses are `success`, `warning`, `destructive` and `info`. The icon and the word
+   are drawn in `<status>-foreground` on `<status>`, or, where a quieter surface is needed, in
+   `<status>` on `<status>-subtle`; a longer text on that surface is in `foreground`. A neutral state
+   (the web application's waiting and signed-out badges) is drawn in `foreground` on `muted`, with
+   its icon and its word. Rule 2 measures every one of these pairs. `brand` never tells a status.
    Checked: the first page's test asserts the icon and the word of each status. Review: every new
    status of a new screen.
 
@@ -82,13 +88,39 @@ outdoors with work gloves needs. Its sizes are named once, in `apps/mobile/src/u
    action enabled offline) and the screen test (online, offline and not known yet, each at 390px in
    light and dark, the action usable offline). Review: the wording.
 
-A state not known yet (the service being read, the connection not reported yet) is drawn in the
-`warning` pair, told apart by its own icon and word: rule 5 has no other pair.
+In the field application, a state not known yet (the service or the account being read, the
+connection not reported yet) is drawn in the `info` pair, with its own icon and word: `warning` is
+kept for what the person must take care of.
+Checked: `apps/mobile/tests/features/home/HomeScreen.test.tsx` and
+`apps/mobile/tests/features/access-platform/AccountCard.test.tsx`.
 
 The screen tests render the application with react-native-web, at 390px wide in light and dark, with
 axe-core and the measurements of `apps/web/e2e/rules.ts`. They prove the theme's values, the layout
 and the labels as the web renderer exposes them, not Android's own drawing or accessibility tree,
 which the field device's screenshots in light and dark show.
+
+## The colours and their use
+
+The product is a serious, modern work tool. These rules hold for every screen of both applications.
+
+1. **Restraint.** A screen carries no decorative pattern, no sun and no illustration. Its character
+   comes from the colours, the type, the spacing and the clarity of the data.
+   Review: the screenshots of the pull request.
+2. **`brand` is the brand's gold, and never a status.** It marks a few chosen places, never a large
+   surface. On the light surfaces it is below 3:1, so it is never a text, an icon, a control's
+   boundary or a focus indicator, and never the only sign of a meaning; a text on it is in
+   `brand-foreground`. In dark, `primary` is the same gold: there it is the primary action, and still
+   not a status.
+   Checked: `brand-foreground` on `brand`, by rule 2. Review: where it is used.
+3. **`link` is the text of a link.** Inside other text it is also underlined, so that its colour is
+   never the only sign. An action is a button, in `primary` or drawn as secondary.
+   Checked: its ratio, by rule 2. Review: its use.
+4. **`divider` is a decorative separator only**: a line between two parts of a screen, which can be
+   removed without losing anything. It is below 3:1, so the edge of a control or of a field is
+   `border` or `input`.
+   Checked: each control's boundary as rendered, by rule 2. Review: every other line.
+5. **`info` is something to know**, with nothing to repair or to take care of.
+   Review: every new status.
 
 ## The theme
 
