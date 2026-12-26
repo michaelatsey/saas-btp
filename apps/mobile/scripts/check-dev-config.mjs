@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "EAS_PROJECT_ID", "SCREEN_CHECK"];
+const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "WEB_BASE_URL", "EAS_PROJECT_ID", "SCREEN_CHECK"];
 
 function config(extraEnv) {
   const env = { ...process.env, EXPO_NO_DOTENV: "1", ...extraEnv };
@@ -35,3 +35,7 @@ expectEqual("no variable set, name", defaults.name, "SaaS BTP développement");
 
 const set = config({ API_BASE_URL: "http://192.168.1.20:5080", IDENTITY_BASE_URL: "http://192.168.1.20:5081" });
 expectEqual("addresses set", [set.extra?.apiBaseUrl, set.extra?.identityBaseUrl], ["http://192.168.1.20:5080", "http://192.168.1.20:5081"]);
+expectEqual("no variable set, sign-in return", [defaults.extra?.signInReturnUrl, defaults.android?.intentFilters], [undefined, undefined]);
+
+const signIn = config({ IDENTITY_BASE_URL: "https://identity.example.test", WEB_BASE_URL: "https://app.example.test" });
+expectEqual("web address set, sign-in return", signIn.extra?.signInReturnUrl, "https://app.example.test/field/sign-in/return");

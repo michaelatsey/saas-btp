@@ -150,6 +150,10 @@ scripts/ci/docker-lock.sh docker build --platform linux/amd64 -f apps/web/Docker
 - The session file is on the Volume Mount `/var/lib/saas-btp-web`, at `/var/lib/saas-btp-web/sessions.db`. Never
   give the application a host port, a fixed container name or a second server, and never let Coolify's cleanup
   delete unused volumes. Coolify's disk usage alert of the server is what watches the volume (decision 7).
+- `/.well-known/assetlinks.json` (`src/app/.well-known/assetlinks.json/route.ts`, `e2e/asset-links.spec.ts`)
+  is what Android reads to verify the field application's App Link (ADR-ARCH-088): a direct 200 in JSON.
+  A new signing certificate or a production package is added there, and deployed before the build that
+  needs it. Never add a page at `/field/sign-in/return`, the field application's own address.
 - Every answer carries `X-Robots-Tag: noindex` (`next.config.ts`, `e2e/indexing.spec.ts`, decision 6).
 - It runs `next start` on the production dependencies only: a package the server needs at run time
   goes in `dependencies`, or the container does not start.

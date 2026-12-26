@@ -1,4 +1,5 @@
 import type { Client } from "@saas-btp/api-client/client";
+import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -12,11 +13,16 @@ import { StatusBadge } from "@/ui/StatusBadge";
 import { SERVICE } from "./service-status";
 import { type ReadStatus, useServiceStatus } from "./use-service-status";
 
-type Props = { client: Client; readStatus?: ReadStatus };
+type Props = {
+  client: Client;
+  readStatus?: ReadStatus;
+  /** The account's card, another feature's: the route gives it. */
+  account?: ReactNode;
+};
 
-// The first screen: the product, a welcome, the service's state and one primary action at the
+// The first screen: the product, a welcome, the service's state, the account and one primary action at the
 // bottom, full width, inside the safe area. The connection bar stays above the content.
-export function HomeScreen({ client, readStatus }: Props) {
+export function HomeScreen({ client, readStatus, account }: Props) {
   const { colours, radius } = useTheme();
   const { service, check } = useServiceStatus(client, readStatus);
   const status = SERVICE[service];
@@ -38,6 +44,7 @@ export function HomeScreen({ client, readStatus }: Props) {
           <StatusBadge status={status} testID="status-service" live />
           {status.sentence && <Text style={[styles.body, { color: colours["card-foreground"] }]}>{status.sentence}</Text>}
         </View>
+        {account}
       </ScrollView>
       <View testID="bottom-actions" style={styles.bottom}>
         <PrimaryAction label="Vérifier à nouveau" busy={service === "checking"} onPress={() => void check()} />

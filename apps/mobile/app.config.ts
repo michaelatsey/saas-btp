@@ -7,6 +7,13 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 import { resolveAppConfig } from "./config/resolve";
 import { PRODUCT_NAME } from "./src/config/product";
 
+// The sign-in's return, an App Link (ADR-ARCH-088). `path` is an exact match, which neither
+// `pathPrefix` nor `pathPattern` is: the web application's own pages stay in the browser.
+function returnFilter(address: string) {
+  const { hostname, pathname } = new URL(address);
+  return { action: "VIEW", autoVerify: true, data: [{ scheme: "https", host: hostname, path: pathname }], category: ["BROWSABLE", "DEFAULT"] };
+}
+
 // The field application's config (ADR-ARCH-059 decisions 1 and 2): Android only, a development
 // build, one variant per environment (config/resolve.ts). No colour here: the theme comes from
 // design/registry.json (src/theme/theme.ts).
@@ -29,15 +36,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     userInterfaceStyle: "automatic",
     // Expo Router (ADR-ARCH-069 decision 1), without its debugging route. No `scheme`: the router
     // starts without one, and the sign-in returns through an https App Link (ADR-ARCH-059 decision 5).
-    plugins: [["expo-router", { sitemap: false }]],
+    // expo-secure-store's plugin keeps its data out of Android's backups (ADR-ARCH-059 decision 14).
+    plugins: [["expo-router", { sitemap: false }], "expo-secure-store"],
     experiments: { typedRoutes: true },
     android: {
       package: resolved.androidPackage,
+      ...(resolved.signInReturnUrl && { intentFilters: [returnFilter(resolved.signInReturnUrl)] }),
     },
     extra: {
       variant: resolved.variant,
       apiBaseUrl: resolved.apiBaseUrl,
       identityBaseUrl: resolved.identityBaseUrl,
+      ...(resolved.signInReturnUrl && { signInReturnUrl: resolved.signInReturnUrl }),
       ...(resolved.easProjectId && { eas: { projectId: resolved.easProjectId } }),
     },
   };

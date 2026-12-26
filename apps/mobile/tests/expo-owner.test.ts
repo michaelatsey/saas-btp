@@ -7,7 +7,7 @@ import { join } from "node:path";
 // CLI resolves it, for each variant, with no dotenv file loaded.
 const OWNER = "atseandco";
 const ROOT = join(__dirname, "..");
-const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "EAS_PROJECT_ID", "SCREEN_CHECK"];
+const VARIABLES = ["APP_VARIANT", "API_BASE_URL", "IDENTITY_BASE_URL", "WEB_BASE_URL", "EAS_PROJECT_ID", "SCREEN_CHECK"];
 // Jest cannot interrupt a synchronous call: past this bound the child is killed and execFileSync
 // throws, so a stalled `expo config` fails the test instead of hanging CI. SIGKILL, because a
 // child that handles the default SIGTERM and does not exit keeps execFileSync waiting
@@ -36,6 +36,7 @@ const VARIANTS: [string, Record<string, string>][] = [
       APP_VARIANT: "staging",
       API_BASE_URL: "https://api.staging.example.test",
       IDENTITY_BASE_URL: "https://identity.staging.example.test",
+      WEB_BASE_URL: "https://app.staging.example.test",
       EAS_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
     },
   ],

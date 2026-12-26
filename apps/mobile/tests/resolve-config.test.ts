@@ -32,12 +32,14 @@ describe("resolveAppConfig", () => {
     APP_VARIANT: "staging",
     API_BASE_URL: "https://api.staging.example.test",
     IDENTITY_BASE_URL: "https://identity.staging.example.test",
+    WEB_BASE_URL: "https://app.staging.example.test",
     EAS_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
   };
 
   it("refuses a staging build without its addresses or its project ID", () => {
     expect(() => resolveAppConfig({ ...staging, API_BASE_URL: undefined })).toThrow(/API_BASE_URL must be set for the staging variant/);
     expect(() => resolveAppConfig({ ...staging, IDENTITY_BASE_URL: "" })).toThrow(/IDENTITY_BASE_URL must be set for the staging variant/);
+    expect(() => resolveAppConfig({ ...staging, WEB_BASE_URL: "" })).toThrow(/WEB_BASE_URL must be set for the staging variant/);
     expect(() => resolveAppConfig({ ...staging, EAS_PROJECT_ID: undefined })).toThrow(/EAS_PROJECT_ID must be set/);
   });
 
@@ -76,12 +78,49 @@ describe("resolveAppConfig", () => {
     expect(() => resolveAppConfig({ ...staging, API_BASE_URL: "http://placeholder-pass.example.test" })).not.toThrow(/placeholder-pass/);
   });
 
+  const development = { IDENTITY_BASE_URL: "https://identity.example.test", WEB_BASE_URL: "https://app.example.test/" };
+
+  it("gives a development build a sign-in return only when WEB_BASE_URL is set", () => {
+    expect(resolveAppConfig({})).not.toHaveProperty("signInReturnUrl");
+    expect(resolveAppConfig(development).signInReturnUrl).toBe("https://app.example.test/field/sign-in/return");
+  });
+
+  it("refuses, in every variant, a WEB_BASE_URL that is not an https origin alone, without echoing it", () => {
+    for (const env of [staging, development]) {
+      for (const value of [
+        "http://placeholder-app.example.test",
+        "placeholder-app",
+        "https://placeholder-app.example.test:8443",
+        "https://placeholder-app.example.test/path",
+        "https://user:placeholder-pass@app.example.test",
+        "https://placeholder-app.example.test/?a=b",
+        "https://placeholder-app.example.test/#a",
+      ]) {
+        expect(() => resolveAppConfig({ ...env, WEB_BASE_URL: value })).toThrow(/WEB_BASE_URL must/);
+        expect(() => resolveAppConfig({ ...env, WEB_BASE_URL: value })).not.toThrow(/placeholder-/);
+      }
+    }
+  });
+
+  it("refuses a WEB_BASE_URL on the identity host's name", () => {
+    for (const env of [staging, development]) {
+      expect(() => resolveAppConfig({ ...env, WEB_BASE_URL: env.IDENTITY_BASE_URL })).toThrow(/WEB_BASE_URL must be on another hostname than IDENTITY_BASE_URL/);
+    }
+  });
+
+  it("refuses a sign-in over a cleartext identity host", () => {
+    const refusal = /IDENTITY_BASE_URL must be an https URL when WEB_BASE_URL is set/;
+    expect(() => resolveAppConfig({ WEB_BASE_URL: development.WEB_BASE_URL })).toThrow(refusal);
+    expect(() => resolveAppConfig({ ...development, IDENTITY_BASE_URL: "http://192.168.1.20:5081" })).toThrow(refusal);
+  });
+
   it("resolves a staging build with its https addresses and project ID", () => {
     expect(resolveAppConfig(staging)).toEqual({
       variant: "staging",
       androidPackage: "com.atseandco.rocelis.staging",
       apiBaseUrl: "https://api.staging.example.test",
       identityBaseUrl: "https://identity.staging.example.test",
+      signInReturnUrl: "https://app.staging.example.test/field/sign-in/return",
       easProjectId: staging.EAS_PROJECT_ID,
     });
   });

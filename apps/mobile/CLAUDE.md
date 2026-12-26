@@ -18,12 +18,13 @@ field device.
 ## Code organization
 
 Decided by ADR-ARCH-069. Navigation is Expo Router: a route is a file of `src/app/`, under one root
-stack. No URL scheme is set: the sign-in's return is an https App Link (#322).
+stack. No URL scheme is set: the sign-in's return is an https App Link (ADR-ARCH-088).
 
 | Place | Holds | May import, besides itself and npm packages |
 |---|---|---|
-| `src/app/` | Routes and layouts only; `_layout.tsx` builds the clients and provides the theme's mode | `src/features`, `src/theme`, `src/config`, `src/clients.ts` |
-| `src/features/<name>/` | One folder per business process (its slug), or per screen that belongs to none: screens, components, hooks, statuses, calls to the API | `src/ui`, `src/theme`, `src/config`, `src/clients.ts`, the two client packages; never another feature |
+| `src/app/` | Routes, layouts and `+native-intent.ts` only; `_layout.tsx` builds the session and the clients and provides the theme's mode | `src/features`, `src/session`, `src/theme`, `src/config`, `src/clients.ts` |
+| `src/features/<name>/` | One folder per business process (its slug), or per screen that belongs to none: screens, components, hooks, statuses, calls to the API | `src/session`, `src/ui`, `src/theme`, `src/config`, `src/clients.ts`, the two client packages; never another feature |
+| `src/session/` | The person's session: signing in, its return, the tokens and their refreshes, and its context (`useSession`) | `src/config`, `src/clients.ts`, the two client packages |
 | `src/ui/` | Components, sizes and statuses several features share | `src/theme` |
 | `src/theme/` | The theme | `design/registry.json` |
 | `src/config/` | What the running application reads of its configuration; the product's name | nothing |
@@ -41,7 +42,7 @@ stack. No URL scheme is set: the sign-in's return is an https App Link (#322).
 - Import with `import`, `export ... from` or `import()` of a plain string: `lint` refuses any other form,
   a forbidden import, and a file without a place (`eslint/boundaries.js`;
   `tests/import-boundaries.test.ts` breaks each rule).
-- Code several features share that has no place above (a session, local data) gets its own folder of
+- Code several features share that has no place above (local data) gets its own folder of
   `src/`: its issue adds the folder, its row in `eslint/boundaries.js`, that row's test cases and its line
   here, as ADR-ARCH-069 decision 2 says.
 - `typecheck` first writes the routes' types (`.expo/types/`, `expo-env.d.ts`, both ignored by git).
@@ -64,17 +65,22 @@ pnpm --filter @saas-btp/mobile run test:screens
 - These are the commands of `.github/workflows/ci-mobile.yml`. Keep the two in step.
 - `test` runs the unit tests, `tests/**` (Jest, preset `jest-expo/android`, React Native Testing
   Library): the theme read from the registry item and its contrast, no theme value written by hand,
-  the configuration per variant, the API status through the generated client, the first screen, the
-  EAS build profiles' Node and pnpm in step with the root `package.json`.
+  the configuration per variant, the API status through the generated client, the screens, the session
+  against a fake identity host (`tests/fake-identity-host.ts`), the sign-in's return through the real
+  routes, the Android manifest Expo CLI generates (the App Link, the backup rules), the EAS build
+  profiles' Node and pnpm in step with the root `package.json`.
 - `check:dev-config` runs Expo CLI's own evaluation of `app.config.ts` with no dotenv file and no
   variable, as an EAS build of the development profile does.
 - `export:android` bundles the application for Android (Metro resolves the client packages and
   `design/registry.json`); `export:web` builds the react-native-web export the screen tests serve,
-  with `SCREEN_CHECK=1` and the test addresses.
+  with `SCREEN_CHECK=1` and the test addresses. Metro keeps the configuration it embedded: after a change
+  of an address or of `extra`, export once with `--clear`.
 - `test:screens` runs `e2e/**` (Playwright, axe-core, and `apps/web/e2e/rules.ts`'s measurements) at
   390 by 844 in light and dark against `expo serve dist/web`, and writes a screenshot of each state to
   `test-results/screens/`: each service state online, then offline (Playwright's network emulation)
-  and the connection not known yet (a browser that reports no `navigator.onLine`). It proves the theme's values, the layout and the labels as the web renderer
+  and the connection not known yet (a browser that reports no `navigator.onLine`), then the sign-in
+  screen at rest, offline and after a failure. A browser has no secure store, so nobody is signed in
+  there. It proves the theme's values, the layout and the labels as the web renderer
   exposes them, not Android's drawing or accessibility tree: the field device's screenshots do.
 - Chromium needs system libraries; without `sudo`, run the screen tests in Playwright's image, at the
   version of `@playwright/test`:
@@ -92,11 +98,17 @@ pnpm --filter @saas-btp/mobile run test:screens
   `API_BASE_URL` or `IDENTITY_BASE_URL` takes the local defaults written there,
   `http://127.0.0.1:5080` and `http://127.0.0.1:5081`.
 - `APP_VARIANT=staging`: application ID `com.atseandco.rocelis.staging`; `API_BASE_URL`,
-  `IDENTITY_BASE_URL` (https only) and `EAS_PROJECT_ID` are required, or the config throws.
+  `IDENTITY_BASE_URL`, `WEB_BASE_URL` (https only) and `EAS_PROJECT_ID` are required, or the config
+  throws.
+- `WEB_BASE_URL` is the web application's origin, an https origin alone, without a port, on another
+  hostname than the identity host's. The sign-in returns to `<WEB_BASE_URL>/field/sign-in/return`, the
+  one address the build's intent filter opens (ADR-ARCH-088). The identity host's
+  `Identity__FieldClient__RedirectUri` holds the same address. Unset in development, the build has no
+  App Link and « Se connecter » says that this version cannot sign in.
 - In every variant, an address with a user name, a password, a query string or a fragment throws,
   and no address error echoes the value: `extra` is public, embedded in the bundle.
 - The base ID `com.atseandco.rocelis` is provisional until the first Google Play upload.
-- No dotenv file is committed: the root `.gitignore` ignores them. Neither address is a secret.
+- No dotenv file is committed: the root `.gitignore` ignores them. No address is a secret.
 
 ## Development session
 
@@ -111,17 +123,47 @@ pnpm --filter @saas-btp/mobile start
   address in the shell (`API_BASE_URL=http://<lan-ip>:5080 ...`) or in an `.env.development.local` of
   your own machine, which Expo loads in development mode and git ignores.
 - The development build itself, through EAS: its profile uses the EAS environment `development`
-  (eas.json). Set `EAS_PROJECT_ID` there once, as a plain-text variable: EAS CLI reads the selected
-  environment's plain-text and sensitive variables when it resolves the config
-  (https://docs.expo.dev/eas/environment-variables/usage/), and `app.config.ts` is dynamic, so EAS CLI
-  cannot write the ID into it. With no address set there, the build takes the development defaults:
+  (eas.json). Set `EAS_PROJECT_ID` there once, as a plain-text variable, and give it in the shell too:
+  EAS CLI 28.2.0 evaluates `app.config.ts` a first time before it reads that environment's variables
+  (https://docs.expo.dev/eas/environment-variables/usage/), and without the ID it tries to write one into
+  the config, which it cannot do in a dynamic one. With no address set there, the build takes the
+  development defaults:
 
   ```bash
-  pnpm --filter @saas-btp/mobile exec eas build --platform android --profile development
+  EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile exec eas build --platform android --profile development
   ```
 
   or build it locally with `pnpm --filter @saas-btp/mobile run android` (Android SDK required).
   `android/` is generated, never committed.
+- To sign in with a development build, build it with `WEB_BASE_URL` and an https `IDENTITY_BASE_URL`,
+  staging's for example, whose `Identity__FieldClient__RedirectUri` is this build's return. The intent
+  filter is in the build, so a change of `WEB_BASE_URL` needs a new one, and `start` is given the same
+  two addresses. No `assetlinks.json` names the package `com.atseandco.rocelis.dev`, so approve its link
+  by hand on the device (https://developer.android.com/tools/adb, `set-app-links`), and uninstall
+  the staging build, which claims the same address:
+
+  ```bash
+  adb shell pm set-app-links --package com.atseandco.rocelis.dev 2 <web hostname>
+  ```
+
+## The session
+
+`src/session/` is the one way to a person's tokens (ADR-ARCH-059 decision 5, ADR-ARCH-088).
+
+- Tokens, the PKCE verifier and `state` are in `expo-secure-store` only (`records.ts`), never in a log, an
+  error's message, a route's parameter or another store. Its config plugin keeps them out of Android's
+  backups: never turn off its `configureAndroidBackup`.
+- Everything that reads or changes them runs in the queue of `session.ts`: two refreshes never overlap,
+  or the identity host ends the session. PowerSync's `fetchCredentials` goes through the same queue.
+- Ask `accessToken("api" | "identity")` for a token at each request, and keep none. The identity host's
+  client carries its own under `/api/v1/me/` (`src/clients.ts`), and sends none of these requests without
+  a connection. Never send `scope=sync` on a refresh made here.
+- Only `invalid_grant` ends the session. A fault of the network or of the host keeps it, and nothing is
+  sent without a connection, nor by itself when the connection comes back.
+- The calls to `/connect/token` are in `token-endpoint.ts`, outside the generated clients:
+  `expo-auth-session` builds them, and they are sent with a limit that ends them.
+- The sign-in's return is read by the session from React Native's `Linking`. `src/app/+native-intent.ts`
+  gives the router `/sign-in` in its place: never read a code or a `state` in a route.
 
 ## The theme
 
@@ -172,14 +214,14 @@ spends a build of the Free plan's monthly quota.
   environment alone: the script drops those of the shell, so one missing there stops the build.
   `tests/staging-build.test.ts` runs the script against a stand-in for `eas`.
 - The maintainer's steps, once: create the Expo account and project, read its project ID; set
-  `API_BASE_URL`, `IDENTITY_BASE_URL` (plain text, https) and `EAS_PROJECT_ID` in EAS's `preview`
+  `API_BASE_URL`, `IDENTITY_BASE_URL`, `WEB_BASE_URL` (plain text, https) and `EAS_PROJECT_ID` in EAS's `preview`
   environment; run the first staging build interactively from main, so that EAS creates the Android
   keystore. `--non-interactive` stays on `env:exec`, which otherwise pipes the build's output and
   leaves its questions without a terminal:
 
   ```bash
   EAS_PROJECT_ID=<id> pnpm --filter @saas-btp/mobile exec \
-    env -u API_BASE_URL -u IDENTITY_BASE_URL APP_VARIANT=development \
+    env -u API_BASE_URL -u IDENTITY_BASE_URL -u WEB_BASE_URL APP_VARIANT=development \
     eas env:exec --non-interactive preview 'APP_VARIANT=staging eas build --platform android --profile staging'
   ```
 
