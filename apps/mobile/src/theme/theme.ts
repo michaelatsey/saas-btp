@@ -25,11 +25,14 @@ export const COLOUR_KEYS = [
   "muted",
   "muted-foreground",
   "border",
+  "divider",
   "ring",
   "success",
   "success-foreground",
   "warning",
   "warning-foreground",
+  "info",
+  "info-foreground",
 ] as const;
 
 export type ColourKey = (typeof COLOUR_KEYS)[number];

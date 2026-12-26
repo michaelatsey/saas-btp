@@ -12,7 +12,7 @@ export function ConnectionBar() {
   const { colours } = useTheme();
   const connection = CONNECTION[connectionState(useNetInfo().isConnected)];
   return (
-    <View testID="connection-bar" style={[styles.bar, { backgroundColor: colours.background, borderBottomColor: colours.border }]}>
+    <View testID="connection-bar" style={[styles.bar, { backgroundColor: colours.background, borderBottomColor: colours.divider }]}>
       <StatusBadge status={connection} testID="status-connection" live />
       {connection.sentence && <Text style={[styles.sentence, { color: colours.foreground }]}>{connection.sentence}</Text>}
       <StatusBadge status={SYNC.inactive} testID="status-sync" />

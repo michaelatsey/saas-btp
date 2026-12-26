@@ -19,6 +19,8 @@ describe("the theme comes from the registry item", () => {
         expect(source).toBeDefined();
         expect(themes[mode].colours[key]).toBe(formatHex(toRgb(parse(source)!)));
         expect(themes[mode].colours[key]).toMatch(/^#[0-9a-f]{6}$/);
+        // The conversion draws the brand's own value, as the item records it.
+        expect(themes[mode].colours[key]).toBe(item.meta.hex[mode][key]);
       }
     });
   }
@@ -81,6 +83,7 @@ describe("the converted pairs meet rule 2", () => {
         ["primary-foreground", "primary"],
         ["success-foreground", "success"],
         ["warning-foreground", "warning"],
+        ["info-foreground", "info"],
       ];
       for (const [fg, bg] of pairs) {
         expect([fg, bg, wcagContrast(c[fg as keyof typeof c], c[bg as keyof typeof c])]).toEqual([fg, bg, expect.any(Number)]);
@@ -96,6 +99,7 @@ describe("the converted pairs meet rule 2", () => {
       }
       expect(wcagContrast(c["success-foreground"], c.success)).toBeGreaterThanOrEqual(3);
       expect(wcagContrast(c["warning-foreground"], c.warning)).toBeGreaterThanOrEqual(3);
+      expect(wcagContrast(c["info-foreground"], c.info)).toBeGreaterThanOrEqual(3);
     });
   }
 });

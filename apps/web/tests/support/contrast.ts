@@ -29,11 +29,18 @@ const NON_TEXT_TOKENS = [
   "destructive",
   "success",
   "warning",
+  "info",
 ];
 
-// Text drawn on more than its own paired surface.
+/** The tokens that tell a status, each with its `-foreground` and its `-subtle` surface (rule 5). */
+export const STATUSES = ["success", "warning", "destructive", "info"];
+
+// Text drawn on more than its own paired surface. `foreground` on `muted` is a neutral badge.
 const TEXT_ON_SURFACES: Record<string, string[]> = {
+  foreground: ["muted", ...STATUSES.map((status) => `${status}-subtle`)],
   "muted-foreground": ["background", "card", "popover", "muted"],
+  link: ["background", "card", "popover", "muted"],
+  ...Object.fromEntries(STATUSES.map((status) => [status, [`${status}-subtle`]])),
 };
 
 // The sidebar's own boundary and focus tokens, on the sidebar.

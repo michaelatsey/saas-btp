@@ -19,7 +19,7 @@ describe.each(["light", "dark"] as const)("the account's card, %s", (mode) => {
   it.each([
     ["signed-in", "Connecté", "success", false],
     ["signed-out", "Non connecté", "warning", true],
-    ["loading", "Vérification du compte", "warning", false],
+    ["loading", "Vérification du compte", "info", false],
   ] as const)("%s: a colour, an icon and a word", async (account, word, tone, offers) => {
     const onSignIn = await show({ account, ended: false }, mode);
     expect(screen.getByRole("heading", { name: "Votre compte" })).toBeOnTheScreen();

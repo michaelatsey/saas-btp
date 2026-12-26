@@ -11,7 +11,8 @@ export type ThemeItem = {
   name: string;
   type: string;
   cssVars: { theme?: Vars; light: Vars; dark: Vars };
-  meta?: Record<string, unknown>;
+  /** `hex`: the value the brand gives each colour, which the item's oklch() value must give back. */
+  meta: { hex: { light: Vars; dark: Vars } };
 };
 
 export function readThemeItem(path = REGISTRY_PATH): ThemeItem {
