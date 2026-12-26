@@ -19,6 +19,12 @@
     { "class": 5, "patterns": ["SECURITY.md"] },
     { "class": 9, "patterns": ["infra/**"], "$comment": "ADR-ORG-009 §4: every path under infra/, whatever its class" }
   ],
+  "risk_classes": [
+    { "class": 4, "patterns": ["apps/api/openapi/**", "apps/api/database/**", "infra/supabase/**"] },
+    { "class": 2, "patterns": ["Directory.Packages.props", "global.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"] },
+    { "class": 1, "patterns": ["docs/**", "README.md"] }
+  ],
+  "deployments": ["staging", "mobile-staging"],
   "verification": [
     { "paths": ["apps/api/**"], "instructions": "apps/api/CLAUDE.md" },
     { "paths": ["apps/web/**"], "instructions": "apps/web/CLAUDE.md" },
