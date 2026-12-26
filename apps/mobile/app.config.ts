@@ -4,6 +4,7 @@ import "tsx/cjs";
 
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
+import withKeptNewIntent from "./config/keep-new-intent";
 import { resolveAppConfig } from "./config/resolve";
 import { PRODUCT_NAME } from "./src/config/product";
 
@@ -19,7 +20,8 @@ function returnFilter(address: string) {
 // design/registry.json (src/theme/theme.ts).
 export default ({ config }: ConfigContext): ExpoConfig => {
   const resolved = resolveAppConfig(process.env);
-  return {
+  // A return that comes while the application starts is kept by its activity.
+  return withKeptNewIntent({
     ...config,
     // The variant in the launcher's name, in French (rule 7), so a staging and a development build
     // installed side by side are told apart.
@@ -50,5 +52,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(resolved.signInReturnUrl && { signInReturnUrl: resolved.signInReturnUrl }),
       ...(resolved.easProjectId && { eas: { projectId: resolved.easProjectId } }),
     },
-  };
+  });
 };
