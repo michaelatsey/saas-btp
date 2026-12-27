@@ -51,6 +51,10 @@
     }
   },
   "enabledPlugins": {
-    "agent-delivery@atseandco-agents": true
+    "agent-delivery@atseandco-agents": true,
+    "superpowers@claude-plugins-official": false,
+    "ralph-loop@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false,
+    "code-simplifier@claude-plugins-official": false
   }
 }
