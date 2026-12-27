@@ -3,7 +3,7 @@ id: BP-002
 title: Access the platform
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-11-28
+validated_on: 2026-12-27
 issue: 163
 applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-042]
 ---
@@ -512,8 +512,8 @@ stateDiagram-v2
 - **BP002-D4 — Capturing after a session ends offline.** A person whose session expires offline
   keeps capturing on the device. What was captured is sent only once the same person has signed
   in again. Nothing a person captured is ever sent under, nor shown to, another person who signs
-  in on the same device. This holds for a session ended in any way while the device was offline,
-  and agrees with BP001-R6 for a kept founding request.
+  in on the same device. This holds for a session ended in any way while the device was offline.
+  A founding request follows its own rule, BP001-R6.
 - **BP002-D5 — The levels in this process.** Every account holds a confirmed contact from its
   creation (decision BP002-D1) and never loses the last one (rule BP002-R4), so every signed-in
   person meets the confirmed-contact level (INV-ACCESS-11). A signed-in person therefore cannot

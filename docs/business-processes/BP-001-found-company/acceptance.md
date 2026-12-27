@@ -2,7 +2,7 @@
 id: BP-001-acceptance
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-11-11
+validated_on: 2026-12-27
 applies: [BP-001, INV-ACCESS-01, INV-ACCESS-02, INV-ACCESS-03, INV-ACCESS-05, INV-ACCESS-06, INV-ACCESS-07, INV-ACCESS-08, INV-ACCESS-09]
 ---
 
@@ -21,6 +21,16 @@ named in `contract.md`, written after #125.
 - And it holds exactly one workspace, "Siège Abidjan"
 - And the person is its owner and its only member
 - And the person can enter "Siège Abidjan"
+
+**BP001-AC-26 — What a person is shown before founding**
+- Given a signed-in person with no company
+- When they arrive in the web application
+- Then they are invited to found one, and told that, if their company already uses Rocelis, they
+  turn to the person in charge of it instead
+- Given a signed-in person who has a workspace
+- Then opening it is offered first, and founding another company second
+- Given a signed-in person whose companies could not be read
+- Then they are told so, and neither told that they have none nor invited to found one
 
 **BP001-AC-02 — The first workspace is named after the company by default**
 - Given a person describing their company "Kouassi BTP"
@@ -99,9 +109,23 @@ named in `contract.md`, written after #125.
 - Then it is refused and no company exists
 
 **BP001-AC-12 — Abandoning a request**
-- Given a person describing their company
-- When they abandon it
+- Given a person describing their company, with no submission under way nor left without an answer
+- When they abandon it, connected or not
 - Then no company exists from it and the description is gone
+- And they are back where they are invited to found a company, told that the request is abandoned
+
+**BP001-AC-24 — Giving up after a submission without an answer**
+- Given a founding request for "Kouassi BTP" submitted without an answer
+- When the founder abandons it, and the company was founded
+- Then the founder enters "Kouassi BTP"
+- When the founder abandons it, and the company is not found
+- Then the description is gone, and the founder is back where they are invited to found a company
+- And they are told that the company will appear there if it was founded all the same
+- When "Kouassi BTP" is founded after that by the earlier submission
+- Then the founder finds it among their companies
+- And a founding they asked meanwhile, under any name, founds no second company
+- When the founder abandons it, and it cannot be known whether the company exists
+- Then they are told so, and nothing is submitted any more unless they resume the request
 
 ## Repetition and interruption
 
@@ -130,13 +154,20 @@ named in `contract.md`, written after #125.
 - And no second company exists
 
 **BP001-AC-16 — No connection when founding**
-- Given a person who has described their company while offline
+- Given a person describing their company, whose connection is lost while the page is open
 - When they ask to found it
 - Then they are told the founding will happen once connected
-- When they close the application and open it again, still offline
-- Then their description is still there
+- And their description is still there
+- When the page, still open, goes out of view and is looked at again, still offline
+- Then the names are not shown until the platform has confirmed that the same person is signed in
 - When the connection returns
-- Then the company is founded exactly once
+- Then the names are shown again, and the company is founded exactly once, without another gesture
+- Given the same request, whose page is closed before the platform received it
+- When the person opens the founding page again, connected
+- Then no company exists from it, and they type the name again
+- Given a request that the platform received and founded, whose page was closed before the answer
+- When the person comes back, connected
+- Then they find the company that was founded
 
 **BP001-AC-17 — A failure leaves nothing behind**
 - Given a founding that fails before it completes
@@ -146,11 +177,29 @@ named in `contract.md`, written after #125.
 - And submitting the same request again founds the company
 
 **BP001-AC-18 — A kept request stays with its author**
-- Given a request kept offline on a shared phone by a first person
-- When a second person signs in on that phone and the connection returns
-- Then the request is not submitted and the second person does not see it
+- Given a request kept in an open page, on a shared phone, by a first person
+- When a second person signs in on that phone
+- Then the request is not submitted, and the page stops showing its names as soon as it notices,
+  which can wait for the connection when the page stayed in view
+- And no answer to the first person's request is shown to the second person
 - When the first person signs in again
-- Then the request is submitted and the first person is the founder
+- Then their description is gone, or, when that page noticed neither the sign-out nor the second
+  person, whether it was in view or not, still there for them only
+- And they find the company if the platform had founded it
+- Given a request kept in an open page by a person who signs out
+- Then the description is gone, or, when that page did not notice, hidden from everyone but its author
+
+**BP001-AC-25 — One founding at a time**
+- Given a person with no company, who opens the founding page twice
+- When they found "Kouassi BTP" from one page and "Kouassi Maintenance" from the other
+- Then exactly one company exists
+- And the page whose name was not founded says which company exists and which name was not founded
+- And it offers to found another company
+- Given a person whose company was founded by a request they believed lost
+- When they ask to found a company, from a page that did not show it
+- Then they are shown that company before any description
+- When they then choose to found another company
+- Then a second company is founded only from that choice
 
 ## Isolation
 
@@ -167,9 +216,15 @@ named in `contract.md`, written after #125.
 
 **BP001-AC-21 — A request cannot claim someone else's company**
 - Given "Kouassi BTP" founded by one person
-- When another person submits a founding request whose company reference is that of "Kouassi BTP"
+- When another person submits a founding request whose company reference is that of "Kouassi BTP",
+  the platform having given them that reference, or the request not coming from the founding page
 - Then it is refused, telling them only that the reference is in use
 - And nothing about "Kouassi BTP" is revealed to them
 - And "Kouassi BTP" is unchanged
 - And when their request is submitted again with a new reference, their own company is founded
 - And the same holds for a person who belongs to "Kouassi BTP" without owning it
+- Given the founding page, where the platform gives each founder their reference (BP001-R8)
+- When a request is sent from it with a reference that is neither one given to that person nor a
+  company of theirs
+- Then it is refused, with the same answer whether or not that reference identifies a company
+- And nothing is founded, and it is not submitted again by itself
