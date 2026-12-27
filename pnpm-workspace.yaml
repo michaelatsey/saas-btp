@@ -37,3 +37,8 @@ packageExtensions:
         optional: true
       react-native-worklets:
         optional: true
+
+# next-devtools-mcp 0.4.2 fixes the MCP SDK at 1.25.2, which has five high and two moderate advisories,
+# all patched by 1.32.0 (#568). Remove this entry once the package itself depends on 1.32.0 or later.
+overrides:
+  "next-devtools-mcp>@modelcontextprotocol/sdk": 1.32.3
