@@ -24,8 +24,10 @@ yourself before you review:
 
 1. `CLAUDE.md` at the repository root: its Working rules and Conventions sections apply to
    what you review, and its Navigation table lists where every convention lives.
-2. From that table, the files that bear on the artifact under review, at least
-   `.claude-context/context/decisions/decisions-index.md`.
+2. From that table, the files that bear on the artifact under review. For the decisions, list
+   them all first, `cut -c1-160 .claude-context/context/decisions/decisions-index.md`, then
+   print with `grep` the whole rows of those that may bear on it, with their status. Do not
+   print that index whole.
 3. An ADR or a convention you cite: read it, do not rely on its title in the index. A
    decision you cite is an active one, as `issues-convention.md` section 12 defines it.
 
