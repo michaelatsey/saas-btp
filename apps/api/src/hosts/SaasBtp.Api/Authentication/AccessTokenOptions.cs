@@ -1,7 +1,7 @@
 namespace SaasBtp.Api.Authentication;
 
 /// <summary>
-/// What the host needs to validate the provider's access tokens, configuration of each
+/// What the host needs to validate the identity host's access tokens, configuration of each
 /// environment and not secrets (ADR-ARCH-038 decision 8): environment variables
 /// <c>AccessToken__Issuer</c>, <c>AccessToken__Audience</c> and <c>AccessToken__JwksUri</c>.
 /// </summary>
@@ -24,15 +24,21 @@ internal sealed class AccessTokenOptions
 {
     public const string Section = "AccessToken";
 
-    /// <summary>The <c>iss</c> a token must carry: <c>https://&lt;project-ref&gt;.supabase.co/auth/v1</c>.</summary>
+    /// <summary>The one audience the API accepts, and the only value of <see cref="Audience"/> (ADR-ARCH-043 decision 1).</summary>
+    public const string ApiAudience = "saasbtp-api";
+
+    /// <summary>
+    /// The <c>iss</c> a token must carry, compared exactly: the identity host's issuer as its discovery
+    /// document states it, trailing slash included.
+    /// </summary>
     public string Issuer { get; set; } = "";
 
-    /// <summary>The <c>aud</c> a token must carry: <c>authenticated</c>.</summary>
+    /// <summary>The <c>aud</c> a token must carry, alone: <see cref="ApiAudience"/>.</summary>
     public string Audience { get; set; } = "";
 
     /// <summary>
-    /// The JWKS address, read directly rather than through a discovery document (decision 2):
-    /// <c>https://&lt;project-ref&gt;.supabase.co/auth/v1/.well-known/jwks.json</c>.
+    /// The JWKS address, read directly rather than through a discovery document (ADR-ARCH-038 decision 2): the
+    /// <c>jwks_uri</c> of the identity host's discovery document.
     /// </summary>
     public string JwksUri { get; set; } = "";
 

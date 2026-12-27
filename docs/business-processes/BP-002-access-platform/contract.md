@@ -4,7 +4,7 @@ status: validated
 validated_by: michaelatsey
 validated_on: 2026-12-07
 issue: 249
-applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, ADR-ARCH-085, ADR-ARCH-086, ADR-ARCH-087, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-10, INV-ACCESS-11, ADR-ARCH-018, ADR-ARCH-019, ADR-ARCH-020, ADR-ARCH-021, ADR-ARCH-025, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-042, ADR-ARCH-043, ADR-ARCH-044, ADR-ARCH-045, ADR-ARCH-046, ADR-ARCH-047, ADR-ARCH-048, ADR-ARCH-049, ADR-ARCH-050, ADR-ARCH-051, ADR-ARCH-052, ADR-ARCH-053, ADR-ARCH-054, ADR-ARCH-055, ADR-ARCH-056, ADR-ARCH-057, ADR-ARCH-059, ADR-ARCH-061, ADR-ARCH-064, ADR-ARCH-072, ADR-ARCH-076, ADR-ARCH-077, ADR-ARCH-078, ADR-ARCH-079, ADR-ARCH-080, ADR-ARCH-081, ADR-ARCH-084, ADR-ARCH-085, ADR-ARCH-086, ADR-ARCH-087, ADR-ARCH-089, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-002 — Contract
@@ -207,7 +207,8 @@ the scheduler revokes it once its code has expired.
 (ADR-ARCH-044 decisions 3 and 4). With `scope=identity`: an access token whose only audience is
 `saasbtp-identity`; with `scope=sync`, for the field application only, the sync audience
 (ADR-ARCH-059 decision 9); otherwise `saasbtp-api` (ADR-ARCH-057 decision 2). Refused
-(`invalid_grant`) for an ended or expired session or an account that no longer exists.
+(`invalid_grant`) for an ended or expired session or an account that no longer exists. No access
+token outlives its session's 30 days, so `expires_in` is shorter in their last minutes (ADR-ARCH-089).
 
 **Discovery and keys** — `/.well-known/openid-configuration`, `/.well-known/jwks` (ADR-ARCH-043
 decision 1.2).
@@ -838,6 +839,7 @@ Every decision this contract cites, and where it is:
 - ADR-ARCH-085: `.claude-context/context/decisions/architecture/ADR-ARCH-085-deploy-the-identity-host-to-staging.md`
 - ADR-ARCH-086: `.claude-context/context/decisions/architecture/ADR-ARCH-086-the-browsers-address-through-the-bff.md`
 - ADR-ARCH-087: `.claude-context/context/decisions/architecture/ADR-ARCH-087-deploy-the-web-application-to-staging.md`
+- ADR-ARCH-089: `.claude-context/context/decisions/architecture/ADR-ARCH-089-access-token-ends-with-its-session.md`
 - An issue, `#<number>`: `https://github.com/michaelatsey/saas-btp/issues/<number>`
 - `naming.md`, `sql.md`: `.claude-context/context/architecture/conventions/`
 - `issues-convention.md`: `.claude-context/context/product/issues-convention.md`

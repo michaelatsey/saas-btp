@@ -58,6 +58,11 @@ public sealed class FoundCompanyScenarioTests(FoundingDatabase database) : IClas
     [InlineData("unknown key")]
     [InlineData("another issuer")]
     [InlineData("another audience")]
+    [InlineData("the identity host's audience")]
+    [InlineData("two audiences")]
+    [InlineData("another type")]
+    [InlineData("no sid")]
+    [InlineData("sid not a UUID")]
     [InlineData("no exp")]
     [InlineData("no iat")]
     [InlineData("lifetime over one hour")]
@@ -77,8 +82,13 @@ public sealed class FoundCompanyScenarioTests(FoundingDatabase database) : IClas
             "HS256" => (TestTokens.Hs256(claims), "SecurityTokenSignatureKeyNotFoundException"),
             "bad signature" => (TestTokens.Sign(claims, impostor), "SecurityTokenInvalidSignatureException"),
             "unknown key" => (TestTokens.Sign(claims, unknown), "SecurityTokenSignatureKeyNotFoundException"),
-            "another issuer" => (Sign(With(claims, "iss", "https://another-issuer.test/auth/v1")), "SecurityTokenInvalidIssuerException"),
+            "another issuer" => (Sign(With(claims, "iss", "https://another-issuer.test/")), "SecurityTokenInvalidIssuerException"),
             "another audience" => (Sign(With(claims, "aud", "anon")), "SecurityTokenInvalidAudienceException"),
+            "the identity host's audience" => (Sign(With(claims, "aud", TestTokens.IdentityAudience)), "SecurityTokenInvalidAudienceException"),
+            "two audiences" => (Sign(With(claims, "aud", new[] { TestTokens.Audience, TestTokens.IdentityAudience })), "more than one audience"),
+            "another type" => (TestTokens.Sign(claims, _key, "JWT"), "SecurityTokenInvalidTypeException"),
+            "no sid" => (Sign(Without(claims, "sid")), "sid not a UUID"),
+            "sid not a UUID" => (Sign(With(claims, "sid", "not-a-uuid")), "sid not a UUID"),
             "no exp" => (Sign(Without(claims, "exp")), "SecurityTokenNoExpirationException"),
             "no iat" => (Sign(Without(claims, "iat")), "no iat"),
             "lifetime over one hour" => (Sign(With(claims, "exp", (long)claims["iat"] + 7200)), "lifetime over one hour"),
@@ -306,11 +316,11 @@ public sealed class FoundCompanyScenarioTests(FoundingDatabase database) : IClas
         using var warmUp = await api.PostAsync(Body(Guid.CreateVersion7(), "Kouassi BTP", "Siège"), Sign(Claims(confirmed: true)));
         Assert.Equal(HttpStatusCode.Created, warmUp.StatusCode);
 
-        var claims = Claims(confirmed: true);
+        var claims = database.Open(Claims(confirmed: true));
         claims["iat"] = TestTokens.Ceiling(DateTimeOffset.UtcNow) - 89;
         claims["exp"] = (long)claims["iat"] + 3600;
         var reference = Guid.CreateVersion7();
-        using var response = await api.PostAsync(Body(reference, "Kouassi BTP", "Siège"), Sign(claims));
+        using var response = await api.PostAsync(Body(reference, "Kouassi BTP", "Siège"), TestTokens.Sign(claims, _key));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal(1L, await database.OrganizationsAsync(reference));
@@ -564,7 +574,8 @@ public sealed class FoundCompanyScenarioTests(FoundingDatabase database) : IClas
         return [.. problem.RootElement.GetProperty("errors").EnumerateObject().Select(field => field.Name)];
     }
 
-    private string Sign(Dictionary<string, object> claims) => TestTokens.Sign(claims, _key);
+    /// <summary>Signs <paramref name="claims"/>, their session open.</summary>
+    private string Sign(Dictionary<string, object> claims) => database.Sign(claims, _key);
 
     /// <summary>
     /// The API on a test server; <paramref name="services"/>, when given, runs on the host's service

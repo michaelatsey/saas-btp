@@ -37,6 +37,7 @@ internal sealed class AccessQueries(
     /// are listed.
     /// </remarks>
     /// <exception cref="MicroKit.Persistence.Abstractions.PersistenceException">A database failure.</exception>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
     public Task<IReadOnlyList<EnterableWorkspace>> ListEnterableWorkspacesAsync(CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(
             static (sql, ct) => sql.SqlQueryAsync<EnterableWorkspace>(
@@ -48,7 +49,7 @@ internal sealed class AccessQueries(
                 """,
                 ct),
             sql,
-            cancellationToken);
+            cancellationToken).OrSessionEnded();
 
     /// <remarks>
     /// Read by identifier alone: the organizations' select policy hides every organization the subject
@@ -56,9 +57,10 @@ internal sealed class AccessQueries(
     /// here is changed.
     /// </remarks>
     /// <exception cref="MicroKit.Persistence.Abstractions.PersistenceException">A database failure.</exception>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
     public Task<Organization?> FindVisibleOrganizationAsync(OrganizationId id, CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(
             static (state, ct) => state.Organizations.AsNoTracking().SingleOrDefaultAsync(organization => organization.Id == state.Id, ct),
             (Organizations: context.Set<Organization>(), Id: id),
-            cancellationToken);
+            cancellationToken).OrSessionEnded();
 }

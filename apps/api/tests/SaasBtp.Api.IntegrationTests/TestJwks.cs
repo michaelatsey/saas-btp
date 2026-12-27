@@ -14,7 +14,7 @@ namespace SaasBtp.Api.IntegrationTests;
 internal sealed class TestJwks
 {
     /// <summary>An https address, so that the host's https rule holds in the tests too.</summary>
-    public const string Address = "https://jwks.test/auth/v1/.well-known/jwks.json";
+    public const string Address = "https://id.issuer.test/.well-known/jwks";
 
     /// <summary>The name of the host's JWKS client, whose primary handler the tests replace.</summary>
     public const string ClientName = "Jwks";
@@ -104,8 +104,8 @@ internal sealed class TestKey : IDisposable
         new(new ECDsaSecurityKey(_key) { KeyId = KeyId }, SecurityAlgorithms.EcdsaSha256);
 
     /// <summary>
-    /// The public key as the provider publishes it (Supabase, "JSON Web Token (JWT)", read
-    /// 2026-11-21): <c>kid</c>, <c>alg</c>, <c>kty</c>, <c>key_ops</c> and the public key fields.
+    /// The public key as the identity host publishes it (OpenIddict 7.9.0): <c>kid</c>, <c>use</c>,
+    /// <c>kty</c>, <c>alg</c> and the public key fields.
     /// </summary>
     public Dictionary<string, object> PublicJwk()
     {
@@ -116,7 +116,7 @@ internal sealed class TestKey : IDisposable
             ["kid"] = KeyId,
             ["alg"] = SecurityAlgorithms.EcdsaSha256,
             ["kty"] = "EC",
-            ["key_ops"] = new[] { "verify" },
+            ["use"] = "sig",
             ["crv"] = "P-256",
             ["x"] = Base64UrlEncoder.Encode(parameters.Q.X),
             ["y"] = Base64UrlEncoder.Encode(parameters.Q.Y),

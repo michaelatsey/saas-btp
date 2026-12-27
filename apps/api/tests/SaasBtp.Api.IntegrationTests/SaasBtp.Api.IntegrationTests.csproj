@@ -24,11 +24,17 @@
     <ProjectReference Include="../../../../libraries/MicroKit.Persistence/src/MicroKit.Persistence.EntityFrameworkCore.PostgreSql/MicroKit.Persistence.EntityFrameworkCore.PostgreSql.csproj" />
     <!-- A database migrated by the runner, for the founding's host tests (ADR-ARCH-034 §6). -->
     <ProjectReference Include="../SaasBtp.Testing/SaasBtp.Testing.csproj" />
+    <!-- The recovery's effect, which races the founding (BP002-AC-50): the Identity module's own scheduler. -->
+    <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
+    <!-- The identity host, run as its own process from its own output (BP002-AC-36, BP002-AC-61): built
+         first, never referenced, since its Program would be a second one. -->
+    <ProjectReference Include="../../src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="../PostgresImage.cs" Link="PostgresImage.cs" />
     <AssemblyMetadata Include="OpenApiDocumentPath" Value="$(MSBuildProjectDirectory)/../../openapi/v1.json" />
+    <AssemblyMetadata Include="IdentityHostPath" Value="$(MSBuildProjectDirectory)/../../src/hosts/SaasBtp.Identity/bin/$(Configuration)/$(TargetFramework)/SaasBtp.Identity.dll" />
     <Using Include="Xunit" />
   </ItemGroup>
 

@@ -59,6 +59,13 @@ public static class AccessModule
     /// (ADR-ARCH-038): the module registers none. It registers no HTTP client either, so nothing it
     /// does can write to the identity provider (contract.md §4).
     /// </para>
+    /// <para>
+    /// The session port, <see cref="IUnitOfWorkSession"/>, and the re-check, <see cref="SessionRecheckOptions"/>,
+    /// are the host's too: every unit of work takes its account's shared lock and re-checks its session first
+    /// (ADR-ARCH-054 decision 4). The re-check is read here, from the service collection: the host registers it
+    /// as an instance, before it calls this method. Without one, the module still registers, and each of its
+    /// units of work fails before any statement of its own.
+    /// </para>
     /// </remarks>
     /// <param name="services">The host's service collection.</param>
     /// <param name="configuration">The host's configuration.</param>
@@ -103,7 +110,7 @@ public static class AccessModule
     private static void AddPersistence(this IServiceCollection services, string connectionString)
     {
         services.AddMicroKitPersistence(persistence => persistence.AddEntityFrameworkCore()
-            .UsePostgreSQL<AccessDbContext>(connectionString)
+            .UsePostgreSQL<AccessDbContext>(connectionString, sessionRecheck: SessionRecheck.Of(services))
             .AddUnitOfWork<AccessDbContext>());
 
         services.AddScoped<IProfileRepository, ProfileRepository>();

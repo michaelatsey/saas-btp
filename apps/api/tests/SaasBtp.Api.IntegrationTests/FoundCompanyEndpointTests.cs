@@ -335,15 +335,15 @@ public sealed class FoundCompanyEndpointTests(FoundingDatabase database) : IClas
     }
 
     /// <summary>
-    /// Any other failure (contract.md §2): the API pointed at a database it cannot reach, a Unix socket
-    /// directory that does not exist, answers 500 with no body, logged with its class.
+    /// Any other failure (contract.md §2): a founding whose own statement the database refuses, the request's
+    /// session having been read, answers 500 with no body, logged with its class.
     /// </summary>
     [Fact]
     public async Task AFailureIsAnswered500WithNoBodyAndLoggedWithItsClass()
     {
-        var factory = new ApiFactory(UnreachableDatabase(), _logs) { Jwks = new TestJwks(_key) };
-        await using var api = new FoundingApi(factory, factory);
+        await using var api = Start();
         var reference = Guid.CreateVersion7();
+        await using var failure = await database.FailCommitOfAsync(reference);
 
         using var failed = await api.PostAsync(Body(reference, "Kouassi BTP", "Siège"), Sign(Claims(confirmed: true)));
 
@@ -411,14 +411,8 @@ public sealed class FoundCompanyEndpointTests(FoundingDatabase database) : IClas
         return problem.RootElement.GetProperty("errors").Clone();
     }
 
-    /// <summary>
-    /// A connection string to a Unix socket in a directory that does not exist: no process can serve
-    /// it, so the connection fails at once, whatever runs beside the test.
-    /// </summary>
-    private static string UnreachableDatabase() =>
-        $"Host={System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"no-database-{Guid.NewGuid():N}")};Database=postgres;Username=saasbtp_api;Password=unused;Timeout=2";
-
-    private string Sign(Dictionary<string, object> claims) => TestTokens.Sign(claims, _key);
+    /// <summary>Signs <paramref name="claims"/>, their session open.</summary>
+    private string Sign(Dictionary<string, object> claims) => database.Sign(claims, _key);
 
     private FoundingApi Start(bool faultyBody = false)
     {
@@ -537,6 +531,26 @@ public sealed class FoundingDatabase : IAsyncLifetime
 
     /// <summary>The connection string of <c>saasbtp_api</c>, the API's role.</summary>
     internal string Api => Database.ApiConnectionString;
+
+    /// <summary>The connection string of <c>saasbtp_identity</c>, the identity host's role.</summary>
+    internal string Identity => Database.IdentityConnectionString;
+
+    /// <summary>The container's superuser, for setup and observation only.</summary>
+    internal string Superuser => Database.SuperuserConnectionString;
+
+    /// <summary>Opens the session of <paramref name="claims"/>, for a test that then sets their dates and signs them at once.</summary>
+    internal Dictionary<string, object> Open(Dictionary<string, object> claims)
+    {
+        Sessions.Open(Superuser, claims);
+        return claims;
+    }
+
+    /// <summary>Opens the session of <paramref name="claims"/>, then signs them.</summary>
+    internal string Sign(Dictionary<string, object> claims, TestKey key)
+    {
+        Sessions.Open(Superuser, claims);
+        return TestTokens.Sign(claims, key);
+    }
 
     public async ValueTask InitializeAsync() =>
         _migrated = await MigratedDatabase.StartAsync(TestContext.Current.CancellationToken);

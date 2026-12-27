@@ -15,8 +15,8 @@ namespace SaasBtp.Access.Adapters.IntegrationTests;
 
 /// <summary>
 /// The Access module as <c>AddAccessModule</c> registers it, connected as <c>saasbtp_api</c> to the
-/// migrated database, with what a host provides around it: the subject port, a clock fixed at
-/// <see cref="Now"/>, and a log that records the commands EF Core executes.
+/// migrated database, with what a host provides around it: the subject port, the session port and its
+/// re-check, which accepts every session (<see cref="TestSession"/>), a clock fixed at <see cref="Now"/>, and a log that records the commands EF Core executes.
 /// </summary>
 internal sealed class ModuleServices : IAsyncDisposable
 {
@@ -51,6 +51,7 @@ internal sealed class ModuleServices : IAsyncDisposable
         services.AddLogging(logging => logging.AddProvider(commands));
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
         services.AddSingleton<IUnitOfWorkSubject>(subject);
+        services.AddSession(TestSession.Active);
         services.AddAccessModule(Configuration(connectionString));
         configure?.Invoke(services);
 
@@ -73,6 +74,34 @@ internal sealed class ModuleServices : IAsyncDisposable
 internal sealed class TestSubject : IUnitOfWorkSubject
 {
     public Guid? Current { get; set; }
+}
+
+/// <summary>
+/// The session port and the re-check a host registers before the module (ADR-ARCH-054 decision 4). The
+/// statements stand in for <c>identity.session_is_active</c>, which the API host's tests run on real sessions.
+/// </summary>
+internal sealed class TestSession : IUnitOfWorkSession
+{
+    /// <summary>A re-check that finds every session active.</summary>
+    public const string Active = "select @session is not null";
+
+    /// <summary>A re-check that finds every session ended.</summary>
+    public const string Ended = "select @session is null";
+
+    public Guid? Current { get; } = Guid.NewGuid();
+}
+
+internal static class TestSessionExtensions
+{
+    /// <summary>Registers the session port, and the re-check <paramref name="checkSql"/> unless it is null.</summary>
+    public static void AddSession(this IServiceCollection services, string? checkSql)
+    {
+        services.AddSingleton<IUnitOfWorkSession, TestSession>();
+        if (checkSql is not null)
+        {
+            services.AddSingleton(new SessionRecheckOptions { CheckSql = checkSql });
+        }
+    }
 }
 
 /// <summary>Records the text of every command EF Core reports as executed.</summary>

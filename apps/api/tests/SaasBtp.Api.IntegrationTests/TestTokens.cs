@@ -12,9 +12,17 @@ namespace SaasBtp.Api.IntegrationTests;
 /// </summary>
 internal static class TestTokens
 {
-    public const string Issuer = "https://issuer.test/auth/v1";
+    /// <summary>The identity host's issuer as its discovery document states it, trailing slash included.</summary>
+    public const string Issuer = "https://id.issuer.test/";
 
-    public const string Audience = "authenticated";
+    /// <summary>The API's audience (ADR-ARCH-044 decision 2).</summary>
+    public const string Audience = "saasbtp-api";
+
+    /// <summary>The audience of the identity host's own endpoints, which the API refuses.</summary>
+    public const string IdentityAudience = "saasbtp-identity";
+
+    /// <summary>The <c>typ</c> of the identity host's access tokens (RFC 9068).</summary>
+    public const string AccessTokenType = "at+jwt";
 
     /// <summary>The current time in whole seconds, rounded down: a token built from it is at least as old as stated.</summary>
     public static long Floor(DateTimeOffset now) => now.ToUnixTimeSeconds();
@@ -23,7 +31,10 @@ internal static class TestTokens
     public static long Ceiling(DateTimeOffset now) =>
         now.ToUnixTimeMilliseconds() % 1000 == 0 ? now.ToUnixTimeSeconds() : now.ToUnixTimeSeconds() + 1;
 
-    /// <summary>The claims of a valid user access token, issued now, for one hour.</summary>
+    /// <summary>
+    /// The claims of an access token of the identity host, issued now for its 10 minutes, of a session no
+    /// database holds yet: <see cref="Sessions"/> opens it.
+    /// </summary>
     public static Dictionary<string, object> Claims()
     {
         var issuedAt = Floor(DateTimeOffset.UtcNow);
@@ -33,23 +44,24 @@ internal static class TestTokens
             ["iss"] = Issuer,
             ["aud"] = Audience,
             ["sub"] = Guid.NewGuid().ToString("D"),
+            ["sid"] = Guid.NewGuid().ToString("D"),
             ["iat"] = issuedAt,
-            ["exp"] = issuedAt + 3600,
-            ["role"] = "authenticated",
-            ["is_anonymous"] = false,
+            ["exp"] = issuedAt + 600,
         };
     }
 
     public static string Sign(TestKey key) => Sign(Claims(), key.SigningCredentials);
 
-    public static string Sign(Dictionary<string, object> claims, TestKey key) => Sign(claims, key.SigningCredentials);
+    public static string Sign(Dictionary<string, object> claims, TestKey key, string type = AccessTokenType) =>
+        Sign(claims, key.SigningCredentials, type);
 
-    public static string Sign(Dictionary<string, object> claims, SigningCredentials credentials) =>
-        new JsonWebTokenHandler().CreateToken(JsonSerializer.Serialize(claims), credentials);
+    public static string Sign(Dictionary<string, object> claims, SigningCredentials credentials, string type = AccessTokenType) =>
+        new JsonWebTokenHandler().CreateToken(
+            JsonSerializer.Serialize(claims), credentials, new Dictionary<string, object> { ["typ"] = type });
 
     /// <summary>A token with <c>alg</c> <c>none</c> and an empty signature.</summary>
     public static string Unsigned(Dictionary<string, object> claims) =>
-        $"{Encode("""{"alg":"none","typ":"JWT"}""")}.{Encode(JsonSerializer.Serialize(claims))}.";
+        $"{Encode("""{"alg":"none","typ":"at+jwt"}""")}.{Encode(JsonSerializer.Serialize(claims))}.";
 
     /// <summary>A token signed with a shared secret, HS256.</summary>
     public static string Hs256(Dictionary<string, object> claims) =>

@@ -23,8 +23,10 @@ internal sealed class TestEndpoints : IStartupFilter
     public const string Recent = "/test/recent";
     public const string Subject = "/test/subject";
     public const string AnonymousSubject = "/test/anonymous-subject";
+    public const string Session = "/test/session";
+    public const string AnonymousSession = "/test/anonymous-session";
 
-    /// <summary>What the subject endpoints answer when the port returns no subject.</summary>
+    /// <summary>What the subject endpoints answer when the port returns nothing.</summary>
     public const string NoSubject = "none";
 
     private const string EndpointRouteBuilderKey = "__EndpointRouteBuilder";
@@ -47,6 +49,8 @@ internal sealed class TestEndpoints : IStartupFilter
 
         routes.MapGet(Subject, CurrentSubject);
         routes.MapGet(AnonymousSubject, CurrentSubject).AllowAnonymous();
+        routes.MapGet(Session, CurrentSession);
+        routes.MapGet(AnonymousSession, CurrentSession).AllowAnonymous();
     };
 
     // The port is resolved explicitly, so that a host without it answers this endpoint only, not
@@ -54,5 +58,10 @@ internal sealed class TestEndpoints : IStartupFilter
     private static string CurrentSubject(HttpContext context) =>
         context.RequestServices.GetService(typeof(IUnitOfWorkSubject)) is IUnitOfWorkSubject subject
             ? subject.Current?.ToString("D") ?? NoSubject
+            : "no port registered";
+
+    private static string CurrentSession(HttpContext context) =>
+        context.RequestServices.GetService(typeof(IUnitOfWorkSession)) is IUnitOfWorkSession session
+            ? session.Current?.ToString("D") ?? NoSubject
             : "no port registered";
 }

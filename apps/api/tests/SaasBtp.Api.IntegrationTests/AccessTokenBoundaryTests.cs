@@ -12,7 +12,7 @@ namespace SaasBtp.Api.IntegrationTests;
 /// the current second, so that it is at least as old as stated. A warm-up request first fetches
 /// the keys and compiles the pipeline, so that the measured request is short.
 /// </remarks>
-public sealed class AccessTokenBoundaryTests : IDisposable
+public sealed class AccessTokenBoundaryTests(SessionDatabase database) : IDisposable
 {
     private readonly TestKey _key = new("published");
 
@@ -21,7 +21,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
     {
         await using var api = await WarmApiAsync();
 
-        var claims = TestTokens.Claims();
+        var claims = database.Open(TestTokens.Claims());
         claims["exp"] = TestTokens.Ceiling(DateTimeOffset.UtcNow) - 29;
         claims["iat"] = (long)claims["exp"] - 600;
 
@@ -34,7 +34,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
         using var logs = new CapturedLogs();
         await using var api = await WarmApiAsync(logs);
 
-        var claims = TestTokens.Claims();
+        var claims = database.Open(TestTokens.Claims());
         claims["exp"] = TestTokens.Floor(DateTimeOffset.UtcNow) - 31;
         claims["iat"] = (long)claims["exp"] - 600;
         var token = TestTokens.Sign(claims, _key);
@@ -53,7 +53,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
         var claims = TestTokens.Claims();
         claims["exp"] = (long)claims["iat"] + 3600;
 
-        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, TestTokens.Sign(claims, _key)));
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, database.Sign(claims, _key)));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
 
         var claims = TestTokens.Claims();
         claims["exp"] = (long)claims["iat"] + 3601;
-        var token = TestTokens.Sign(claims, _key);
+        var token = database.Sign(claims, _key);
 
         using var response = await api.GetAsync(TestEndpoints.Protected, token);
 
@@ -77,7 +77,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
     {
         await using var api = await WarmApiAsync();
 
-        var claims = TestTokens.Claims();
+        var claims = database.Open(TestTokens.Claims());
         claims["iat"] = TestTokens.Ceiling(DateTimeOffset.UtcNow) - 89;
         claims["exp"] = (long)claims["iat"] + 3600;
 
@@ -90,7 +90,7 @@ public sealed class AccessTokenBoundaryTests : IDisposable
         using var logs = new CapturedLogs();
         await using var api = await WarmApiAsync(logs);
 
-        var claims = TestTokens.Claims();
+        var claims = database.Open(TestTokens.Claims());
         claims["iat"] = TestTokens.Floor(DateTimeOffset.UtcNow) - 91;
         claims["exp"] = (long)claims["iat"] + 3600;
         var token = TestTokens.Sign(claims, _key);
@@ -118,8 +118,8 @@ public sealed class AccessTokenBoundaryTests : IDisposable
     /// <summary>An API whose keys are fetched and whose pipeline has served one request; its logs start empty.</summary>
     private async Task<Api> WarmApiAsync(CapturedLogs? logs = null)
     {
-        var api = new Api(_key, logs);
-        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Recent, TestTokens.Sign(_key)));
+        var api = new Api(_key, logs, database.Api);
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Recent, database.Sign(TestTokens.Claims(), _key)));
         logs?.Clear();
 
         return api;

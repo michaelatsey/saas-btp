@@ -91,6 +91,7 @@ internal sealed class FoundingStore(
     /// exception raised inside the transaction propagates as it is. In both cases the transaction is
     /// rolled back and nothing was committed.
     /// </exception>
+    /// <exception cref="SessionEndedException">The founder's session has ended: nothing was committed.</exception>
     public async Task<FoundingAttempt> FoundAsync(
         OrganizationId reference,
         OrganizationName organizationName,
@@ -105,7 +106,7 @@ internal sealed class FoundingStore(
                 var founded = await unitOfWork.ExecuteAsync(
                     static (state, ct) => state.Founding.FoundInTransactionAsync(state.Reference, state.OrganizationName, state.WorkspaceName, state.Founder, ct),
                     (Founding: this, Reference: reference, OrganizationName: organizationName, WorkspaceName: workspaceName, Founder: founder),
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken).OrSessionEnded().ConfigureAwait(false);
                 return new FoundingAttempt.Founded(founded);
             }
             catch (PersistenceException failure) when (IsUniqueViolation(failure, OrganizationKey))
@@ -125,11 +126,12 @@ internal sealed class FoundingStore(
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organization, or <see langword="null"/>.</returns>
     /// <exception cref="PersistenceException">A database failure.</exception>
+    /// <exception cref="SessionEndedException">The owner's session has ended.</exception>
     public Task<Organization?> FindOwnedAsync(OrganizationId reference, UserId owner, CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(
             static async (state, ct) => await state.Organizations.FindCurrentlyOwnedByAsync(state.Reference, state.Owner, ct).ConfigureAwait(false),
             (Organizations: organizations, Reference: reference, Owner: owner),
-            cancellationToken);
+            cancellationToken).OrSessionEnded();
 
     /// <summary>Whether <paramref name="failure"/> comes from a unique violation (23505) of <paramref name="constraint"/>.</summary>
     private static bool IsUniqueViolation(PersistenceException failure, string constraint)

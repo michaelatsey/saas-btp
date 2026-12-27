@@ -23,8 +23,9 @@ builder.Services.AddHealthChecks()
         tags: [DatabaseHealthCheck.ReadinessTag],
         timeout: DatabaseHealthCheck.Timeout);
 
-// The provider's access token authenticates every request; the anonymous endpoints say so
-// (ADR-ARCH-038 decisions 1 to 4 and 6). It also gives each transaction its subject.
+// The identity host's access token authenticates every request, its session read each time; the anonymous
+// endpoints say so (ADR-ARCH-043 decisions 1 and 2). It also gives each transaction its subject, and the
+// session it re-checks: before the modules, which read that re-check as they register (AddAccessModule).
 builder.Services.AddAccessTokenAuthentication(builder.Configuration);
 
 // Every module under apps/api/src/modules/ but Identity, which only the identity host calls
