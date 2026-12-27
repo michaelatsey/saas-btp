@@ -14,12 +14,14 @@ internal interface IAccessQueries
     /// <summary>The workspaces for which <c>access.may_act_in</c> is true for the subject, with no filter and no pagination.</summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The workspaces, ordered by name, then identifier.</returns>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
     Task<IReadOnlyList<EnterableWorkspace>> ListEnterableWorkspacesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>The organization <paramref name="id"/> identifies, when the select policies let the subject see it.</summary>
     /// <param name="id">The organization's identifier.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organization, or <see langword="null"/> whether it is hidden or does not exist.</returns>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
     Task<Organization?> FindVisibleOrganizationAsync(OrganizationId id, CancellationToken cancellationToken = default);
 }
 

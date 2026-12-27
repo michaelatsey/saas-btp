@@ -15,8 +15,9 @@ namespace SaasBtp.Identity.Authentication;
 /// </para>
 /// <para>
 /// The 30 days are the server's refresh token lifetime, counted from the authorization's creation, the
-/// sign-in, as the module counts them for the refresh tokens. An access token refreshed just before they end
-/// outlives them by up to its own 10 minutes, so its expiry does not say that the session has not ended.
+/// sign-in, as the module counts them for the refresh tokens. No access token expires after them
+/// (ADR-ARCH-089), but its expiry is checked with a clock skew: this read refuses the session as soon as they
+/// have passed.
 /// </para>
 /// <para>
 /// A failure is thrown as its class only: the driver's messages can quote the connection string, and the

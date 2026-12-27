@@ -25,6 +25,7 @@ internal interface IFoundingStore
     /// identifies an organization, that nothing was founded (contract.md §3). A conflict on the
     /// founder's profile is retried once, from the start, in a new transaction (contract.md §4).
     /// </returns>
+    /// <exception cref="SessionEndedException">The founder's session has ended: nothing was committed.</exception>
     /// <remarks>Any other failure, a conflict on the profile that persists after the retry included, is thrown, and nothing was committed.</remarks>
     Task<FoundingAttempt> FoundAsync(
         OrganizationId reference,
@@ -41,6 +42,7 @@ internal interface IFoundingStore
     /// <param name="owner">The signed-in person.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organization, or <see langword="null"/> when the person is not its current owner or it does not exist.</returns>
+    /// <exception cref="SessionEndedException">The person's session has ended.</exception>
     Task<Organization?> FindOwnedAsync(OrganizationId reference, UserId owner, CancellationToken cancellationToken = default);
 }
 

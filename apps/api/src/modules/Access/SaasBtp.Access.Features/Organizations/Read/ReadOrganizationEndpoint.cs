@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Access.Features.Ports;
 
 namespace SaasBtp.Access.Features.Organizations.Read;
 
@@ -16,7 +17,8 @@ namespace SaasBtp.Access.Features.Organizations.Read;
 /// <remarks>
 /// A segment that is not a UUID does not match the route and is answered 404 by routing, as an
 /// identifier that exists nowhere is. A 404 is logged once with a fixed class, the same whether the
-/// organization is hidden or absent; any other failure is answered 500 with no body and logged once
+/// organization is hidden or absent, and a session that ended since the host authenticated the caller is
+/// answered 401 with a bare <c>Bearer</c> challenge; any other failure is answered 500 with no body and logged once
 /// with its class, never a value or an exception message (ADR-ARCH-032 §5).
 /// </remarks>
 internal static partial class ReadOrganizationEndpoint
@@ -49,7 +51,7 @@ internal static partial class ReadOrganizationEndpoint
             var organization = await handler.HandleAsync(id, cancellationToken).ConfigureAwait(false);
             if (organization is null)
             {
-                NotFound(logger, StatusCodes.Status404NotFound, "not visible");
+                Refused(logger, StatusCodes.Status404NotFound, "not visible");
                 return TypedResults.NotFound();
             }
 
@@ -59,6 +61,13 @@ internal static partial class ReadOrganizationEndpoint
         {
             // The client went away: there is no one to answer.
             throw;
+        }
+        catch (SessionEndedException)
+        {
+            // Between the host's check of the token and this unit of work's (ADR-ARCH-054 decision 4).
+            Refused(logger, StatusCodes.Status401Unauthorized, "session ended");
+            context.Response.Headers.WWWAuthenticate = "Bearer";
+            return TypedResults.StatusCode(StatusCodes.Status401Unauthorized);
         }
 #pragma warning disable CA1031 // Any other failure is answered 500 with no detail (ADR-ARCH-040).
         catch (Exception failure)
@@ -70,7 +79,7 @@ internal static partial class ReadOrganizationEndpoint
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Organization read answered {Status}: {Class}")]
-    private static partial void NotFound(ILogger logger, int status, string @class);
+    private static partial void Refused(ILogger logger, int status, string @class);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Organization read failed, answered {Status}: {Class}")]
     private static partial void Failed(ILogger logger, int status, string @class);

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Access.Features.Ports;
 
 namespace SaasBtp.Access.Features.Workspaces.List;
 
@@ -13,7 +14,8 @@ namespace SaasBtp.Access.Features.Workspaces.List;
 /// and 6).
 /// </summary>
 /// <remarks>
-/// Any other failure is answered 500 with no body (ADR-ARCH-040) and logged once with its class, never
+/// A session that ended since the host authenticated the caller is answered 401 with a bare <c>Bearer</c>
+/// challenge. Any other failure is answered 500 with no body (ADR-ARCH-040) and logged once with its class, never
 /// a value or an exception message (ADR-ARCH-032 §5).
 /// </remarks>
 internal static partial class ListWorkspacesEndpoint
@@ -52,6 +54,13 @@ internal static partial class ListWorkspacesEndpoint
             // The client went away: there is no one to answer.
             throw;
         }
+        catch (SessionEndedException)
+        {
+            // Between the host's check of the token and this unit of work's (ADR-ARCH-054 decision 4).
+            Refused(logger, StatusCodes.Status401Unauthorized, "session ended");
+            context.Response.Headers.WWWAuthenticate = "Bearer";
+            return TypedResults.StatusCode(StatusCodes.Status401Unauthorized);
+        }
 #pragma warning disable CA1031 // Any other failure is answered 500 with no detail (ADR-ARCH-040).
         catch (Exception failure)
 #pragma warning restore CA1031
@@ -63,4 +72,7 @@ internal static partial class ListWorkspacesEndpoint
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Workspace listing failed, answered {Status}: {Class}")]
     private static partial void Failed(ILogger logger, int status, string @class);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "Workspace listing refused, answered {Status}: {Class}")]
+    private static partial void Refused(ILogger logger, int status, string @class);
 }

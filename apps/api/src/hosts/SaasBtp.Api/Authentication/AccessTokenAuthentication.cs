@@ -9,14 +9,18 @@ using Microsoft.IdentityModel.Tokens;
 namespace SaasBtp.Api.Authentication;
 
 /// <summary>
-/// The host's authentication of the provider's access tokens (ADR-ARCH-038 decisions 1 to 4 and
-/// 6), its fallback policy, and its implementation of the subject port (ADR-ARCH-035 §8).
+/// The host's authentication of the identity host's access tokens (ADR-ARCH-043 decisions 1 and 2, and what
+/// it keeps of ADR-ARCH-038, decisions 1 to 4 and 6), its fallback policy, and its implementation of the
+/// subject and session ports (ADR-ARCH-035 §8).
 /// </summary>
 internal static class AccessTokenAuthentication
 {
     /// <summary>The policy of an operation that requires a recent token (decision 6).</summary>
     /// <remarks>A name, so that a module's endpoint declares it without referencing the host.</remarks>
     public const string RecentTokenPolicy = "RecentToken";
+
+    /// <summary>The <c>typ</c> of an access token (RFC 9068): no other token of the identity host is one.</summary>
+    private const string AccessTokenType = "at+jwt";
 
     /// <summary>The clock skew of decision 1.</summary>
     public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
@@ -30,8 +34,8 @@ internal static class AccessTokenAuthentication
             .Bind(configuration.GetSection(AccessTokenOptions.Section))
             .Validate(options => AccessTokenOptions.IsHttpsUri(options.Issuer),
                 "AccessToken:Issuer must be an absolute https URI.")
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Audience),
-                "AccessToken:Audience is required.")
+            .Validate(options => options.Audience == AccessTokenOptions.ApiAudience,
+                $"AccessToken:Audience must be {AccessTokenOptions.ApiAudience}.")
             .Validate(options => AccessTokenOptions.IsHttpsUri(options.JwksUri),
                 "AccessToken:JwksUri must be an absolute https URI.");
 
@@ -60,6 +64,8 @@ internal static class AccessTokenAuthentication
                     ValidIssuer = settings.Issuer,
                     ValidateAudience = true,
                     ValidAudience = settings.Audience,
+                    IgnoreTrailingSlashWhenValidatingAudience = false,
+                    ValidTypes = [AccessTokenType],
                     ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.RsaSha256],
                     RequireSignedTokens = true,
                     RequireExpirationTime = true,
@@ -69,6 +75,7 @@ internal static class AccessTokenAuthentication
                 };
                 bearer.Events = new JwtBearerEvents
                 {
+                    OnMessageReceived = SkipAnonymousAsync,
                     OnTokenValidated = AccessTokenClaims.CheckAsync,
                     OnChallenge = AccessTokenRefusal.LogAsync,
                 };
@@ -95,6 +102,26 @@ internal static class AccessTokenAuthentication
         services.AddHttpContextAccessor();
         services.AddSingleton<IUnitOfWorkSubject, TokenUnitOfWorkSubject>();
 
+        // The session, read once a request here and again by every unit of work (ADR-ARCH-054 decision 4).
+        // The options are an instance: a module's entry point reads it from this collection, after this call.
+        services.AddSingleton<SessionCheck>();
+        services.AddSingleton<IUnitOfWorkSession, TokenUnitOfWorkSession>();
+        services.AddSingleton(new SessionRecheckOptions { CheckSql = SessionCheck.CheckSql });
+
         return services;
+    }
+
+    /// <summary>
+    /// An anonymous endpoint reads no token: the scheme runs for every request, and the session's check would
+    /// make liveness depend on the database whenever a caller sends a token there.
+    /// </summary>
+    private static Task SkipAnonymousAsync(MessageReceivedContext context)
+    {
+        if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            context.NoResult();
+        }
+
+        return Task.CompletedTask;
     }
 }

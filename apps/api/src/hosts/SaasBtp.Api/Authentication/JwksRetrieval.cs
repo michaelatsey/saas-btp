@@ -46,14 +46,12 @@ internal sealed class JwksDocumentRetriever(IHttpClientFactory clients) : IDocum
 /// </para>
 /// <para>
 /// A key set that parses is a successful fetch even when it holds no signing key, or none the
-/// host accepts: it replaces the keys held, and every token is then refused 401. That is the
-/// JWKS of a project still signing with the legacy secret, which Supabase publishes empty
-/// (decision 1), and the way a revoked last key leaves at the first successful refresh.
+/// host accepts: it replaces the keys held, and every token is then refused 401. That is the way a
+/// revoked last key leaves at the first successful refresh.
 /// </para>
 /// <para>
-/// The format is Supabase's ("JSON Web Token (JWT)" and "JWT Signing Keys", read 2026-11-21): a
-/// <c>{"keys": [...]}</c> set whose keys carry <c>kid</c>, <c>alg</c>, <c>kty</c>,
-/// <c>key_ops</c> and their public fields.
+/// The format is that of the identity host's JWKS, OpenIddict's: a <c>{"keys": [...]}</c> set whose keys
+/// carry <c>kid</c>, <c>use</c>, <c>kty</c>, <c>alg</c> and their public fields.
 /// </para>
 /// </remarks>
 internal sealed class JwksConfigurationRetriever(string issuer) : IConfigurationRetriever<OpenIdConnectConfiguration>
@@ -111,9 +109,9 @@ internal sealed class JwksConfigurationRetriever(string issuer) : IConfiguration
 /// <c>JsonWebTokenHandler.ValidateTokenAsync</c>).
 /// </para>
 /// <para>
-/// The authentication middleware authenticates every request that carries a token, anonymous
-/// endpoints included, so before the first fetch a token sent to <c>/api/v1/ping</c> or to a
-/// health endpoint is answered 500 too. A request without a token is never affected.
+/// An anonymous endpoint reads no token (<see cref="AccessTokenAuthentication"/>), so a failure to obtain the
+/// keys never affects <c>/api/v1/ping</c> nor the health endpoints; an invalid setting still answers every
+/// request 500. A request without a token is never affected either.
 /// </para>
 /// <para>
 /// IdentityModel adds to each automatic refresh a random delay of at most one twentieth of the

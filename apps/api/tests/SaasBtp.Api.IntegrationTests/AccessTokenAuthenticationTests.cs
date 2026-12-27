@@ -4,11 +4,12 @@ using System.Net.Http.Headers;
 namespace SaasBtp.Api.IntegrationTests;
 
 /// <summary>
-/// Each refusal of ADR-ARCH-038 decision 1, on an endpoint the test maps: 401 with a bare
+/// Each refusal of ADR-ARCH-038 decision 1 and ADR-ARCH-043 decision 1, on an endpoint the test maps: 401 with a bare
 /// <c>Bearer</c> challenge (decision 4), and one log entry naming the reason, with neither the
-/// token nor its payload in any log entry.
+/// token nor its payload in any log entry. The API of a refusal has no database: a token that reached the
+/// session check would be answered 500.
 /// </summary>
-public sealed class AccessTokenAuthenticationTests : IDisposable
+public sealed class AccessTokenAuthenticationTests(SessionDatabase database) : IDisposable
 {
     private readonly TestKey _key = new("published");
 
@@ -16,9 +17,9 @@ public sealed class AccessTokenAuthenticationTests : IDisposable
     public async Task AValidTokenIsAccepted()
     {
         using var logs = new CapturedLogs();
-        await using var api = new Api(_key, logs);
+        await using var api = new Api(_key, logs, database.Api);
 
-        using var response = await api.GetAsync(TestEndpoints.Protected, TestTokens.Sign(_key));
+        using var response = await api.GetAsync(TestEndpoints.Protected, database.Sign(TestTokens.Claims(), _key));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -58,16 +59,65 @@ public sealed class AccessTokenAuthenticationTests : IDisposable
     public Task ATokenFromAnotherIssuerIsRefused()
     {
         var claims = TestTokens.Claims();
-        claims["iss"] = "https://another-issuer.test/auth/v1";
+        claims["iss"] = "https://another-issuer.test/";
 
         return AssertRefusedAsync(TestTokens.Sign(claims, _key), "SecurityTokenInvalidIssuerException");
     }
 
+    /// <summary>The issuer is compared exactly: the identity host's own ends with a slash.</summary>
     [Fact]
-    public Task ATokenForAnotherAudienceIsRefused()
+    public Task ATokenFromTheIssuerWithoutItsTrailingSlashIsRefused()
     {
         var claims = TestTokens.Claims();
-        claims["aud"] = "anon";
+        claims["iss"] = TestTokens.Issuer.TrimEnd('/');
+
+        return AssertRefusedAsync(TestTokens.Sign(claims, _key), "SecurityTokenInvalidIssuerException");
+    }
+
+    [Theory]
+    [InlineData("JWT")]
+    [InlineData("application/at+jwt")]
+    [InlineData("client-authentication+jwt")]
+    [InlineData("")]
+    public Task ATokenOfAnotherTypeIsRefused(string type) =>
+        AssertRefusedAsync(TestTokens.Sign(TestTokens.Claims(), _key, type), "SecurityTokenInvalidTypeException");
+
+    [Fact]
+    public Task ATokenForTheApiAndAnotherAudienceIsRefused()
+    {
+        var claims = TestTokens.Claims();
+        claims["aud"] = new[] { TestTokens.Audience, TestTokens.IdentityAudience };
+
+        return AssertRefusedAsync(TestTokens.Sign(claims, _key), "more than one audience");
+    }
+
+    [Fact]
+    public Task ATokenWithoutSidIsRefused()
+    {
+        var claims = TestTokens.Claims();
+        claims.Remove("sid");
+
+        return AssertRefusedAsync(TestTokens.Sign(claims, _key), "sid not a UUID");
+    }
+
+    [Fact]
+    public Task ATokenWhoseSidIsNotAUuidIsRefused()
+    {
+        var claims = TestTokens.Claims();
+        claims["sid"] = "not-a-uuid";
+
+        return AssertRefusedAsync(TestTokens.Sign(claims, _key), "sid not a UUID");
+    }
+
+    [Theory]
+    [InlineData(TestTokens.IdentityAudience)]
+    [InlineData("authenticated")]
+    [InlineData("https://sync.example.test")]
+    [InlineData("saasbtp-api/")]
+    public Task ATokenForAnotherAudienceIsRefused(string audience)
+    {
+        var claims = TestTokens.Claims();
+        claims["aud"] = audience;
 
         return AssertRefusedAsync(TestTokens.Sign(claims, _key), "SecurityTokenInvalidAudienceException");
     }
@@ -168,8 +218,8 @@ internal sealed class Api : IAsyncDisposable
     private readonly ApiFactory _factory;
     private readonly HttpClient _client;
 
-    public Api(TestKey key, CapturedLogs? logs = null)
-        : this(new ApiFactory(databaseConnectionString: "", logs) { Jwks = new TestJwks(key) })
+    public Api(TestKey key, CapturedLogs? logs = null, string database = "")
+        : this(new ApiFactory(database, logs) { Jwks = new TestJwks(key) })
     {
     }
 
@@ -190,6 +240,15 @@ internal sealed class Api : IAsyncDisposable
         }
 
         return await _client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Sends <paramref name="request"/>, then disposes it.</summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request)
+    {
+        using (request)
+        {
+            return await _client.SendAsync(request, TestContext.Current.CancellationToken);
+        }
     }
 
     public async Task<HttpStatusCode> StatusAsync(string path, string? token)

@@ -259,6 +259,67 @@ public sealed class RefreshRequestTests(ReadinessDatabase database) : IClassFixt
     }
 
     /// <summary>
+    /// No access token outlives its session, whatever its audience: one issued with less of the 30 days left
+    /// than its own lifetime expires with the session, and <c>expires_in</c> says so; one issued just before
+    /// that keeps its whole lifetime. The sign-in falls within a second: the token's whole seconds are the
+    /// deadline's, never later.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("identity")]
+    [InlineData("sync")]
+    public async Task ADR_ARCH_089_AnAccessTokenNeverOutlivesItsSession(string? scope)
+    {
+        var signIn = new DateTimeOffset(2051, 7, 1, 8, 0, 0, TimeSpan.Zero);
+        _clock.Now = signIn.AddMilliseconds(730);
+        await using var host = Host();
+        using var client = await host.StartAsync();
+        var (_, tokens) = await SignInAsync(client);
+        var deadline = signIn + SessionLifetime;
+
+        _clock.Now = deadline - TimeSpan.FromMinutes(10);
+        tokens = await AcceptedAsync(client, tokens, scope);
+        Assert.Equal((deadline.UtcDateTime, 600), (AccessToken(tokens).ValidTo, tokens.GetProperty("expires_in").GetInt32()));
+
+        _clock.Now = deadline - TimeSpan.FromMinutes(4);
+        tokens = await AcceptedAsync(client, tokens, scope);
+        Assert.Equal((deadline.UtcDateTime, 240), (AccessToken(tokens).ValidTo, tokens.GetProperty("expires_in").GetInt32()));
+
+        _clock.Now = deadline - TimeSpan.FromSeconds(1);
+        tokens = await AcceptedAsync(client, tokens, scope);
+        Assert.Equal((deadline.UtcDateTime, 1), (AccessToken(tokens).ValidTo, tokens.GetProperty("expires_in").GetInt32()));
+    }
+
+    /// <summary>
+    /// The session's end only shortens: an access token given a lifetime of its own, as ADR-ARCH-083 section 4
+    /// decides for the sync audience, keeps it while it ends before the session does.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_089_AShorterLifetimeIsNotLengthenedToTheSessionsEnd()
+    {
+        var signIn = new DateTimeOffset(2052, 7, 1, 8, 0, 0, TimeSpan.Zero);
+        _clock.Now = signIn;
+        await using var host = Host(configure: builder => builder.ConfigureTestServices(services => services.AddOpenIddict().AddServer(options =>
+            options.AddEventHandler<ProcessSignInContext>(handler => handler
+                .UseInlineHandler(context =>
+                {
+                    context.Principal!.SetAccessTokenLifetime(TimeSpan.FromMinutes(3));
+                    return ValueTask.CompletedTask;
+                })
+                .SetOrder(PrepareAccessTokenPrincipal.Descriptor.Order - 1)))));
+        using var client = await host.StartAsync();
+        var (_, tokens) = await SignInAsync(client);
+        var deadline = signIn + SessionLifetime;
+
+        _clock.Now = deadline - TimeSpan.FromMinutes(5);
+        tokens = await AcceptedAsync(client, tokens);
+        Assert.Equal((_clock.Now + TimeSpan.FromMinutes(3)).UtcDateTime, AccessToken(tokens).ValidTo);
+
+        _clock.Now = deadline - TimeSpan.FromMinutes(2);
+        Assert.Equal(deadline.UtcDateTime, AccessToken(await AcceptedAsync(client, tokens)).ValidTo);
+    }
+
+    /// <summary>
     /// ADR-ARCH-044 decision 3: within 30 seconds of its redemption, a refresh token is answered again, for a
     /// client whose answer was lost; from then on it ends its session, the newest refresh token included.
     /// </summary>

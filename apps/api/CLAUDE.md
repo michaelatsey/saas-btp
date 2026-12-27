@@ -80,13 +80,20 @@ dotnet run --project apps/api/src/hosts/SaasBtp.Api -- --urls http://127.0.0.1:5
 - The API starts with no database configured: `/health/live` answers 200 and
   `/health/ready` answers 503 until `ConnectionStrings__SaasBtp` points to a reachable
   database.
-- The API validates the provider's access tokens (ADR-ARCH-038) and needs three settings, which
-  are not secrets: `AccessToken__Issuer` (`https://<project-ref>.supabase.co/auth/v1`),
-  `AccessToken__Audience` (`authenticated`) and `AccessToken__JwksUri`
-  (`https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json`). With one missing, or an
-  issuer or a JWKS address that is not an absolute https URI, every request is answered 500,
-  health endpoints included, and the log names the setting. A local run points them at the
-  staging project: a local http identity stack is not accepted.
+- The API validates the identity host's access tokens (ADR-ARCH-043) and needs three settings, which
+  are not secrets: `AccessToken__Issuer`, the identity host's issuer exactly as its discovery
+  document states it, trailing slash included; `AccessToken__Audience`, `saasbtp-api`; and
+  `AccessToken__JwksUri`, the `jwks_uri` of the same document. With one missing, another audience, or
+  an issuer or a JWKS address that is not an absolute https URI, every request is answered 500,
+  health endpoints included, and the log names the setting. A local run points them at the staging
+  identity host: a local http one is not accepted.
+- It accepts a token of type `at+jwt`, for that one audience, whose session (`sid`) is active, read from
+  the database at each request, with no cache: 401 when it is not, 500 when it cannot be read. An
+  anonymous endpoint reads no token. A local
+  run therefore refuses a staging token, whose session is not in the local database.
+- Every unit of work of a module takes its account's shared lock and reads the session again before any
+  statement of the module (ADR-ARCH-054 decision 4). The host registers that re-check as an instance,
+  before the modules (`Authentication/AccessTokenAuthentication.cs`); without it, no unit of work runs.
 
 The identity host (ADR-ARCH-042 decision 1) starts with no setting in Development, and with only
 `ClientAddress__KnownProxy` elsewhere outside Production (below). Its one
@@ -148,7 +155,8 @@ project in a deployment:
   access token whose only audience is `saasbtp-api`. The refresh gives one audience by its `scope`:
   `identity` alone, `saasbtp-identity`; `sync` alone, the sync audience; any other, `saasbtp-api`; the
   next refresh token keeps every scope granted at the exchange (ADR-ARCH-057 decision 2, ADR-ARCH-059
-  decisions 4 and 9). Every refresh token of a session expires 30 days after the sign-in. A refresh for
+  decisions 4 and 9). Every refresh token of a session expires 30 days after the sign-in, and no access
+  token expires later than that (ADR-ARCH-089). A refresh for
   a session that has ended or an account that no longer exists is refused `invalid_grant`. A refresh
   token is accepted again for 30 seconds after its first use; reused later, it ends its session
   (ADR-ARCH-044 decisions 3 and 4). Both hold until the session's 30 days, whenever the scheduler ran: it

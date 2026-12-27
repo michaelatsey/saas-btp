@@ -22,6 +22,12 @@ internal sealed class ApiFactory(string databaseConnectionString, ILoggerProvide
     /// <summary>The JWKS the host fetches its keys from.</summary>
     public TestJwks Jwks { get; init; } = new();
 
+    /// <summary>What stands in for the network in place of <see cref="Jwks"/>, when a test gives it.</summary>
+    public Func<HttpMessageHandler>? JwksHandler { get; init; }
+
+    /// <summary>Adds to the host's services.</summary>
+    public Action<IServiceCollection>? AddServices { get; init; }
+
     /// <summary>Settings applied after the defaults, to replace one of them.</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 
@@ -47,8 +53,9 @@ internal sealed class ApiFactory(string databaseConnectionString, ILoggerProvide
 
         builder.ConfigureServices(services =>
         {
-            services.AddHttpClient(TestJwks.ClientName).ConfigurePrimaryHttpMessageHandler(Jwks.CreateHandler);
+            services.AddHttpClient(TestJwks.ClientName).ConfigurePrimaryHttpMessageHandler(JwksHandler ?? Jwks.CreateHandler);
             services.AddSingleton<IStartupFilter, TestEndpoints>();
+            AddServices?.Invoke(services);
         });
 
         if (logs is not null)

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SaasBtp.Access.Features.Ports;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace SaasBtp.Access.Features.Organizations.Found;
@@ -20,7 +21,8 @@ namespace SaasBtp.Access.Features.Organizations.Found;
 /// 500 carry none (ADR-ARCH-040). A founding answers 201 with the organization; a replay answers 200
 /// with the same representation (contract.md §3). The body is read here rather than bound by the
 /// framework, so that a body that cannot be read or bound is answered 400 with no body and logged
-/// with its class.
+/// with its class. A session that ended since the host authenticated the caller is answered 401 with a bare
+/// <c>Bearer</c> challenge, as the host answers one, nothing written.
 /// </para>
 /// <para>
 /// Every refusal, and every replay, is logged once with its class, fixed text or exception type
@@ -132,6 +134,13 @@ internal static partial class FoundCompanyEndpoint
         {
             // The client went away: there is no one to answer.
             throw;
+        }
+        catch (SessionEndedException)
+        {
+            // Between the host's check of the token and this unit of work's (ADR-ARCH-054 decision 4).
+            Refused(logger, StatusCodes.Status401Unauthorized, "session ended");
+            context.Response.Headers.WWWAuthenticate = "Bearer";
+            return TypedResults.StatusCode(StatusCodes.Status401Unauthorized);
         }
 #pragma warning disable CA1031 // Any other failure is answered 500 with no detail (contract.md §2).
         catch (Exception failure)

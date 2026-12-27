@@ -17,7 +17,7 @@ namespace SaasBtp.Api.IntegrationTests;
 /// the refresh" waits for the JWKS to be fetched again, then repeats the request until the
 /// expected answer comes, within <see cref="Eventually.Deadline"/>.
 /// </remarks>
-public sealed class SigningKeyTests : IDisposable
+public sealed class SigningKeyTests(SessionDatabase database) : IDisposable
 {
     private readonly TestKey _first = new("first");
     private readonly TestKey _second = new("second");
@@ -26,12 +26,12 @@ public sealed class SigningKeyTests : IDisposable
     public async Task AKeyAddedAfterStartIsAcceptedAfterTheRefreshOnAnUnknownKey()
     {
         var jwks = new TestJwks(_first);
-        await using var api = new Api(new ApiFactory(databaseConnectionString: "") { Jwks = jwks });
-        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, TestTokens.Sign(_first)));
+        await using var api = new Api(new ApiFactory(database.Api) { Jwks = jwks });
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, database.Sign(TestTokens.Claims(), _first)));
         var fetched = jwks.Fetches;
 
         jwks.Publish(_first, _second);
-        var token = TestTokens.Sign(_second);
+        var token = database.Sign(TestTokens.Claims(), _second);
 
         Assert.Equal(HttpStatusCode.Unauthorized, await api.StatusAsync(TestEndpoints.Protected, token));
         await jwks.WaitForFetchesAsync(fetched + 1);
@@ -43,10 +43,10 @@ public sealed class SigningKeyTests : IDisposable
     public async Task ARemovedKeyIsRefusedAfterTheAutomaticRefresh()
     {
         var jwks = new TestJwks(_first, _second);
-        var factory = new ApiFactory(databaseConnectionString: "") { Jwks = jwks };
+        var factory = new ApiFactory(database.Api) { Jwks = jwks };
         var clock = KeyManagerClock.Replace(factory);
         await using var api = new Api(factory);
-        var token = TestTokens.Sign(_first);
+        var token = database.Sign(TestTokens.Claims(), _first);
         Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, token));
         var fetched = jwks.Fetches;
 
@@ -58,19 +58,19 @@ public sealed class SigningKeyTests : IDisposable
         await jwks.WaitForFetchesAsync(fetched + 1);
         await Eventually.StatusAsync(
             () => api.StatusAsync(TestEndpoints.Protected, token), HttpStatusCode.Unauthorized, "A token signed by the removed key");
-        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, TestTokens.Sign(_second)));
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, database.Sign(TestTokens.Claims(), _second)));
     }
 
     [Fact]
     public async Task AnEmptyKeySetReplacesTheKeysAtTheAutomaticRefresh()
     {
-        // The JWKS of a project signing with the legacy secret holds no key (ADR-ARCH-038 decision 1):
-        // a successful fetch, after which every token is refused.
+        // A key set without a key is a successful fetch, after which every token is refused
+        // (ADR-ARCH-038 decision 2).
         var jwks = new TestJwks(_first);
-        var factory = new ApiFactory(databaseConnectionString: "") { Jwks = jwks };
+        var factory = new ApiFactory(database.Api) { Jwks = jwks };
         var clock = KeyManagerClock.Replace(factory);
         await using var api = new Api(factory);
-        var token = TestTokens.Sign(_first);
+        var token = database.Sign(TestTokens.Claims(), _first);
         Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, token));
         var fetched = jwks.Fetches;
 
@@ -87,14 +87,14 @@ public sealed class SigningKeyTests : IDisposable
     public async Task AFailedRefreshKeepsTheLastKeys()
     {
         var jwks = new TestJwks(_first);
-        await using var api = new Api(new ApiFactory(databaseConnectionString: "") { Jwks = jwks });
-        var token = TestTokens.Sign(_first);
+        await using var api = new Api(new ApiFactory(database.Api) { Jwks = jwks });
+        var token = database.Sign(TestTokens.Claims(), _first);
         Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(TestEndpoints.Protected, token));
         var fetched = jwks.Fetches;
 
         jwks.Failing = true;
         using var unknown = new TestKey("unknown");
-        Assert.Equal(HttpStatusCode.Unauthorized, await api.StatusAsync(TestEndpoints.Protected, TestTokens.Sign(unknown)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await api.StatusAsync(TestEndpoints.Protected, database.Sign(TestTokens.Claims(), unknown)));
         await jwks.WaitForFetchesAsync(fetched + 1);
 
         // The refresh was answered 500; for as long as the deadline, the first keys stay in use.
@@ -112,12 +112,12 @@ public sealed class SigningKeyTests : IDisposable
         // On Kestrel and in Production: the 500 is the server's answer to the handler's rethrow,
         // not the developer exception page nor the test server's rethrow.
         var jwks = new TestJwks(_first) { Failing = true };
-        var factory = new ApiFactory(databaseConnectionString: "") { Jwks = jwks, Environment = "Production" };
+        var factory = new ApiFactory(database.Api) { Jwks = jwks, Environment = "Production" };
         factory.UseKestrel(0);
         factory.StartServer();
         await using var api = new Api(factory);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, await api.StatusAsync(TestEndpoints.Protected, TestTokens.Sign(_first)));
+        Assert.Equal(HttpStatusCode.InternalServerError, await api.StatusAsync(TestEndpoints.Protected, database.Sign(TestTokens.Claims(), _first)));
         Assert.True(jwks.Fetches > 0, "The host never asked the JWKS for its keys.");
     }
 

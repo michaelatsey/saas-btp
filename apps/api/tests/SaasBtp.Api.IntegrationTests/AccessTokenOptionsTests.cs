@@ -5,18 +5,21 @@ namespace SaasBtp.Api.IntegrationTests;
 /// <summary>
 /// The issuer, the audience and the JWKS address are configuration of each environment
 /// (ADR-ARCH-038 decision 8). With one of them missing, or an issuer or a JWKS address that is not
-/// an absolute https URI, every request is answered 500, liveness included, and the failure names
-/// the setting.
+/// an absolute https URI, or an audience other than the API's own (ADR-ARCH-043 decision 1), every request
+/// is answered 500, liveness included, and the failure names the setting: a host set to the identity
+/// host's audience accepts none of its tokens.
 /// </summary>
 public sealed class AccessTokenOptionsTests
 {
     [Theory]
     [InlineData("AccessToken:Issuer", "")]
     [InlineData("AccessToken:Audience", "")]
+    [InlineData("AccessToken:Audience", "saasbtp-identity")]
+    [InlineData("AccessToken:Audience", "authenticated")]
     [InlineData("AccessToken:JwksUri", "")]
-    [InlineData("AccessToken:Issuer", "http://issuer.test/auth/v1")]
-    [InlineData("AccessToken:JwksUri", "http://jwks.test/auth/v1/.well-known/jwks.json")]
-    [InlineData("AccessToken:JwksUri", "/auth/v1/.well-known/jwks.json")]
+    [InlineData("AccessToken:Issuer", "http://id.issuer.test/")]
+    [InlineData("AccessToken:JwksUri", "http://id.issuer.test/.well-known/jwks")]
+    [InlineData("AccessToken:JwksUri", "/.well-known/jwks")]
     public async Task EveryRequestIsAnswered500WithAnInvalidSetting(string key, string value)
     {
         using var logs = new CapturedLogs();

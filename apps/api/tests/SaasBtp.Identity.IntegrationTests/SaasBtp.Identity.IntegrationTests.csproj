@@ -24,6 +24,9 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/hosts/SaasBtp.Identity/SaasBtp.Identity.csproj" />
+    <!-- The API host, for the one test that sends it a token this host refreshed (SessionEndAtTheApiTests):
+         aliased, since each host has its Program. -->
+    <ProjectReference Include="../../src/hosts/SaasBtp.Api/SaasBtp.Api.csproj" Aliases="ApiHost" />
     <ProjectReference Include="../SaasBtp.Testing/SaasBtp.Testing.csproj" />
   </ItemGroup>
 

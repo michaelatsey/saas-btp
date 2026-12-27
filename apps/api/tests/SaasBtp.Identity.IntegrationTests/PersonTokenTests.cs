@@ -142,11 +142,12 @@ public sealed class PersonTokenTests(ReadinessDatabase database) : IClassFixture
     }
 
     /// <summary>
-    /// The 30 days from the sign-in are absolute: a token refreshed just before they end, and not expired, is
-    /// refused once they have, and writes nothing; a request sent before them is answered.
+    /// The 30 days from the sign-in are absolute: a token refreshed just before they end expires with them
+    /// (ADR-ARCH-089), and is refused as soon as they have, within the clock skew its expiry is checked with
+    /// too, and writes nothing; a request sent before them is answered.
     /// </summary>
     [Fact]
-    public async Task ADR_ARCH_044_Decision4_ASessionPastItsThirtyDaysIsRefusedWhateverItsTokensExpiry()
+    public async Task ADR_ARCH_044_Decision4_ASessionPastItsThirtyDaysIsRefusedWithinTheSkewOfItsTokensExpiry()
     {
         await using var person = await PersonRequests.StartAsync(database);
         var (account, contact) = await person.SeedAsync();
@@ -160,7 +161,7 @@ public sealed class PersonTokenTests(ReadinessDatabase database) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, (await person.MeansAsync(token)).Status);
 
         person.Clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.True(new JsonWebToken(token).ValidTo > person.Clock.Now.UtcDateTime);
+        Assert.InRange(person.Clock.Now.UtcDateTime - new JsonWebToken(token).ValidTo, TimeSpan.Zero, TimeSpan.FromSeconds(1));
         var before = await person.SnapshotAsync();
 
         foreach (var (method, path) in PersonRequests.Operations)

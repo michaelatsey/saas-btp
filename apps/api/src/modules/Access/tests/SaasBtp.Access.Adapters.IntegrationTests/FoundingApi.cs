@@ -28,8 +28,8 @@ namespace SaasBtp.Access.Adapters.IntegrationTests;
 /// authenticated by a test scheme whose principal carries <c>sub</c> and the boolean
 /// <c>contact_confirmed</c>, the claims the caller adapter reads (ADR-ARCH-038 decision 5); the
 /// <c>RecentToken</c> policy requires an authenticated caller; the subject port reads <c>sub</c>
-/// from the request, as the host's does. Validating the provider's tokens is the host's, proven by
-/// its own tests.
+/// from the request, as the host's does; the session port and its re-check are <see cref="TestSession"/>'s.
+/// Validating the identity host's tokens and their sessions is the host's, proven by its own tests.
 /// </remarks>
 internal sealed class FoundingApi : IAsyncDisposable
 {
@@ -51,8 +51,13 @@ internal sealed class FoundingApi : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    /// <summary>Starts the module on <paramref name="connectionString"/>; <paramref name="configure"/> adds to it, such as an interceptor.</summary>
-    public static async Task<FoundingApi> StartAsync(string connectionString, Action<IServiceCollection>? configure = null)
+    /// <summary>
+    /// Starts the module on <paramref name="connectionString"/>, each unit of work re-checking its session with
+    /// <paramref name="recheck"/>, no re-check being given when it is null; <paramref name="configure"/> adds to
+    /// the services, such as an interceptor.
+    /// </summary>
+    public static async Task<FoundingApi> StartAsync(
+        string connectionString, Action<IServiceCollection>? configure = null, string? recheck = TestSession.Active)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -68,6 +73,7 @@ internal sealed class FoundingApi : IAsyncDisposable
             .AddPolicy("RecentToken", policy => policy.AddAuthenticationSchemes(TestCaller.SchemeName).RequireAuthenticatedUser());
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IUnitOfWorkSubject, RequestSubject>();
+        builder.Services.AddSession(recheck);
         builder.Services.AddAccessModule(builder.Configuration);
         configure?.Invoke(builder.Services);
 
@@ -117,12 +123,13 @@ internal sealed class FoundingApi : IAsyncDisposable
         return new Answer(
             response.StatusCode,
             response.Content.Headers.ContentType?.ToString(),
-            await response.Content.ReadAsStringAsync(Token));
+            await response.Content.ReadAsStringAsync(Token),
+            response.Headers.WwwAuthenticate.ToString());
     }
 }
 
-/// <summary>An answer of the founding operation.</summary>
-internal sealed record Answer(HttpStatusCode Status, string? ContentType, string Body)
+/// <summary>An answer of the founding operation, or of a read; its challenge is empty when it has none.</summary>
+internal sealed record Answer(HttpStatusCode Status, string? ContentType, string Body, string Challenge)
 {
     /// <summary>The organization the body represents: <c>id</c>, <c>name</c>, <c>status</c>, and nothing else.</summary>
     public (Guid Id, string Name, string Status) Organization
