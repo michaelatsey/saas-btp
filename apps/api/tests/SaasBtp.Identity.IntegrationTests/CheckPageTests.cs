@@ -326,7 +326,7 @@ public sealed class CheckPageTests
         Assert.Equal("no-referrer", answer.Header("Referrer-Policy"));
         Assert.Equal("nosniff", answer.Header("X-Content-Type-Options"));
         Assert.Equal(
-            "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+            "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self'",
             answer.Header("Content-Security-Policy"));
         Assert.Null(answer.Header("Set-Cookie"));
     }

@@ -41,6 +41,8 @@ internal static partial class StopPageEndpoint
     /// <summary>The largest body read: a secret and a code.</summary>
     internal const int MaxBody = 4 * 1024;
 
+    private const string PageOperation = "page";
+
     public static IEndpointRouteBuilder MapStop(this IEndpointRouteBuilder endpoints)
     {
         Anonymous(endpoints.MapGet(Path, PageAsync));
@@ -54,7 +56,7 @@ internal static partial class StopPageEndpoint
     private static void Anonymous(IEndpointConventionBuilder endpoint) => endpoint.AllowAnonymous().ExcludeFromDescription();
 
     private static Task PageAsync(HttpContext context) =>
-        AnswerAsync(context, "page", async (services, _, _) =>
+        AnswerAsync(context, PageOperation, async (services, _, _) =>
             Results.Content(await services.GetRequiredService<IStopPageRenderer>().RenderAsync().ConfigureAwait(false), "text/html; charset=utf-8", Encoding.UTF8));
 
     private static Task ScriptAsync(HttpContext context) =>
@@ -146,7 +148,11 @@ internal static partial class StopPageEndpoint
             result = Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
 
-        HardenedEndpoint.Harden(context.Response);
+        // The page alone loads the stylesheet and the icon (ADR-ARCH-091).
+        if (operation == PageOperation)
+            HardenedEndpoint.HardenPage(context.Response);
+        else
+            HardenedEndpoint.Harden(context.Response);
         await result.ExecuteAsync(context).ConfigureAwait(false);
     }
 
@@ -169,7 +175,7 @@ internal static partial class StopPageEndpoint
     };
 
     /// <summary>The outcome's name in the answer, which the page's script reads.</summary>
-    private static string OutcomeOf(StopPageAnswer answer) => answer switch
+    internal static string OutcomeOf(StopPageAnswer answer) => answer switch
     {
         StopPageAnswer.Pending => "pending",
         StopPageAnswer.TookEffect => "took_effect",

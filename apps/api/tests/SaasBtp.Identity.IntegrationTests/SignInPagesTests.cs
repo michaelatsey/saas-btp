@@ -723,7 +723,9 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.All(credentialed.Where(answer => answer.Status == HttpStatusCode.OK), answer =>
         {
             Assert.Equal("no-store", answer.Header("Cache-Control"));
-            Assert.Contains("frame-ancestors 'none'", answer.Header("Content-Security-Policy"), StringComparison.Ordinal);
+            Assert.Equal(
+                "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self'",
+                answer.Header("Content-Security-Policy"));
         });
     }
 

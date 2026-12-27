@@ -32,6 +32,8 @@ internal static class StopPageScript
   const factorCode = element("stop-factor-code");
   const status = element("stop-status");
   const retry = element("stop-retry");
+  const message = element("stop-message");
+  const drawn = [...message.querySelectorAll("[data-status]")];
   const buttons = [...main.querySelectorAll("button")];
   const title = heading.textContent;
   const opening = status.textContent;
@@ -40,6 +42,24 @@ internal static class StopPageScript
   let opened = 0;
   let secret = "";
 
+  // The status each outcome is drawn with, that of its text (ADR-ARCH-091); a pending recovery has none.
+  const statuses = {
+    code_sent: "success",
+    stopped: "success",
+    nothing_to_stop: "neutral",
+    too_soon: "warning",
+    expired_code: "warning",
+    factor_waits: "warning",
+    took_effect: "warning",
+    wrong_code: "destructive",
+    code_not_sent: "destructive",
+    failed: "destructive",
+  };
+  const draw = (name) => {
+    message.className = name ? "message " + name : "message";
+    for (const drawing of drawn) drawing.hidden = drawing.dataset.status !== name;
+  };
+
   const show = (answer) => {
     const over = ["stopped", "took_effect", "nothing_to_stop"].includes(answer.outcome);
     heading.textContent = answer.heading || title;
@@ -47,6 +67,7 @@ internal static class StopPageScript
     lead.hidden = over;
     forms.hidden = over;
     if (answer.outcome === "pending") factorForm.hidden = !answer.acceptsFactorCode;
+    draw(statuses[answer.outcome]);
     status.textContent = answer.text || "";
   };
 
@@ -69,6 +90,7 @@ internal static class StopPageScript
   const run = async (path, body) => {
     const current = opened;
     for (const button of buttons) button.disabled = true;
+    draw();
     status.textContent = "";
     const answer = await post(path, { secret, ...body });
     if (current !== opened) return;
@@ -88,6 +110,7 @@ internal static class StopPageScript
     forms.hidden = true;
     factorForm.hidden = true;
     retry.hidden = true;
+    draw("neutral");
     status.textContent = opening;
     const answer = await post("/stop/notice", { secret });
     if (current !== opened) return;
@@ -95,6 +118,7 @@ internal static class StopPageScript
     if (answer) {
       show(answer);
     } else {
+      draw(statuses.failed);
       status.textContent = main.dataset.failure;
       retry.hidden = false;
     }

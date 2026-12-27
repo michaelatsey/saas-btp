@@ -28,8 +28,9 @@ internal sealed class RazorAssistedPageRenderer(IServiceProvider services, ILogg
     {
         var ended = answer is ConfirmAssistedRequestOutcome.Recorded or ConfirmAssistedRequestOutcome.NewContactRefused;
         return new AssistedDocument(
+            PageFrames.Frame,
             AssistedPageTexts.Title,
-            answer is null ? null : AssistedPageTexts.Of(answer),
+            PageFrames.Message(answer is null ? null : AssistedPageTexts.Of(answer)),
             ended
                 ? null
                 : new AssistedForm(

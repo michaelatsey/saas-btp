@@ -6,23 +6,31 @@
     }
     @if (Form.Contact is { } contact)
     {
-        <label for="contact">@contact.Label</label>
-        <input id="contact" name="contact" type="text" autocomplete="username" required value="@(contact.Value ?? string.Empty)">
+        <p>
+            <label for="contact">@contact.Label</label>
+            <input id="contact" name="contact" type="text" autocomplete="username" required value="@(contact.Value ?? string.Empty)">
+        </p>
     }
     @if (Form.Code is { } entry)
     {
-        <label for="code">@entry.Label</label>
-        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
+        <p>
+            <label for="code">@entry.Label</label>
+            <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
+        </p>
     }
     @if (Form.Widget is { } widget)
     {
         <div class="cf-turnstile" data-sitekey="@widget.SiteKey" data-action="@widget.Action"></div>
     }
-    <button type="submit">@Form.Button</button>
+    <button type="submit" class="@(Primary ? "primary" : "secondary")">@Form.Button</button>
 </form>
 
 @code {
     /// <summary>The form.</summary>
     [Parameter, EditorRequired]
     public SignInForm Form { get; set; } = default!;
+
+    /// <summary>Whether its button is the page's one primary action (design/field-interface-rules.md, rule 6).</summary>
+    [Parameter, EditorRequired]
+    public bool Primary { get; set; }
 }

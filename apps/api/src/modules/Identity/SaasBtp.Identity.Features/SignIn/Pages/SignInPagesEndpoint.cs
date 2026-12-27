@@ -20,7 +20,7 @@ namespace SaasBtp.Identity.Features.SignIn.Pages;
 /// <remarks>
 /// <para>
 /// Every page is answered 200 <c>text/html</c>, with <c>Cache-Control: no-store</c>, a content security
-/// policy that lets in Cloudflare's widget only, <c>Referrer-Policy: no-referrer</c> and no cookie; a
+/// policy that lets in Cloudflare's widget and the host's own stylesheet and icon only, <c>Referrer-Policy: no-referrer</c> and no cookie; a
 /// failure is answered 500 with no body (ADR-ARCH-040). It takes only the <see cref="HttpContext"/> and
 /// resolves its handler inside its exception boundary, so that a host without the module's persistence
 /// answers that 500 and no antiforgery metadata is added. Before writing the 500 it clears the response,
@@ -36,8 +36,9 @@ internal static partial class SignInPagesEndpoint
     /// <summary>The authorization endpoint's path, OpenIddict's default, which the identity host gives its server.</summary>
     public const string Path = "/connect/authorize";
 
-    private const string ContentSecurityPolicy =
-        $"script-src {SignInPageTexts.WidgetOrigin}; frame-src {SignInPageTexts.WidgetOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    internal const string ContentSecurityPolicy =
+        $"script-src {SignInPageTexts.WidgetOrigin}; frame-src {SignInPageTexts.WidgetOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        + HardenedEndpoint.PageAssetsPolicy;
 
     public static IEndpointRouteBuilder MapSignInPages(this IEndpointRouteBuilder endpoints)
     {

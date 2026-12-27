@@ -1,0 +1,40 @@
+@* The document around a page's own <main> (ADR-ARCH-091): the host's stylesheet and icon, the product's name and its
+   statement. No inline style and no style attribute, which the pages' content security policy refuses. *@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Title</title>
+    <link rel="icon" href="@Frame.Icon" type="image/svg+xml">
+    <link rel="stylesheet" href="@Frame.Stylesheet">
+    @HeadScript
+</head>
+<body>
+<div class="page">
+<header class="brand">
+    <p class="product">@Frame.ProductName</p>
+    <p class="statement">@Frame.Statement</p>
+</header>
+@ChildContent
+</div>
+</body>
+</html>
+
+@code {
+    /// <summary>The document's title.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = default!;
+
+    /// <summary>What surrounds the page's content.</summary>
+    [Parameter, EditorRequired]
+    public PageFrame Frame { get; set; } = default!;
+
+    /// <summary>The page's one script element, when it has one.</summary>
+    [Parameter]
+    public RenderFragment? HeadScript { get; set; }
+
+    /// <summary>The page's <c>main</c> element.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+}

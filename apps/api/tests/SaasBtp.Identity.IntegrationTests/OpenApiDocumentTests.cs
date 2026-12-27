@@ -248,6 +248,15 @@ public sealed class OpenApiDocumentTests
         Assert.DoesNotContain(document.RootElement.GetProperty("paths").EnumerateObject(), path => path.Name.StartsWith("/stop", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The pages' stylesheet and icon are no part of the API either (ADR-ARCH-091).</summary>
+    [Fact]
+    public void TheDocumentDoesNotDescribeThePagesStylesheetNorIcon()
+    {
+        using var document = ReadDocument();
+
+        Assert.DoesNotContain(document.RootElement.GetProperty("paths").EnumerateObject(), path => path.Name is "/pages.css" or "/favicon.ico");
+    }
+
     /// <summary>
     /// The means are the contacts, each with its kind, its value and whether it is confirmed, all required, and the
     /// factor, null or how many of its codes remain (#278), and the pending recovery, null or its kind, what it removes

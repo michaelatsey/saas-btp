@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Identity.Features.PageAssets;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.StopPage;
 using SaasBtp.Identity.Pages;
@@ -11,6 +12,7 @@ namespace SaasBtp.Identity.Adapters.StopPage;
 internal sealed class RazorStopPageRenderer(IServiceProvider services, ILoggerFactory loggerFactory) : IStopPageRenderer
 {
     private static readonly StopDocument Document = new(
+        PageFrames.Frame,
         StopPageTexts.Title,
         StopPageTexts.Lead,
         StopPageScript.Path,
@@ -22,7 +24,8 @@ internal sealed class RazorStopPageRenderer(IServiceProvider services, ILoggerFa
         StopPageTexts.StopWithFactor,
         StopPageTexts.Failure,
         StopPageTexts.Retry,
-        StopPageTexts.Opening);
+        PageFrames.Message(StopPageTexts.Opening),
+        [.. new[] { PageTexts.Neutral, PageTexts.Success, PageTexts.Warning, PageTexts.Destructive }.Select(status => KeyValuePair.Create(status, PageTexts.WordOf(status)))]);
 
     /// <inheritdoc />
     public async Task<string> RenderAsync()

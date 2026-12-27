@@ -31,8 +31,10 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/console/sign-in/options",
         "/delivery-statuses/email",
         "/delivery-statuses/sms",
+        "/favicon.ico",
         "/health/live",
         "/health/ready",
+        "/pages.css",
         "/stop",
         "/stop/code",
         "/stop/notice",
@@ -145,6 +147,9 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             // The assisted requester's page, and its post with no body: never challenged (#286).
             (HttpMethod.Get, "/assisted", HttpStatusCode.OK),
             (HttpMethod.Post, "/assisted", HttpStatusCode.BadRequest),
+            // The pages' stylesheet and icon (ADR-ARCH-091).
+            (HttpMethod.Get, "/pages.css", HttpStatusCode.OK),
+            (HttpMethod.Get, "/favicon.ico", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
         ];

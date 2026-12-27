@@ -14,6 +14,7 @@ using SaasBtp.Identity.Features.Recoveries.Cancel;
 using SaasBtp.Identity.Features.Recoveries.Request;
 using SaasBtp.Identity.Features.Operator.Read;
 using SaasBtp.Identity.Features.OperatorConsole;
+using SaasBtp.Identity.Features.PageAssets;
 using SaasBtp.Identity.Features.Sessions.EndCurrent;
 using SaasBtp.Identity.Features.Sessions.EndOthers;
 using SaasBtp.Identity.Features.SignIn.Pages;
@@ -81,4 +82,10 @@ internal static class FeatureEndpoint
     /// from the OpenAPI document, on the host's root route builder (#286, contract.md §3.4).
     /// </summary>
     public static IEndpointRouteBuilder MapAssistedPage(this IEndpointRouteBuilder endpoints) => endpoints.MapAssisted();
+
+    /// <summary>
+    /// Maps the stylesheet and the icon of the pages, unversioned, anonymous and absent from the OpenAPI document, on the
+    /// host's root route builder (ADR-ARCH-091).
+    /// </summary>
+    public static IEndpointRouteBuilder MapPageAssets(this IEndpointRouteBuilder endpoints) => endpoints.MapAssets();
 }

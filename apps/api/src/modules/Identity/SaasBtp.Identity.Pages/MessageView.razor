@@ -1,0 +1,22 @@
+@* A text of a page, with its status when it tells one (ADR-ARCH-091). *@
+@if (Message.Status is { } status)
+{
+    <div class="message @status">
+        <StatusView Status="@status" Word="@Message.Word" />
+        <p role="@Role">@Message.Text</p>
+    </div>
+}
+else
+{
+    <p role="@Role">@Message.Text</p>
+}
+
+@code {
+    /// <summary>The text and its status.</summary>
+    [Parameter, EditorRequired]
+    public PageMessage Message { get; set; } = default!;
+
+    /// <summary>The text's role, or null.</summary>
+    [Parameter]
+    public string? Role { get; set; }
+}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Arr&#xEA;ter la r&#xE9;cup&#xE9;ration</title>
+    <link rel="icon" href="/favicon.ico" type="image/svg&#x2B;xml" />
+    <link rel="stylesheet" href="/pages.css" />
+    <script src="/stop/page.js" defer></script></head>
+<body><div class="page"><header class="brand"><p class="product">Rocelis</p>
+    <p class="statement">Suivez vos chantiers au m&#xEA;me endroit : contr&#xF4;les s&#xE9;curit&#xE9;, non-conformit&#xE9;s et actions &#xE0; mener.</p></header>
+<main id="stop-page" data-failure="Une erreur est survenue. R&#xE9;essayez."><div id="stop-intro" hidden><h1 id="stop-heading">Arr&#xEA;ter la r&#xE9;cup&#xE9;ration</h1>
+        <p id="stop-lead">Une r&#xE9;cup&#xE9;ration de votre compte est en cours. Si vous n&#x27;en &#xEA;tes pas &#xE0; l&#x27;origine, demandez un code d&#x27;arr&#xEA;t : il est envoy&#xE9; au contact qui a re&#xE7;u cet avis. Saisissez-le ensuite ici.</p></div>
+    <div id="stop-message" class="message neutral"><span class="status" data-status="neutral"><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle>
+                <path d="M12 11v6M12 7v.01"></path></svg>
+    </span><span class="status" data-status="success" hidden><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle>
+                <path d="M8 12.5l3 3 5-6"></path></svg>
+    </span><span class="status" data-status="warning" hidden><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 21h20z"></path>
+                <path d="M12 10v5M12 18v.01"></path></svg>
+    Attention</span><span class="status" data-status="destructive" hidden><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle>
+                <path d="M9 9l6 6M15 9l-6 6"></path></svg>
+    Erreur</span><p id="stop-status" role="status">Ouverture en cours. Si rien d&#x27;autre ne s&#x27;affiche, v&#xE9;rifiez votre connexion et que JavaScript est activ&#xE9;, puis rouvrez le lien de l&#x27;avis.</p></div>
+    <p id="stop-retry" hidden><button type="button" class="primary">R&#xE9;essayer</button></p>
+    <div id="stop-forms" hidden><p><button type="button" id="stop-send" class="secondary">Recevoir un code d&#x27;arr&#xEA;t</button></p>
+        <form id="stop-code-form"><p><label for="stop-code">Code d&#x27;arr&#xEA;t</label>
+                <input id="stop-code" type="text" inputmode="numeric" autocomplete="one-time-code" required></p>
+            <p><button type="submit" class="primary">Arr&#xEA;ter la r&#xE9;cup&#xE9;ration</button></p></form>
+        <form id="stop-factor-form" hidden><p>Cette r&#xE9;cup&#xE9;ration retire vos codes de secours : l&#x27;un d&#x27;eux peut aussi l&#x27;arr&#xEA;ter.</p>
+            <p><label for="stop-factor-code">Code de secours</label>
+                <input id="stop-factor-code" type="text" inputmode="numeric" autocomplete="off" required></p>
+            <p><button type="submit" class="secondary">Arr&#xEA;ter avec un code de secours</button></p></form></div></main></div></body></html>

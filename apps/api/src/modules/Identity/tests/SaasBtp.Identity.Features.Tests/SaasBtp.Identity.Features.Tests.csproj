@@ -33,6 +33,8 @@
     <None Include="../../../../../../../docs/business-processes/BP-002-access-platform/contract.md"
           Link="BP-002-contract.md"
           CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's theme, which the pages' stylesheet and icon copy (ADR-ARCH-091). -->
+    <None Include="../../../../../../../design/registry.json" Link="registry.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

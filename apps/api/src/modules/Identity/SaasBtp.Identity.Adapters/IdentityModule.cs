@@ -246,7 +246,7 @@ public static class IdentityModule
     /// the OpenAPI document <c>v1</c>, the anonymous ones of contract.md §3.1, each declared so, and the
     /// signed-in ones of its §3.2, which the host's fallback policy protects (ADR-ARCH-057 decision 3); and,
     /// unversioned, anonymous and absent from the document, the Turnstile check page (#317), the stop page of a pending
-    /// recovery's notice (#284), the page of an assisted recovery's requester (#286) and the sign-in pages in the pass-through of OpenIddict's authorization endpoint (#318). The host maps them in every run, the generation of its
+    /// recovery's notice (#284), the page of an assisted recovery's requester (#286), the pages' stylesheet and icon (ADR-ARCH-091) and the sign-in pages in the pass-through of OpenIddict's authorization endpoint (#318). The host maps them in every run, the generation of its
     /// OpenAPI document included, where the module is not registered.
     /// </summary>
     /// <param name="endpoints">The identity host's root route builder.</param>
@@ -261,6 +261,7 @@ public static class IdentityModule
         endpoints.MapDeliveryStatuses();
         endpoints.MapStopPage();
         endpoints.MapAssistedPage();
+        endpoints.MapPageAssets();
         return endpoints.MapPassThrough();
     }
 
