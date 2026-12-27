@@ -272,3 +272,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - `next.config.ts` turns off `agentRules` and `experimental.agentUpgrade`, so `next dev` writes no
   `AGENTS.md` here: the repository's root `AGENTS.md` holds the reviewer's instructions
   (ADR-ORG-004 section 1).
+- While changing a screen, run `next dev` ("Run"), open the page in a browser, and read `get_errors` and
+  `get_compilation_issues` through the `next-devtools` MCP server (`.mcp.json`). Check first with
+  `get_project_metadata` that the server found is this clone's. It reports no type error; the commands
+  of "Build and test" remain the proof.
