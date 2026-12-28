@@ -1,8 +1,8 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 
 import { entriesOf, MENU, type MenuEntry, shownMenu } from "../src/components/menu-entries";
-import { accountButton, axeDefects, choose, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
-import { focusIndicatorRatio, settled, targetSizes } from "./rules";
+import { accountButton, axeDefects, choose, closeMenu, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { focusIndicatorRatio, itemFocusDefects, settled, targetSizes } from "./rules";
 import { fromEdge, test } from "./test";
 
 // The product's layout and its menu (issue #574), in the built application. What each person sees on the first
@@ -16,10 +16,17 @@ const VIEWPORTS = [
 ];
 const DESKTOP = VIEWPORTS[1].viewport;
 
+const HOME = "Vue d'ensemble";
+const NOT_READ = "Vos informations n'ont pas pu être lues";
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
+/** What a page says under the title that its header has. */
+const notRead = (page: Page) => page.getByRole("heading", { level: 2, name: NOT_READ, exact: true });
+/** The page under its site header. */
+const content = (page: Page) => page.locator("main [data-columns]");
 const nav = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
 const fold = (page: Page) => nav(page).getByRole("button", { name: "Sécurité" });
 const link = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
+const tooltip = (page: Page) => page.locator('[data-slot="tooltip-content"][data-open]');
 const held = (page: Page, names = NAMES) => page.evaluate(namesHeld, names);
 
 async function setStub(data: { person?: string; delayMs?: number; available?: boolean } = {}) {
@@ -58,6 +65,21 @@ async function meetsTheRules(page: Page) {
   await page.setViewportSize({ width, height });
 }
 
+/** The texts of the side menu that a person can see, whole or in part. */
+const seenInMenu = (page: Page) =>
+  nav(page).evaluate((menu) =>
+    Array.from(menu.querySelectorAll<HTMLElement>("*"))
+      .filter((el) => Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      .filter((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        let clip = el.parentElement;
+        while (clip && clip !== menu && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
+        const box = clip!.getBoundingClientRect();
+        return Math.min(right, box.right) - Math.max(left, box.left) > 0.5;
+      })
+      .map((el) => el.textContent!.trim()),
+  );
+
 for (const { size, viewport } of VIEWPORTS) {
   test.describe(size, () => {
     test.use({ viewport });
@@ -70,6 +92,8 @@ for (const { size, viewport } of VIEWPORTS) {
       { name: "settings", person: "one", path: "/parametres", unfolded: false },
       { name: "companies", person: "several", path: "/mes-entreprises", unfolded: false },
       { name: "long-name", person: "long-name", path: "/", unfolded: false },
+      // Whole there, where the menu ends them by an ellipsis.
+      { name: "long-name-whole", person: "long-name", path: "/mes-entreprises", unfolded: false },
     ]) {
       test(`the screen ${name} meets the rules, the menu closed and open`, async ({ page }, testInfo) => {
         await signIn(page, person);
@@ -85,7 +109,7 @@ for (const { size, viewport } of VIEWPORTS) {
         await expect(fold(page)).toHaveAttribute("aria-expanded", String(unfolded));
         // The account stays in view, whatever the length of the company's name.
         await expect(accountButton(page)).toBeInViewport({ ratio: 1 });
-        await expect(link(page, "Accueil")).toBeInViewport({ ratio: 1 });
+        await expect(link(page, HOME)).toBeInViewport({ ratio: 1 });
         await meetsTheRules(page);
       });
     }
@@ -93,7 +117,7 @@ for (const { size, viewport } of VIEWPORTS) {
     test("while the companies are read, and when they cannot be, the menu is there without a name", async ({ page }, testInfo) => {
       await signIn(page);
       await setStub({ delayMs: 4000 });
-      const reading = '[data-sign-in-state="signed-in"] main .animate-spin:not([hidden] *)';
+      const reading = 'main[data-sign-in-state="signed-in"] [data-columns] .animate-spin:not([hidden] *)';
       for (const open of size === "phone" ? [false, true] : [false]) {
         await page.goto("/", { waitUntil: "commit" });
         await expect(state(page, "signed-in")).toContainText("Lecture en cours");
@@ -110,15 +134,19 @@ for (const { size, viewport } of VIEWPORTS) {
 
       await setStub({ available: false });
       await page.goto("/");
-      await expect(title(page)).toHaveText("Vos informations n'ont pas pu être lues");
+      await expect(notRead(page)).toBeVisible();
+      await expect(title(page)).toHaveText(HOME);
       await openMenu(page);
       await expect(link(page, "Chantiers")).toBeVisible();
       await expect(page.locator("[data-menu-company]")).toHaveCount(0);
       await shot(page, testInfo.project.name, "unreadable");
       if (size === "desktop") {
-        // The service's state is at the top of the content, above the title.
+        // The service's state is at the top of the content, under the site header and above what the page says.
         const service = (await page.getByRole("banner").locator("[data-status-message]").filter({ visible: true }).boundingBox())!;
-        expect([service.x, service.y]).toEqual([296, 40]);
+        const says = (await notRead(page).boundingBox())!;
+        expect([service.x, service.y]).toEqual([312, 80]);
+        expect(says.x).toBe(service.x);
+        expect(says.y).toBeGreaterThanOrEqual(service.y + service.height);
       }
       await meetsTheRules(page);
     });
@@ -138,31 +166,41 @@ for (const { size, viewport } of VIEWPORTS) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
         // Nothing there to press that would do nothing.
-        await expect(main.getByRole("button").or(main.getByRole("link"))).toHaveCount(0);
+        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveCount(0);
+        // The first thing to do is on the first page only, and leads to an entry's page.
+        await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
         const current = page.locator('[data-side-menu] [aria-current="page"]');
         const inAccount = menu.account.includes(one);
+        await openMenu(page);
         await expect(current).toHaveText(inAccount ? [] : [one.label]);
         if (inAccount) {
           await expect((await openAccount(page)).locator('[aria-current="page"]')).toHaveText([one.label]);
           await page.keyboard.press("Escape");
           await expect(page.getByRole("menu")).toHaveCount(0);
         }
+        await closeMenu(page);
       }
+      await press(page, entry("/"));
+      await page.getByRole("banner").getByRole("link", { name: menu.create.label }).click();
+      await expect(page).toHaveURL(menu.create.path);
+      await expect(title(page)).toHaveText("Chantiers");
     });
 
     test("a page of the menu opened by its address is that of the person who opens it", async ({ page }) => {
       const opened = async (heading: string, menu: boolean) => {
         await page.goto("/constats");
         await expect(title(page)).toHaveText(heading);
-        await expect(menuButton(page).or(nav(page)).filter({ visible: true })).toHaveCount(menu ? 1 : 0);
+        await expect(menuButton(page)).toHaveCount(menu ? 1 : 0);
+        await expect(nav(page)).toHaveCount(menu && size === "desktop" ? 1 : 0);
       };
       await opened("Bienvenue", false);
       expect(await held(page)).toEqual([]);
       await signIn(page);
       await opened("Constats", true);
       await setStub({ available: false });
-      await opened("Vos informations n'ont pas pu être lues", true);
+      await opened("Constats", true);
+      await expect(notRead(page)).toBeVisible();
       await choose(page, "Se déconnecter");
       await expect(state(page, "signed-out")).toBeVisible();
       await signIn(page, "none");
@@ -173,7 +211,7 @@ for (const { size, viewport } of VIEWPORTS) {
       await opened("Constats", true);
       await withoutSessions(async () => {
         await opened("Votre compte", false);
-        await expect(page.getByText("Votre compte ne peut pas être lu. Réessayez dans un instant.")).toBeVisible();
+        await expect(page.getByText("Votre compte ne peut pas être lu. Réessayez dans un instant.").filter({ visible: true })).toHaveCount(1);
         expect(await held(page)).toEqual([]);
       });
       // Over for the API alone, then for the web application too.
@@ -189,14 +227,14 @@ for (const { size, viewport } of VIEWPORTS) {
     test("the menu is announced, and works by the keyboard", async ({ page }) => {
       await signIn(page);
       if (size === "phone") {
-        await expect(menuButton(page)).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         await menuButton(page).focus();
         await page.keyboard.press("Enter");
         await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
       }
       await expect(nav(page)).toHaveCount(1);
       for (const group of ["Opérations", "Pilotage", "Organisation"]) await expect(nav(page).getByRole("group", { name: group })).toHaveCount(1);
-      await expect(link(page, "Accueil")).toHaveAttribute("aria-current", "page");
+      await expect(link(page, HOME)).toHaveAttribute("aria-current", "page");
       await expect(link(page, "Constats")).toHaveCount(0);
 
       await settled(page);
@@ -278,6 +316,8 @@ for (const { size, viewport } of VIEWPORTS) {
       await press(page, entry(target));
       await expect(title(page)).toHaveText(entry(target).label);
       expect(await held(page)).toEqual([]);
+      await openMenu(page);
+      expect(await held(page)).toEqual([]);
       open();
       await expect(menuCompany(page)).toHaveText("Kouassi BTP");
       expect(await held(page)).toEqual([]);
@@ -315,6 +355,18 @@ test("the phone's menu is closed by a choice, by Escape and by a press outside i
   await signIn(page);
   for (const close of [
     () => page.keyboard.press("Escape"),
+    // From an entry reached by the keyboard, and from the account's menu, one more Escape is enough.
+    async () => {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+    },
+    async () => {
+      await openAccount(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    },
     () => page.mouse.click(370, 500),
     () => link(page, "Chantiers").click(),
     () => link(page, "Chantiers").click(),
@@ -349,24 +401,34 @@ test("the phone's menu, open when the window becomes wide, leaves the page free"
   await expect(title(page)).toHaveText("Chantiers");
 });
 
-test("the layout has the measures of its design", async ({ page }) => {
+test("the layout has the measures of shadcn/ui's dashboard-01", async ({ page }) => {
   const box = async (selector: string) => (await page.locator(selector).filter({ visible: true }).first().boundingBox())!;
   await page.setViewportSize({ width: 1920, height: 800 });
   await signIn(page);
-  expect(await box("[data-side-menu]")).toEqual({ x: 0, y: 0, width: 256, height: 800 });
-  await expect(title(page)).toHaveCSS("font-size", "32px");
-  await expect(title(page)).toHaveCSS("font-weight", "600");
-  expect(await title(page).boundingBox()).toMatchObject({ x: 296, y: 40 });
-  // What fills the width is 1152px wide at most.
-  expect(await page.locator("main").evaluate((main) => {
-    const s = getComputedStyle(main);
-    return main.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
-  })).toBe(1152);
-  const current = link(page, "Accueil");
-  expect((await current.boundingBox())!.height).toBe(36);
+  // 288px, its margins included; the page is a sheet beside it, 8px from the window's edges.
+  expect(await box("[data-side-menu]")).toEqual({ x: 8, y: 8, width: 272, height: 784 });
+  expect(await box("main")).toEqual({ x: 288, y: 8, width: 1624, height: 784 });
+  expect((await box("main header > div")).height).toBe(48);
+  await expect(title(page)).toHaveCSS("font-size", "16px");
+  await expect(title(page)).toHaveCSS("font-weight", "500");
+  const create = (await page.getByRole("banner").getByRole("link").boundingBox())!;
+  expect([create.x + create.width, create.height]).toEqual([1888, 28]);
+  // The page stands out from the menu.
+  const colour = (selector: string) => page.locator(selector).filter({ visible: true }).first().evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(await colour("main")).not.toBe(await colour('[data-slot="sidebar-inner"]'));
+  const current = link(page, HOME);
+  expect((await current.boundingBox())!.height).toBe(32);
   await expect(current).toHaveCSS("font-size", "14px");
   await expect(current).toHaveCSS("font-weight", "500");
   expect((await current.locator("svg").boundingBox())!.width).toBe(16);
+
+  // Folded: 48px and its margins, and the page takes the room.
+  await menuButton(page).click();
+  await settled(page);
+  expect((await box("[data-side-menu]")).width).toBe(50);
+  expect(await box("main")).toEqual({ x: 72, y: 8, width: 1840, height: 784 });
+  await menuButton(page).click();
+  await settled(page);
 
   // The entries alone scroll, in a low window; the menu stays while the page scrolls.
   await page.setViewportSize({ width: 1280, height: 420 });
@@ -378,16 +440,160 @@ test("the layout has the measures of its design", async ({ page }) => {
   await page.mouse.move(900, 200);
   await page.mouse.wheel(0, 200);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-  expect((await box("[data-side-menu]")).y).toBe(0);
+  expect((await box("[data-side-menu]")).y).toBe(8);
 
-  await page.setViewportSize({ width: 1023, height: 800 });
+  // Under 768px the menu is a sheet.
+  await page.setViewportSize({ width: 768, height: 800 });
+  await expect(nav(page)).toBeVisible();
+  await page.setViewportSize({ width: 767, height: 800 });
   await expect(menuButton(page)).toBeVisible();
   await expect(nav(page)).toHaveCount(0);
-  await page.setViewportSize(VIEWPORTS[0].viewport);
-  await page.goto("/");
-  await expect(title(page)).toHaveCSS("font-size", "28px");
-  expect((await title(page).boundingBox())!.x).toBe(20);
-  expect((await box("header > div")).height).toBe(64);
+});
+
+test("« Nouveau chantier » keeps its words where they fit beside the whole title, and its name everywhere", async ({ page }, testInfo) => {
+  await signIn(page);
+  const create = page.getByRole("banner").getByRole("link", { name: "Nouveau chantier", exact: true });
+  for (const [width, words] of [[390, true], [368, true], [360, false], [320, false]] as const) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await expect(create.locator("svg")).toBeVisible();
+    expect((await create.locator("span").boundingBox())!.width > 1, `${width}px`).toBe(words);
+    expect(await ruleDefects(page)).toEqual([]);
+    expect(await title(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  }
+  await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-narrow-menu-home.png` });
+});
+
+test.describe("folded to its icons", () => {
+  test.use({ viewport: DESKTOP });
+  const foldMenu = async (page: Page) => {
+    await menuButton(page).click();
+    await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);
+    await page.mouse.move(700, 500);
+    await settled(page);
+  };
+  const ICONS = shownMenu().groups.flatMap(({ items }) => items.map(({ label }) => label)).concat(shownMenu().secondary.map(({ label }) => label), "Votre compte");
+  const icon = (page: Page, label: string) => nav(page).getByRole("link", { name: label, exact: true }).or(nav(page).getByRole("button", { name: label, exact: true }));
+
+  for (const [name, person, path, current] of [
+    ["home", "one", "/", HOME],
+    ["long-name", "long-name", "/", HOME],
+    ["not-ready", "one", "/constats", "Sécurité"],
+    ["last-of-a-group", "several", "/documents", "Documents"],
+  ]) {
+    test(`it meets the rules, cuts no text and shows where the person is: ${name}`, async ({ page }, testInfo) => {
+      await signIn(page, person);
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await foldMenu(page);
+      await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-${name}.png` });
+      expect(await seenInMenu(page)).toEqual([]);
+      await expect(nav(page).locator("[data-mark]")).toBeInViewport({ ratio: 1 });
+      await expect(accountButton(page).locator("svg").first()).toBeInViewport({ ratio: 1 });
+      // One entry alone is marked, for the eye and for a screen reader.
+      await expect(nav(page).locator("[aria-current]")).toHaveCount(1);
+      await expect(icon(page, current)).toHaveAttribute("aria-current", current === "Sécurité" ? "true" : "page");
+      const fills = await Promise.all(ICONS.map((label) => icon(page, label).evaluate((element) => getComputedStyle(element).backgroundColor)));
+      expect(ICONS.filter((_, index) => fills[index] !== "rgba(0, 0, 0, 0)")).toEqual([current]);
+      await meetsTheRules(page);
+
+      // Kept from one page to the next, and in the first answer of a page loaded again.
+      await page.reload({ waitUntil: "commit" });
+      await expect(nav(page)).toBeVisible();
+      expect(await seenInMenu(page)).toEqual([]);
+    });
+  }
+
+  test("each icon says its name, under the mouse and by the keyboard", async ({ page }, testInfo) => {
+    await signIn(page);
+    await foldMenu(page);
+    for (const label of ICONS) {
+      await icon(page, label).hover();
+      await expect(tooltip(page)).toHaveText([label]);
+    }
+    await icon(page, "Documents").hover();
+    await expect(tooltip(page)).toHaveText(["Documents"]);
+    await settled(page);
+    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-tooltip.png` });
+    expect(await axeDefects(page, '[data-slot="tooltip-content"]')).toEqual({ violations: [], undecidedContrast: [] });
+    await page.mouse.move(700, 500);
+    await expect(tooltip(page)).toHaveCount(0);
+
+    // One stop for each icon, in the menu's order, with its focus drawn.
+    await icon(page, ICONS[1]).focus();
+    await page.keyboard.press("Shift+Tab");
+    for (const [index, label] of ICONS.entries()) {
+      if (index) await page.keyboard.press("Tab");
+      await expect(icon(page, label)).toBeFocused();
+      await expect(tooltip(page)).toHaveText([label]);
+      const { ratio, detail } = await focusIndicatorRatio(icon(page, label));
+      expect(ratio, `${label}: ${detail}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("« Sécurité » opens the menu on its entries, by a press and by the keyboard", async ({ page }) => {
+    await signIn(page);
+    for (const path of ["/", "/constats"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      for (const act of [() => fold(page).click(), async () => { await fold(page).focus(); await page.keyboard.press("Enter"); }]) {
+        await foldMenu(page);
+        await expect(fold(page)).toHaveAttribute("aria-expanded", "false");
+        await expect(link(page, "Constats")).toHaveCount(0);
+        await act();
+        await expect(page.locator('[data-slot="sidebar"][data-state="expanded"]')).toHaveCount(1);
+        await expect(fold(page)).toHaveAttribute("aria-expanded", "true");
+        await expect(link(page, "Causeries sécurité")).toBeInViewport({ ratio: 1 });
+        await expect(page).toHaveURL(path);
+        await expect(page.locator('[data-slot="sidebar"][data-state="expanded"]')).toHaveCount(1);
+      }
+    }
+    // Open, a press folds the entries and leaves the menu open.
+    await fold(page).click();
+    await expect(fold(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(link(page, "Documents")).toBeVisible();
+  });
+
+  test("it works by the keyboard: the shortcut, an entry, the account's menu", async ({ page }, testInfo) => {
+    await signIn(page);
+    const state = (value: string) => expect(page.locator(`[data-slot="sidebar"][data-state="${value}"]`)).toHaveCount(1);
+    await page.keyboard.press("Control+b");
+    await state("collapsed");
+    await icon(page, "Documents").focus();
+    await page.keyboard.press("Enter");
+    await expect(title(page)).toHaveText("Documents");
+    await state("collapsed");
+    await accountButton(page).focus();
+    await page.keyboard.press("Enter");
+    const menu = page.locator('[role="menu"][data-open]');
+    await expect(menu).toBeVisible();
+    await settled(page);
+    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-account.png` });
+    expect(await ruleDefects(page)).toEqual([]);
+    expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+    await page.keyboard.press("Home");
+    await expect(menu.getByRole("menuitem", { name: "Mon profil" })).toBeFocused();
+    expect(await itemFocusDefects(menu.getByRole("menuitem", { name: "Mon profil" }))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(accountButton(page)).toBeFocused();
+    await page.keyboard.press("Control+b");
+    await state("expanded");
+  });
+
+  test("a finger reaches every icon on a wide touch screen", async ({ browser, baseURL }) => {
+    await withTouch(browser, { viewport: DESKTOP, baseURL }, async (page) => {
+      await signIn(page);
+      await menuButton(page).tap();
+      await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);
+      await settled(page);
+      expect(await targetSizes(page)).toEqual([]);
+      for (const label of ["Mes tâches", "Documents", "Rapports", "Équipes"]) {
+        await icon(page, label).tap();
+        await expect(title(page)).toHaveText(label);
+      }
+    });
+  });
 });
 
 test("the appearance is chosen in the account's menu, and kept on the device without a cookie", async ({ page, context }, testInfo) => {

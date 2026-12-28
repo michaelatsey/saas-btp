@@ -45,8 +45,8 @@ export async function ruleDefects(page: Page): Promise<string[]> {
 /** The one button that opens the person's account: in the header, or at the bottom of the product's menu. */
 export const accountButton = (page: Page) => page.getByRole("button", { name: "Votre compte", exact: true });
 
-/** The button of the site header that shows the product's menu, or puts it away. */
-export const menuButton = (page: Page) => page.getByRole("button", { name: "Afficher ou masquer le menu", exact: true });
+/** The button of the site header that folds the product's menu, or opens it on a phone. The menu's edge has the same name. */
+export const menuButton = (page: Page) => page.getByRole("button", { name: "Afficher ou masquer le menu", exact: true }).and(page.locator('[data-slot="sidebar-trigger"]'));
 
 /** The button that shows that the account is asked something: the account's own, or the phone's menu that holds it. */
 export const busyButton = (page: Page) => accountButton(page).or(menuButton(page)).filter({ visible: true }).last();
@@ -74,6 +74,22 @@ export async function openMenu(page: Page) {
   }).toPass();
   await settled(page);
   return nav;
+}
+
+/** Closes the phone's menu; does nothing where the menu is beside the page. */
+export async function closeMenu(page: Page) {
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  if (await sheet.count()) await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+}
+
+/** The company the menu names, as a person finds it: on a phone, by opening the menu, closed again after. `whole`: nothing else is there. */
+export async function expectCompany(page: Page, name: string, { whole = false, timeout = 5000 } = {}) {
+  await openMenu(page);
+  await expect(menuCompany(page)).toBeVisible({ timeout });
+  if (whole) await expect(menuCompany(page)).toHaveText(name, { timeout });
+  else await expect(menuCompany(page)).toContainText(name, { timeout });
+  await closeMenu(page);
 }
 
 /** Opens the account's menu, once the page answers. */

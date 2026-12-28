@@ -101,7 +101,7 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
 export async function clippedText(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
-  return page.evaluate(() => {
+  return page.evaluate(([folded, shortened]) => {
     const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
     const out: string[] = [];
     const width = document.documentElement.clientWidth;
@@ -109,13 +109,18 @@ export async function clippedText(page: Page): Promise<string[]> {
       if (!h.ownText(el) || !h.rendered(el) || h.visuallyHidden(el)) continue;
       const text = el.textContent?.trim();
       const rect = el.getBoundingClientRect();
+      if (el.matches(shortened) && getComputedStyle(el).textOverflow === "ellipsis") continue;
+      if (el.closest(folded)) {
+        const edge = h.clippingAncestor(el)?.getBoundingClientRect();
+        if (getComputedStyle(el).opacity === "0" || (edge && rect.left >= edge.right - 0.5)) continue;
+      }
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) out.push(`text overflows its box: ${text}`);
       const clip = h.clippingAncestor(el)?.getBoundingClientRect();
       if (clip && (rect.right > clip.right + 0.5 || rect.left < clip.left - 0.5)) out.push(`text cut off by an ancestor: ${text}`);
       if (rect.right > width + 0.5 || rect.left < -0.5) out.push(`text outside the viewport: ${text}`);
     }
     return out;
-  });
+  }, [FOLDED, SHORTENED]);
 }
 
 /**
@@ -123,6 +128,19 @@ export async function clippedText(page: Page): Promise<string[]> {
  * other page keeps the field interface rules.
  */
 export const PRODUCT = 'main[data-slot="sidebar-inset"]:not([role])';
+
+/**
+ * The edge of the side menu, 16px wide, which folds it as the button of the site header does: WCAG 2.2 SC 2.5.8 leaves out a
+ * target whose function another one of the page has. It takes the mouse only, out of the keyboard's order.
+ */
+const RAIL = '[data-slot="sidebar-rail"]';
+const TRIGGER = '[data-slot="sidebar-trigger"]';
+
+/** The side menu folded to its icons, which cuts nothing: what it does not show is wholly outside its buttons, or unseen. */
+const FOLDED = '[data-slot="sidebar"][data-collapsible="icon"]';
+
+/** The company's names in the side menu, one line each, ended by an ellipsis when they are long: « Mes entreprises » has them whole. */
+const SHORTENED = "[data-side-menu] [data-menu-company] *";
 
 /** Where a finger is expected: a screen under 64rem wide, or a coarse pointer (rule 1). */
 const TOUCH = "(width < 64rem), (pointer: coarse)";
@@ -141,7 +159,7 @@ export async function targetSizes(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
   return page.evaluate(
-    ({ selector, touch, product }) => {
+    ({ selector, touch, product, rail, trigger }) => {
       const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
       const [least, apart] = matchMedia(touch).matches && !document.querySelector(product) ? [48, 8] : [24, 0];
       // The browser places a box to 1/64 of a pixel, and answers at a point as finely.
@@ -198,8 +216,9 @@ export async function targetSizes(page: Page): Promise<string[]> {
       for (const [node, [left, top]] of scrolled) node.scrollTo({ left, top, behavior: "instant" });
 
       const measured = areas.filter((area) => area !== undefined);
-      for (const { name, left, right, top, bottom } of measured) {
+      for (const { el, name, left, right, top, bottom } of measured) {
         const [width, height] = [right - left, bottom - top];
+        if (el.matches(rail) && document.querySelector(product)?.querySelector(trigger)) continue;
         if (width < least || height < least) {
           out.push(`target under ${least}x${least}: ${name} (${width.toFixed(2)}x${height.toFixed(2)})`);
         }
@@ -229,7 +248,7 @@ export async function targetSizes(page: Page): Promise<string[]> {
       }
       return out;
     },
-    { selector: INTERACTIVE, touch: TOUCH, product: PRODUCT },
+    { selector: INTERACTIVE, touch: TOUCH, product: PRODUCT, rail: RAIL, trigger: TRIGGER },
   );
 }
 
@@ -259,7 +278,7 @@ export async function textSizes(page: Page): Promise<string[]> {
 export async function lineLengths(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
-  return page.evaluate(() => {
+  return page.evaluate((shortened) => {
     const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
     const out: string[] = [];
     const longest = (text: string) => {
@@ -280,6 +299,7 @@ export async function lineLengths(page: Page): Promise<string[]> {
       const el = node.parentElement!;
       const text = node.textContent ?? "";
       if (!text.trim() || !h.rendered(el) || h.visuallyHidden(el)) continue;
+      if (el.matches(shortened) && getComputedStyle(el).textOverflow === "ellipsis") continue;
       const own = blockOf(el);
       for (let i = 0; i < text.length; i++) {
         range.setStart(node, i);
@@ -296,7 +316,7 @@ export async function lineLengths(page: Page): Promise<string[]> {
     }
     longest(line);
     return out;
-  });
+  }, SHORTENED);
 }
 
 /**
@@ -321,8 +341,9 @@ export async function settled(page: Page): Promise<void> {
   });
 }
 
+/** What a person can act on now, by the keyboard too. */
 export function interactive(page: Page): Locator {
-  return page.locator(INTERACTIVE).locator("visible=true");
+  return page.locator(INTERACTIVE).and(page.locator(`:not(${RAIL})`)).locator("visible=true");
 }
 
 /**
@@ -393,6 +414,31 @@ export async function focusIndicatorRatio(control: Locator): Promise<{ ratio: nu
   const ratios = colours.map((c) => contrast(compose(c, [surface]), surface));
   const ratio = Math.max(...ratios);
   return { ratio, detail: `${colours.join(" | ")} on ${surface}` };
+}
+
+/**
+ * How an item of the account's menu shows the focus on the pages after signing in: as shadcn/ui draws it, by the theme's
+ * `accent` behind it and no ring (ADR-ARCH-093). What is wrong with it, the text's contrast on that surface included.
+ */
+export async function itemFocusDefects(item: Locator): Promise<string[]> {
+  await settled(item.page());
+  const surface = await surfaceBehind(item);
+  const drawn = await item.evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.backgroundColor = "var(--accent)";
+    const accent = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const { backgroundColor, color } = getComputedStyle(el);
+    return { name: el.textContent?.trim(), focused: el === document.activeElement, accent, backgroundColor, color };
+  });
+  const out: string[] = [];
+  if (!drawn.focused) out.push(`not focused: ${drawn.name}`);
+  if (drawn.backgroundColor !== drawn.accent) out.push(`the focus is not drawn by accent: ${drawn.name} (${drawn.backgroundColor})`);
+  const fill = compose(drawn.backgroundColor, [surface]);
+  if (fill === surface) out.push(`the focus has the colour of the menu: ${drawn.name} (${surface})`);
+  const ratio = contrast(compose(drawn.color, [fill]), fill);
+  if (ratio < 4.5) out.push(`text under 4.5:1 on the focus: ${drawn.name} (${ratio.toFixed(2)})`);
+  return out;
 }
 
 /** A status icon's colour against the surface right behind it. */

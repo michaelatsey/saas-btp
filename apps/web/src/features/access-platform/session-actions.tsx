@@ -190,7 +190,7 @@ export function SessionItems({ offers, run, className }: { offers: Action[]; run
 
 // The sizes of the pages without the product's menu (design/field-interface-rules.md, rules 1, 2 and 4).
 const PLAIN = {
-  menu: "flex flex-col gap-1 border border-input ring-0 touch:gap-2 motion-reduce:animate-none",
+  menu: "w-fit min-w-(--anchor-width) flex flex-col gap-1 border border-input ring-0 touch:gap-2 motion-reduce:animate-none",
   group: "flex flex-col gap-1 touch:gap-2",
   item: "min-h-9 gap-2 px-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset touch:min-h-12",
 };

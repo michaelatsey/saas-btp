@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { ruleDefects } from "./checks";
-import { boundaryRatio, clippedText, focusIndicatorRatio, lineLengths, targetSizes, textSizes } from "./rules";
+import { boundaryRatio, clippedText, focusIndicatorRatio, interactive, itemFocusDefects, lineLengths, targetSizes, textSizes } from "./rules";
 
 // The rules' measurements on small fixed pages, so that each one is shown to find what it must find
 // and to leave alone what it must leave alone. Run in both projects; the theme does not matter here.
@@ -275,4 +275,54 @@ test("a page after signing in is held to 24px, whatever the pointer, and any oth
   expect(await at("", 24)).toEqual([]);
   expect(await at("", 23)).toEqual(["target under 24x24: A (23.00x23.00)"]);
   expect(await at('role="none"', 24)).toEqual(["target under 48x48: A (24.00x24.00)", "text under 14px: A (12px)"]);
+});
+
+test("the edge of the side menu is let narrow only beside the button that does the same", async ({ page }) => {
+  const BUTTON = "all: unset; display: block; width: 40px; height: 40px";
+  const at = async (role: string, trigger: string) => {
+    await page.setContent(`<div><button data-slot="sidebar-rail" tabindex="-1" aria-label="Bord" style="${BUTTON}; width: 16px"></button></div>
+      <main data-slot="sidebar-inset" ${role}><button ${trigger} style="${BUTTON}">Menu</button></main>`);
+    return (await targetSizes(page)).filter((defect) => defect.includes("Bord"));
+  };
+  expect(await at("", 'data-slot="sidebar-trigger"')).toEqual([]);
+  expect(await at("", "")).toEqual([expect.stringContaining("target under 24x24: Bord (16.00x")]);
+  expect(await at('role="none"', 'data-slot="sidebar-trigger"')).toContainEqual(expect.stringContaining("target under 48x48: Bord (16.00x"));
+  await expect(interactive(page)).toHaveText(["Menu"]);
+});
+
+test("the menu folded to its icons may leave a text out, never cut one", async ({ page }) => {
+  const at = async (state: string, left: number, style = "") => {
+    await page.setContent(`<div data-slot="sidebar" data-collapsible="${state}"><a href="#" style="display: block; position: relative; overflow: hidden; width: 32px; height: 32px">
+      <span style="position: absolute; left: ${left}px; white-space: nowrap; ${style}">Sécurité</span></a></div>`);
+    return clippedText(page);
+  };
+  expect(await at("icon", 32)).toEqual([]);
+  expect(await at("icon", 24)).toEqual([expect.stringContaining("text cut off by an ancestor: Sécurité")]);
+  expect(await at("icon", 0, "opacity: 0")).toEqual([]);
+  // Open, a text that is wholly outside is a defect as everywhere.
+  expect(await at("", 32)).toEqual([expect.stringContaining("text cut off by an ancestor: Sécurité")]);
+});
+
+test("a long company's name may end by an ellipsis in the side menu, and nowhere else", async ({ page }) => {
+  const at = async (place: string, style: string) => {
+    await page.setContent(`<div ${place}><div data-menu-company><p style="width: 100px; overflow: hidden; white-space: nowrap; ${style}">${"Constructions ".repeat(8)}</p></div></div>`);
+    return [...(await clippedText(page)), ...(await lineLengths(page))];
+  };
+  expect(await at("data-side-menu", "text-overflow: ellipsis")).toEqual([]);
+  expect(await at("data-side-menu", "")).toHaveLength(2);
+  expect(await at("", "text-overflow: ellipsis")).toHaveLength(2);
+});
+
+test("an item's focus drawn by its background is seen, in the theme's colour, with its text readable", async ({ page }) => {
+  const at = async (style: string) => {
+    await page.setContent(`<style>:root { --accent: #efeeea } [role=menu] { background: #fff } button { color: #15191f; background: none; border: 0 } button:focus { ${style} }</style>
+      <div role="menu"><button role="menuitem">Langue</button></div>`);
+    await page.locator("button").focus();
+    return itemFocusDefects(page.locator("button"));
+  };
+  expect(await at("background: var(--accent)")).toEqual([]);
+  expect(await at("")).toEqual([expect.stringContaining("not drawn by accent"), expect.stringContaining("the colour of the menu")]);
+  expect(await at("background: var(--accent); color: #a0a0a0")).toEqual([expect.stringContaining("text under 4.5:1")]);
+  await page.locator("button").blur();
+  expect(await itemFocusDefects(page.locator("button"))).toContain("not focused: Langue");
 });

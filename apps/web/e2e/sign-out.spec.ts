@@ -283,8 +283,8 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    // Signing in is the primary action of a person signed out; a person signed in has none to do here.
-    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(name === "signed-out-unconfirmed" ? ["Se connecter"] : []);
+    // Signing in is the primary action of a person signed out; a person signed in has the first page's own, in the site header.
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText([name === "signed-out-unconfirmed" ? "Se connecter" : "Nouveau chantier"]);
     await expect(page.locator("[data-status-message]").filter({ visible: true }).locator("[data-status-icon]")).toHaveCount(1);
     if (size === "desktop") {
       const message = (await page.locator("[data-status-message]").filter({ visible: true }).boundingBox())!;

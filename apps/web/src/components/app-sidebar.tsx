@@ -38,6 +38,15 @@ export function useMenuChoice() {
   return () => setOpenMobile(false);
 }
 
+/**
+ * An entry's name, for the menu folded to its icons. None on a phone, whose menu shows the words: shadcn/ui would keep the
+ * tooltip unseen but open on the entry that has the focus, where it takes the Escape that closes the menu.
+ */
+export function useTooltip(label: string) {
+  const { isMobile } = useSidebar();
+  return isMobile ? undefined : label;
+}
+
 /** Shown beside the entry pressed while its page is slow to come. */
 function Coming() {
   const { pending } = useLinkStatus();
@@ -51,9 +60,10 @@ const entryLink = (to: string, path: string, chosen: () => void) => (
 
 function Entry({ entry: { path: to, label, Icon }, path }: { entry: MenuEntry; path: string }) {
   const chosen = useMenuChoice();
+  const tooltip = useTooltip(label);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton tooltip={label} isActive={to === path} render={entryLink(to, path, chosen)}>
+      <SidebarMenuButton tooltip={tooltip} isActive={to === path} render={entryLink(to, path, chosen)}>
         <Icon aria-hidden="true" />
         <span>{label}</span>
         <Coming />
@@ -64,6 +74,7 @@ function Entry({ entry: { path: to, label, Icon }, path }: { entry: MenuEntry; p
 
 function Fold({ fold: { label, Icon, entries }, path, unfolded, onUnfold }: { fold: MenuFold } & Pick<Parts, "path" | "unfolded" | "onUnfold">) {
   const chosen = useMenuChoice();
+  const tooltip = useTooltip(label);
   const { state, isMobile, setOpen } = useSidebar();
   // Folded to its icons, the menu has no room for the entries: a press then opens it on them.
   const iconsOnly = state === "collapsed" && !isMobile;
@@ -74,7 +85,7 @@ function Fold({ fold: { label, Icon, entries }, path, unfolded, onUnfold }: { fo
   const holdsCurrent = iconsOnly && entries.some(({ path: to }) => to === path);
   return (
     <Collapsible open={unfolded && !iconsOnly} onOpenChange={change} className="group/collapsible" render={<SidebarMenuItem />}>
-      <CollapsibleTrigger render={<SidebarMenuButton tooltip={label} isActive={holdsCurrent} aria-current={holdsCurrent ? "true" : undefined} />}>
+      <CollapsibleTrigger render={<SidebarMenuButton tooltip={tooltip} isActive={holdsCurrent} aria-current={holdsCurrent ? "true" : undefined} />}>
         <Icon aria-hidden="true" />
         <span>{label}</span>
         <ChevronRight aria-hidden="true" className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />

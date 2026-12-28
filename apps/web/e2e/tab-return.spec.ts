@@ -1,6 +1,6 @@
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
-import { accountButton, choose, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, state } from "./checks";
+import { accountButton, choose, expectCompany, gate, menuCompany, namesHeld, openAccount, openMenu, state } from "./checks";
 import { fromEdge, test } from "./test";
 
 // A tab is returned to, without any navigation in it, after another person has signed in from another tab of
@@ -50,7 +50,7 @@ async function anotherSignsIn(context: BrowserContext, person: string) {
 /** Goes to an entry by the menu, before anyone else signs in. */
 async function visit(page: Page, path: string) {
   await openMenu(page);
-  await page.getByRole("navigation").locator(`a[href="${path}"]`).filter({ visible: true, hasNotText: "Nouveau chantier" }).click();
+  await page.getByRole("navigation").locator(`a[href="${path}"]`).filter({ visible: true }).click();
   await expect(page).toHaveURL(path);
   await page.waitForLoadState("networkidle");
 }
@@ -146,9 +146,9 @@ const mark = (page: Page) => page.evaluate(() => void ((window as { __same?: boo
 const same = (page: Page) => page.evaluate(() => (window as { __same?: boolean }).__same === true);
 
 const PAGES = [
-  { name: "Accueil", open: async (page: Page) => { await visitCompanies(page); await visit(page, "/"); } },
+  { name: "Vue d'ensemble", open: async (page: Page) => { await visitCompanies(page); await visit(page, "/"); } },
   { name: "Mes entreprises", open: visitCompanies },
-  { name: "Constats", open: async (page: Page) => { await visitCompanies(page); await fold(page).or(menuButton(page)).filter({ visible: true }).first().click(); if (!(await page.locator('a[href="/constats"]').filter({ visible: true }).count())) await fold(page).filter({ visible: true }).click(); await visit(page, "/constats"); } },
+  { name: "Constats", open: async (page: Page) => { await visitCompanies(page); await openMenu(page); await fold(page).click(); await visit(page, "/constats"); } },
 ];
 
 for (const { size, viewport } of VIEWPORTS) {
@@ -161,7 +161,10 @@ for (const { size, viewport } of VIEWPORTS) {
           await signIn(page, "one");
           await open(page);
           await expect(title(page)).toHaveText(name);
-          await expect(menuCompany(page)).toContainText(FIRST[0]);
+          await expectCompany(page, FIRST[0]);
+          // On a phone the names are in the menu while it is open, and in the page « Mes entreprises », seen with the menu closed.
+          const inPage = size === "phone" && name === "Mes entreprises";
+          if (!inPage) await openMenu(page);
           await mark(page);
           await anotherSignsIn(context, "same-name");
           expect(await held(page)).not.toEqual([]);
@@ -174,9 +177,10 @@ for (const { size, viewport } of VIEWPORTS) {
           expect(await held(page)).toEqual([]);
           expect(await places(page)).toEqual(before);
           release();
+          if (name === "Mes entreprises") await expect(page.getByRole("main").getByRole("listitem")).toHaveText([SECOND]);
+          if (inPage) await openMenu(page);
           await expect(menuCompany(page)).toHaveText(SECOND);
           expect(await held(page)).toEqual([]);
-          if (name === "Mes entreprises") await expect(page.getByRole("main").getByRole("listitem")).toHaveText([SECOND]);
           expect(await same(page)).toBe(true);
           // Nothing but the page itself was asked.
           expect(new Set(reads)).toEqual(new Set([new URL(page.url()).pathname]));
@@ -440,7 +444,7 @@ for (const how of ["told by its event", "that nothing told"] as const) {
       await route.continue().catch(() => {});
     });
     await page.goto("/", { waitUntil: "commit" });
-    await expect(title(page)).toHaveText("Accueil");
+    await expect(title(page)).toHaveText("Vue d'ensemble");
     await watchNames(page);
     expect(await held(page)).toEqual([]);
     await anotherSignsIn(context, "same-name");
@@ -451,7 +455,7 @@ for (const how of ["told by its event", "that nothing told"] as const) {
   });
 }
 
-for (const [person, heading] of [["one", "Accueil"], ["none", NO_COMPANY], [undefined, "Bienvenue"]] as const) {
+for (const [person, heading] of [["one", "Vue d'ensemble"], ["none", NO_COMPANY], [undefined, "Bienvenue"]] as const) {
   test(`a page is read once when it opens, and once for a return: ${person ?? "signed out"}`, async ({ page }) => {
     if (person) await signIn(page, person);
     const reads = await readsOf(page, () => "real");
@@ -480,7 +484,7 @@ test("a return is seen on the page of a person without a company, and after each
     if (person === "none") {
       await expect(title(page)).toHaveText(NO_COMPANY);
       expect(await held(page)).toEqual([]);
-    } else await expect(menuCompany(page)).toContainText(person === "one" ? FIRST[0] : SECOND);
+    } else await expectCompany(page, person === "one" ? FIRST[0] : SECOND);
   }
   expect(await same(page)).toBe(true);
 });
@@ -494,7 +498,7 @@ for (const how of RETURNS) {
     const tab = await context.newPage();
     await signIn(tab, "one");
     await comeBack(page, how);
-    await expect(menuCompany(page)).toContainText(FIRST[0]);
+    await expectCompany(page, FIRST[0]);
     await choose(tab, "Se déconnecter");
     await expect(state(tab, "signed-out")).toBeVisible();
     expect(await comeBack(page, how)).toEqual([]);
@@ -502,7 +506,7 @@ for (const how of RETURNS) {
     // Again, now that a return has taken the product's layout away.
     await signIn(tab, "same-name");
     await comeBack(page, how);
-    await expect(menuCompany(page)).toHaveText(SECOND);
+    await expectCompany(page, SECOND, { whole: true });
     expect(await same(page)).toBe(true);
   });
 }
@@ -623,7 +627,7 @@ test("going back opens the former page while the read of the present one waits",
   await comeBack(page, "focus");
   await expect.poll(() => reads.length).toBe(1);
   await page.goBack();
-  await expect(title(page)).toHaveText("Accueil");
+  await expect(title(page)).toHaveText("Vue d'ensemble");
   await expect(menuCompany(page)).toContainText(FIRST[0]);
 });
 

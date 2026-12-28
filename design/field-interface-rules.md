@@ -12,7 +12,8 @@ maintainer verifies it.
 
 On the web application's pages after signing in, shadcn/ui's sizes and WCAG 2.2 AA replace rule 1's 48px and 8px,
 rule 2's 3:1 edge of every control and rule 4's 14px: a target is at least 24 by 24 CSS pixels (SC 2.5.8), and text keeps
-rule 2's contrast (ADR-ARCH-093). The other rules hold there. The sign-in pages and the field application keep
+rule 2's contrast (ADR-ARCH-093). An item of the account's menu shows the focus as shadcn/ui draws it, by `accent` behind
+it and no ring; every other control keeps its focus indicator at 3:1. The other rules hold there. The sign-in pages and the field application keep
 every rule.
 Checked: `apps/web/e2e/rules.ts`, which tells these pages by their layout (`PRODUCT`).
 

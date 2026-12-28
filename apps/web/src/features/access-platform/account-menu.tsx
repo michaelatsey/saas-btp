@@ -4,7 +4,7 @@ import { EllipsisVertical } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 
-import { useMenuChoice } from "@/components/app-sidebar";
+import { useMenuChoice, useTooltip } from "@/components/app-sidebar";
 import { shownMenu } from "@/components/menu-entries";
 import { WHILE_INSIDE_MENU } from "@/components/outside-menu";
 import {
@@ -34,11 +34,12 @@ export function AccountMenu({ path, actions: { pending, run } }: { path: string;
   const { theme, setTheme } = useTheme();
   const chosen = useMenuChoice();
   const { isMobile } = useSidebar();
+  const tooltip = useTooltip("Votre compte");
   return (
     <SidebarMenu>
       <SidebarMenuItem>
     <DropdownMenu>
-      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" tooltip="Votre compte" className="aria-expanded:bg-sidebar-accent" aria-busy={pending} />}>
+      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" tooltip={tooltip} className="aria-expanded:bg-sidebar-accent" aria-busy={pending} />}>
         {/* In the place of the avatar, whose size it has: the menu folded to its icons shows it alone. */}
         <div className="flex aspect-square size-8 items-center justify-center">
           <AccountIcon pending={pending} />
@@ -46,7 +47,7 @@ export function AccountMenu({ path, actions: { pending, run } }: { path: string;
         <span className="truncate font-medium">Votre compte</span>
         <EllipsisVertical aria-hidden="true" className="ml-auto size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className={`min-w-56 ${WHILE_INSIDE_MENU}`} side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
+      <DropdownMenuContent className={`w-fit min-w-56 ${WHILE_INSIDE_MENU}`} side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
         <DropdownMenuGroup>
           {shownMenu().account.map(({ path: to, label, Icon }) => (
             <DropdownMenuItem key={to} aria-current={to === path ? "page" : undefined} render={<Link href={to} prefetch={false} />} onClick={chosen}>
