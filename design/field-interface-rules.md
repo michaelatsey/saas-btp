@@ -8,6 +8,14 @@ Each rule names its source and what enforces it. "Checked" means a test fails th
 is broken; "review" means no tool checks it, and the screenshots of the pull request are where the
 maintainer verifies it.
 
+## The pages after signing in
+
+On the web application's pages after signing in, shadcn/ui's sizes and WCAG 2.2 AA replace rule 1's 48px and 8px,
+rule 2's 3:1 edge of every control and rule 4's 14px: a target is at least 24 by 24 CSS pixels (SC 2.5.8), and text keeps
+rule 2's contrast (ADR-ARCH-093). The other rules hold there. The sign-in pages and the field application keep
+every rule.
+Checked: `apps/web/e2e/rules.ts`, which tells these pages by their layout (`PRODUCT`).
+
 ## The rules
 
 1. **Targets.** Where a finger is expected, on a screen under 64rem wide or with a coarse pointer at any

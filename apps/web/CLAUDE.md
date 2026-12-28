@@ -8,7 +8,8 @@ Run every command from the repository root.
 
 ## Every screen follows the field interface rules
 
-Read `design/field-interface-rules.md` before writing or changing a screen. Each rule names the
+Read `design/field-interface-rules.md` before writing or changing a screen. The pages after signing in follow shadcn/ui's
+sizes and WCAG 2.2 AA instead of some of them (ADR-ARCH-093). Each rule names the
 check that enforces it; the rules no tool checks are verified on the pull request's screenshots.
 
 ## Code organization
@@ -54,7 +55,8 @@ pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
 pnpm --filter @saas-btp/web run test:e2e
 ```
 
-- These are the commands of `.github/workflows/ci-web.yml`. Keep the two in step.
+- These are the commands of `.github/workflows/ci-web.yml`, which runs the screen tests in four parallel parts
+  (`--shard`). Keep the two in step. A screen test imports `test` from `e2e/test.ts`, which gives its browser an address.
 - `typecheck` runs `next typegen` first: on a fresh checkout the route types do not exist yet.
 - `test` runs the unit tests, `tests/**` (Vitest): the theme's contrast and single source, the
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
@@ -270,13 +272,13 @@ CSRF header and forwarding are ADR-ARCH-064's.
   change it too (`apps/api/CLAUDE.md`, ADR-ARCH-091).
 - Use the theme's tokens (`bg-primary`, `text-success-foreground`, ...), never a Tailwind palette
   colour or a literal colour value.
-- Add a shadcn/ui component through the shadcn MCP server (`.mcp.json`), not by hand. Then bring it to
+- Add a shadcn/ui component with shadcn's own command, never by hand. For a page after signing in, keep it as it ships:
+  only the French words change, and the unit tests name the files so kept (ADR-ARCH-093). For any other page, bring it to
   the rules: its sizes stay shadcn's, and where a finger is expected (the variant `touch:`, `globals.css`) it
   answers over 48px by an `after:` box of its own, as `ui/button.tsx` does, 8px from any other, so two
   buttons are 20px apart; no text below 14px (`text-sm`), 16px in a field under 64rem; every boundary and
   focus indicator opaque (`ring-ring`, not `ring-ring/50`). The unit and screen
-  tests fail otherwise. The shadcn CLI was used directly only to scaffold the kit, and by
-  `theme:install`.
+  tests fail otherwise.
 
 ## The layout the pages share
 
@@ -286,7 +288,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - There are two layouts (`src/components/page-layout.tsx`, `design/README.md`). A page a person crosses to sign in
   is a `PageFrame` with the statement beside the step: its form is the identity host's, from which a person
   arrives, so keep the two alike (ADR-ARCH-092). `src/lib/product.ts` holds the words both show. A page for a
-  person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu, the account,
+  person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu (`app-sidebar.tsx`), its title in the site header (`site-header.tsx`), the account,
   and every other state (signed out, session over, no company, not read): it is rendered for that person only.
 - The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. A page there is
   a route file holding an `EntryPage` for its path. To make a capability ready, or to hide it, change its `state`;
