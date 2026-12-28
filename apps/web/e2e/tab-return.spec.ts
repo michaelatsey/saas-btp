@@ -1,0 +1,612 @@
+import { type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
+
+import { accountButton, choose, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu } from "./checks";
+
+// A tab is returned to, without any navigation in it, after another person has signed in from another tab of
+// the same browser (issue #574): the names leave at once, the page is read again, and names are shown only from
+// that read. Playwright keeps every tab focused and visible: the events are sent as the browser sends them.
+const WEB = "http://127.0.0.1:3100";
+const STUB = "http://127.0.0.1:4010";
+const FIRST = ["Entreprise de test", "Chantier Nord"];
+const SECOND = "Kouassi BTP";
+
+const VIEWPORTS = [
+  { size: "phone", viewport: { width: 390, height: 844 } },
+  { size: "desktop", viewport: { width: 1280, height: 800 } },
+];
+const RETURNS = ["visibilitychange", "focus", "pageshow"] as const;
+type Return = (typeof RETURNS)[number];
+
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
+const fold = (page: Page) => page.getByRole("button", { name: "Sécurité", exact: true });
+
+async function setStub(data: { person?: string; delayMs?: number; available?: boolean } = {}) {
+  expect((await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify(data) })).status).toBe(204);
+}
+test.beforeEach(() => setStub());
+test.afterEach(() => setStub());
+
+async function signIn(page: Page, person: string) {
+  await setStub({ person });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(state(page, "signed-in")).toBeVisible();
+  await expect(title(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+}
+
+/** In another tab, the person there signs out and `person` signs in; the first tab is left as it is. */
+async function anotherSignsIn(context: BrowserContext, person: string) {
+  const tab = await context.newPage();
+  await tab.goto("/");
+  await choose(tab, "Se déconnecter");
+  await expect(state(tab, "signed-out")).toBeVisible();
+  await signIn(tab, person);
+  return tab;
+}
+
+/** Goes to an entry by the menu, before anyone else signs in. */
+async function visit(page: Page, path: string) {
+  await openMenu(page);
+  await page.getByRole("navigation").locator(`a[href="${path}"]`).filter({ visible: true }).click();
+  await expect(page).toHaveURL(path);
+  await page.waitForLoadState("networkidle");
+}
+async function visitCompanies(page: Page) {
+  await (await openAccount(page)).getByRole("menuitem", { name: "Mes entreprises" }).click();
+  await expect(page).toHaveURL("/mes-entreprises");
+  await page.waitForLoadState("networkidle");
+}
+
+const held = (page: Page, names = FIRST) => page.evaluate(namesHeld, names);
+
+/** Returns to the tab, and says where the names still are in the very task of the event. */
+function comeBack(page: Page, how: Return, names = FIRST): Promise<string[]> {
+  return page.evaluate(
+    ([event, wanted, find]) => {
+      if (event === "focus") window.dispatchEvent(new Event("focus"));
+      if (event === "pageshow") window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      if (event === "visibilitychange") {
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        delete (document as { visibilityState?: string }).visibilityState;
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+      return (new Function(`return (${find})`)() as (names: string[]) => string[])(wanted as string[]);
+    },
+    [how, names, namesHeld.toString()] as const,
+  );
+}
+
+type Answer = "real" | "refused" | "gateway" | "forbidden" | "cut" | "held";
+/** Decides what each read of the page shown gets; gives the reads made. */
+async function readsOf(page: Page, answer: (index: number) => Answer | Promise<Answer>) {
+  const reads: string[] = [];
+  await page.route(
+    (url) => url.origin === WEB,
+    async (route) => {
+      const request = route.request();
+      if (!request.headers()["x-page-read"]) return route.fallback();
+      reads.push(new URL(request.url()).pathname);
+      const kind = await answer(reads.length - 1);
+      if (kind === "refused") return route.abort("connectionrefused").catch(() => {});
+      if (kind === "gateway") return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }).catch(() => {});
+      if (kind === "forbidden") return route.fulfill({ status: 403, contentType: "text/html", body: "<h1>Forbidden</h1>" }).catch(() => {});
+      if (kind === "cut") return route.continue({ url: `${STUB}/__stub/cut` }).catch(() => {});
+      if (kind === "held") return;
+      return route.continue().catch(() => {});
+    },
+  );
+  return reads;
+}
+
+/** Notes the names held at each image drawn from now on; `seen` gives them, and `during` limits it to a moment. */
+const watchNames = (page: Page, names = FIRST, during = "true") =>
+  page.evaluate(
+    ([wanted, find, when]) => {
+      const holds = new Function(`return (${find})`)() as (names: string[]) => string[];
+      const now = new Function(`return ${when}`) as () => boolean;
+      const kept = window as unknown as { __seen: string[]; __images: number };
+      [kept.__seen, kept.__images] = [[], 0];
+      const look = () => {
+        if (now()) {
+          kept.__images += 1;
+          kept.__seen.push(...holds(wanted as string[]));
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    },
+    [names, namesHeld.toString(), during] as const,
+  );
+async function noneSeen(page: Page) {
+  const { seen, images } = await page.evaluate(() => {
+    const { __seen, __images } = window as unknown as { __seen: string[]; __images: number };
+    return { seen: __seen, images: __images };
+  });
+  expect(images).toBeGreaterThan(0);
+  expect(seen).toEqual([]);
+}
+
+/** The place and size of what is on screen. */
+const places = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll("nav, [data-kept-place], nav a, nav button, h1, main, main p, header > div"))
+      .filter((element) => element.checkVisibility() && !element.closest("[data-kept-place] > *"))
+      .map((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [element.tagName, x, y, width, height].join(" ");
+      }),
+  );
+
+/** A mark on the document itself, which a page loaded again does not have. */
+const mark = (page: Page) => page.evaluate(() => void ((window as { __same?: boolean }).__same = true));
+const same = (page: Page) => page.evaluate(() => (window as { __same?: boolean }).__same === true);
+
+const PAGES = [
+  { name: "Accueil", open: async (page: Page) => { await visitCompanies(page); await visit(page, "/"); } },
+  { name: "Mes entreprises", open: visitCompanies },
+  { name: "Constats", open: async (page: Page) => { await visitCompanies(page); await fold(page).or(menuButton(page)).filter({ visible: true }).first().click(); if (!(await page.locator('a[href="/constats"]').filter({ visible: true }).count())) await fold(page).filter({ visible: true }).click(); await visit(page, "/constats"); } },
+];
+
+for (const { size, viewport } of VIEWPORTS) {
+  test.describe(size, () => {
+    test.use({ viewport });
+
+    for (const how of RETURNS) {
+      for (const { name, open } of PAGES) {
+        test(`on ${name}, ${how}: the former names leave at once, nothing moves, and only the new person's come`, async ({ page, context }) => {
+          await signIn(page, "one");
+          await open(page);
+          await expect(title(page)).toHaveText(name);
+          await expect(menuCompany(page)).toContainText(FIRST[0]);
+          await mark(page);
+          await anotherSignsIn(context, "same-name");
+          expect(await held(page)).not.toEqual([]);
+
+          const { open: release, opened } = gate();
+          const reads = await readsOf(page, () => opened.then(() => "real" as const));
+          const before = await places(page);
+          expect(await comeBack(page, how)).toEqual([]);
+          await expect.poll(() => reads.length).toBeGreaterThan(0);
+          expect(await held(page)).toEqual([]);
+          expect(await places(page)).toEqual(before);
+          release();
+          await expect(menuCompany(page)).toHaveText(SECOND);
+          expect(await held(page)).toEqual([]);
+          if (name === "Mes entreprises") await expect(page.getByRole("main").getByRole("listitem")).toHaveText([SECOND]);
+          expect(await same(page)).toBe(true);
+          // Nothing but the page itself was asked.
+          expect(new Set(reads)).toEqual(new Set([new URL(page.url()).pathname]));
+        });
+      }
+    }
+
+    test("the menus opened before stay open, the focus and the unfolded entries too", async ({ page, context }) => {
+      await signIn(page, "one");
+      await anotherSignsIn(context, "same-name");
+      const nav = await openMenu(page);
+      await fold(page).filter({ visible: true }).click();
+      const entry = nav.locator('a[href="/constats"]');
+      await entry.focus();
+      for (const how of RETURNS) await comeBack(page, how);
+      await expect(menuCompany(page)).toHaveText(SECOND);
+      await expect(nav).toBeVisible();
+      await expect(entry).toBeVisible();
+      await expect(entry).toBeFocused();
+
+      const menu = await openAccount(page);
+      await page.keyboard.press("Home");
+      const item = menu.getByRole("menuitem", { name: "Mon profil" });
+      await expect(item).toBeFocused();
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      expect(await comeBack(page, "focus", [SECOND])).toEqual([]);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      await expect(menu).toBeVisible();
+      release();
+      await expect(menuCompany(page)).toHaveText(SECOND);
+      await expect(menu).toBeVisible();
+      await expect(item).toBeFocused();
+    });
+
+    for (const [person, shown] of [
+      ["several", async (page: Page) => { await expect(page.locator("main li")).toHaveCount(4); await expect(menuCompany(page)).toHaveCount(0); }],
+      ["none", async (page: Page) => { await expect(title(page)).toHaveText("Vous n'avez pas encore d'entreprise sur Rocelis."); expect(await held(page)).toEqual([]); }],
+      ["ended-meanwhile", async (page: Page) => { await expect(title(page)).toHaveText("Connexion"); expect(await held(page)).toEqual([]); }],
+      ["one", async (page: Page) => { await expect(menuCompany(page)).toContainText(FIRST[0]); }],
+    ] as [string, (page: Page) => Promise<void>][]) {
+      test(`the new read decides what is shown: ${person}`, async ({ page, context }) => {
+        await signIn(page, "one");
+        await anotherSignsIn(context, person);
+        const menu = await openAccount(page);
+        expect(await comeBack(page, "focus")).toEqual([]);
+        await shown(page);
+        if (person === "none" || person === "ended-meanwhile") {
+          // The menus of the product's layout go with it, and the page answers.
+          await expect(menu).toHaveCount(0);
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(page.getByRole("navigation")).toHaveCount(0);
+          await accountButton(page).click();
+          await expect(page.getByRole("menuitem")).toHaveCount(2);
+        } else await expect(menu).toBeVisible();
+      });
+    }
+  });
+}
+
+test("signed out in another tab, the first one returned to shows the signed-out page and no name", async ({ page, context }) => {
+  await signIn(page, "one");
+  const tab = await context.newPage();
+  await tab.goto("/");
+  await choose(tab, "Se déconnecter");
+  await expect(state(tab, "signed-out")).toBeVisible();
+  expect(await comeBack(page, "visibilitychange")).toEqual([]);
+  await expect(state(page, "signed-out")).toBeVisible();
+  expect(await held(page)).toEqual([]);
+});
+
+// The read itself fails, everything else answering; then everything does, as behind a gateway.
+for (const kind of ["refused", "gateway", "forbidden", "cut", "all-gateway"] as const) {
+  test(`a read that fails leaves the page as it is, without names, until one succeeds: ${kind}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await signIn(page, "one");
+    await choose(page, "Déconnecter mes autres appareils");
+    const message = page.getByRole("banner").getByRole("status");
+    await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+    await anotherSignsIn(context, "same-name");
+    await mark(page);
+    const scroller = page.locator('[data-side-menu] [data-slot="sidebar-content"]');
+    await scroller.evaluate((element) => element.scrollTo(0, 60));
+    const menu = await openAccount(page);
+    const item = menu.getByRole("menuitem", { name: "Langue" });
+    await item.focus();
+
+    let failing = true;
+    if (kind === "all-gateway") {
+      await page.route((url) => url.origin === WEB, (route) => (failing ? route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }) : route.fallback()));
+    }
+    let asked = 0;
+    page.on("request", (request) => void (request.headers()["x-page-read"] && asked++));
+    if (kind !== "all-gateway") await readsOf(page, () => (failing ? kind : "real"));
+    expect(await comeBack(page, "focus")).toEqual([]);
+    await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+
+    const unchanged = async () => {
+      expect(await same(page)).toBe(true);
+      expect(page.url()).toBe(`${WEB}/`);
+      await expect(menu).toBeVisible();
+      await expect(item).toBeFocused();
+      await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+      expect(await scroller.evaluate((element) => element.scrollTop)).toBe(60);
+    };
+    await unchanged();
+    expect(await held(page, [...FIRST, SECOND])).toEqual([]);
+    await expect(page.locator("[data-side-menu]").getByText("La connexion manque.")).toBeVisible();
+    failing = false;
+    await expect(menuCompany(page)).toHaveText(SECOND, { timeout: 10_000 });
+    await unchanged();
+    expect(await held(page)).toEqual([]);
+  });
+}
+
+test("the application says itself that a page is gone, in the form the router reads", async ({ page }) => {
+  await signIn(page, "one");
+  const answer = await page.request.get("/no-such-page", { headers: { rsc: "1" } });
+  expect([answer.status(), answer.headers()["content-type"]]).toEqual([404, "text/x-component"]);
+});
+
+test("with no connection for a while, the page says so in the place of the names", async ({ page, context }) => {
+  await signIn(page, "several");
+  await context.setOffline(true);
+  const next = page.getByText("Aucun chantier pour le moment.");
+  const before = await next.boundingBox();
+  await comeBack(page, "focus");
+  await expect(page.getByText("La connexion manque. Cette page sera relue dès son retour.")).toBeVisible({ timeout: 10_000 });
+  expect(await next.boundingBox()).toEqual(before);
+  await context.setOffline(false);
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(4);
+});
+
+for (const first of ["refused", "held"] as const) {
+  test(`a second return replaces the read under way, and what was on screen stays: ${first}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await signIn(page, "one");
+    await choose(page, "Déconnecter mes autres appareils");
+    const message = page.getByRole("banner").getByRole("status");
+    await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+    await anotherSignsIn(context, "same-name");
+    await mark(page);
+    const scroller = page.locator('[data-side-menu] [data-slot="sidebar-content"]');
+    await scroller.evaluate((element) => element.scrollTo(0, 60));
+    const menu = await openAccount(page);
+    const item = menu.getByRole("menuitem", { name: "Langue" });
+    await item.focus();
+
+    let replaced = 0;
+    const { open: release, opened } = gate();
+    const reads = await readsOf(page, () => (replaced ? (replaced++, opened.then(() => "real" as const)) : first));
+    expect(await comeBack(page, "focus")).toEqual([]);
+    await watchNames(page);
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    replaced = 1;
+    expect(await comeBack(page, "pageshow")).toEqual([]);
+    await expect.poll(() => replaced).toBeGreaterThan(1);
+    const unchanged = async () => {
+      expect(await same(page)).toBe(true);
+      expect(page.url()).toBe(`${WEB}/`);
+      await expect(menu).toBeVisible();
+      await expect(item).toBeFocused();
+      await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+      expect(await scroller.evaluate((element) => element.scrollTop)).toBe(60);
+    };
+    await unchanged();
+    expect(await held(page, [...FIRST, SECOND])).toEqual([]);
+    release();
+    await expect(menuCompany(page)).toHaveText(SECOND);
+    await unchanged();
+    await noneSeen(page);
+  });
+}
+
+// An answer that holds the first person's names is on its way when the tab is returned to.
+for (const [asker, on] of [
+  ["a return", "/mes-entreprises"],
+  ["a return", "/"],
+  ["« Réessayer »", "/mes-entreprises"],
+  ["an account action", "/mes-entreprises"],
+] as const) {
+  test(`names read before the return are never shown, asked by ${asker} on ${on}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, "one");
+    // Both pages that show names are in the document, one of them kept hidden.
+    await visitCompanies(page);
+    if (on === "/") await visit(page, "/");
+    if (asker === "« Réessayer »") {
+      await setStub({ available: false });
+      await page.reload();
+      await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await setStub();
+    }
+    if (asker === "an account action") await page.route("**/bff/identity/me/sessions/others", (route) => route.fulfill({ status: 401, json: {} }));
+    // The first answer is made for the first person, then kept from the browser; the fresh one is held after it.
+    const [former, fresh] = [gate(), gate()];
+    let read = 0;
+    let given = false;
+    await page.route(
+      (url) => url.origin === WEB,
+      async (route) => {
+        if (!route.request().headers()["x-page-read"]) return route.fallback();
+        if (read++ > 0) {
+          await fresh.opened;
+          return route.fallback().catch(() => {});
+        }
+        const response = await route.fetch();
+        expect(await response.text()).toContain(FIRST[0]);
+        await former.opened;
+        await route.fulfill({ response }).catch(() => {});
+        given = true;
+      },
+    );
+    if (asker === "a return") await comeBack(page, "focus");
+    if (asker === "« Réessayer »") await page.getByRole("button", { name: "Réessayer" }).click();
+    if (asker === "an account action") await choose(page, "Déconnecter mes autres appareils");
+    await expect.poll(() => read).toBe(1);
+    await anotherSignsIn(context, "same-name");
+
+    expect(await comeBack(page, "focus")).toEqual([]);
+    await watchNames(page);
+    await expect.poll(() => read).toBeGreaterThan(1);
+    former.open();
+    await expect.poll(() => given).toBe(true);
+    // Time for the router to take it, had it been given to it.
+    await page.waitForTimeout(300);
+    expect(await held(page, [...FIRST, SECOND])).toEqual([]);
+    fresh.open();
+    await expect(menuCompany(page)).toHaveText(SECOND);
+    await noneSeen(page);
+  });
+}
+
+for (const on of ["/mes-entreprises", "/"]) {
+  test(`names whose layout comes first wait for their own read, on ${on}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, "one");
+    await visitCompanies(page);
+    if (on === "/") await visit(page, "/");
+    await anotherSignsIn(context, "same-name");
+    // The page's data begins at once, and the workspaces come after.
+    await setStub({ person: "same-name", delayMs: 1500 });
+    const answered = page.waitForResponse((response) => !!response.request().headers()["x-page-read"]);
+    expect(await comeBack(page, "focus")).toEqual([]);
+    await watchNames(page);
+    await answered;
+    expect(await held(page, [...FIRST, SECOND])).toEqual([]);
+    await expect(menuCompany(page)).toHaveText(SECOND);
+    await noneSeen(page);
+  });
+}
+
+test("a return made while the page's code is still loading counts", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "one");
+  const { open: release, opened } = gate();
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await opened;
+    await route.continue().catch(() => {});
+  });
+  const reads = await readsOf(page, () => "real");
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(title(page)).toHaveText("Accueil");
+  // The server's HTML is there, and nothing in it can yet take a name away: it holds none.
+  await watchNames(page);
+  expect(await held(page)).toEqual([]);
+  await anotherSignsIn(context, "same-name");
+  expect(await comeBack(page, "focus")).toEqual([]);
+  release();
+  await expect(menuCompany(page)).toHaveText(SECOND);
+  await noneSeen(page);
+  expect(reads.length).toBeGreaterThan(0);
+});
+
+test("a page that is not left shows its names from its first read", async ({ page }) => {
+  await signIn(page, "one");
+  const reads = await readsOf(page, () => "real");
+  await page.reload();
+  await expect(menuCompany(page)).toContainText(FIRST[0]);
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+});
+
+for (const [kind, on] of [["refused", "/mes-entreprises"], ["gateway", "/"], ["held", "/mes-entreprises"], ["held", "/"]] as const) {
+  test(`after signing out, the names leave even when the page read again does not come: ${kind}, on ${on}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, "one");
+    await visitCompanies(page);
+    if (on === "/") await visit(page, "/");
+    let failing = true;
+    const { open: release, opened } = gate();
+    const reads = await readsOf(page, async () => {
+      if (!failing) return "real";
+      if (kind !== "held") return kind;
+      await opened;
+      return "real";
+    });
+    await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ identityAvailable: false }) });
+    // From the first image that shows the answer to the end.
+    await watchNames(page, FIRST, 'document.querySelector("header [role=status]").textContent.includes("Vous êtes déconnecté")');
+    await choose(page, "Se déconnecter");
+    const message = page.getByRole("banner").getByRole("status");
+    await expect(message).toContainText("Vous êtes déconnecté sur cet appareil");
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    expect(await held(page)).toEqual([]);
+    await expect(state(page, "signed-in")).toBeVisible();
+    failing = false;
+    release();
+    await expect(state(page, "signed-out")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    await expect(message).toContainText("Vous êtes déconnecté sur cet appareil");
+    await noneSeen(page);
+    expect(await held(page)).toEqual([]);
+  });
+}
+
+test("an entry opens while the page's read waits, and while an account action's answer is held", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "one");
+  const press = async (label: string) => {
+    await page.getByRole("link", { name: label, exact: true }).click();
+    await expect(title(page)).toHaveText(label);
+  };
+  // The read that waits never gets an answer.
+  const reads = await readsOf(page, (index) => (index === 0 ? "held" : "real"));
+  await comeBack(page, "focus");
+  await expect.poll(() => reads.length).toBe(1);
+  await press("Chantiers");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await comeBack(page, "focus");
+  await expect(menuCompany(page)).toContainText(FIRST[0]);
+
+  const { open: release, opened } = gate();
+  await page.route("**/bff/identity/me/sessions/others", async (route) => (await opened, route.continue()));
+  await choose(page, "Déconnecter mes autres appareils");
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "true");
+  await press("Documents");
+  await expect(menuCompany(page)).toContainText(FIRST[0]);
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "true");
+  release();
+  await expect(page.getByRole("banner").getByRole("status")).toHaveText("Vos autres appareils sont déconnectés.");
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
+});
+
+test("going back opens the former page while the read of the present one waits", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "one");
+  await visit(page, "/chantiers");
+  const reads = await readsOf(page, (index) => (index === 0 ? "held" : "real"));
+  await comeBack(page, "focus");
+  await expect.poll(() => reads.length).toBe(1);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Accueil");
+  await expect(menuCompany(page)).toContainText(FIRST[0]);
+});
+
+test("signing out is possible while a later read waits, whatever an earlier action was answered", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "one");
+  await page.route("**/bff/identity/me/sessions/others", (route) => route.fulfill({ status: 401, json: {} }));
+  await choose(page, "Déconnecter mes autres appareils");
+  await expect(page.getByRole("banner").getByRole("status")).toContainText("n'ont pas pu être déconnectés");
+  await expect(menuCompany(page)).toContainText(FIRST[0]);
+  const reads = await readsOf(page, (index) => (index === 0 ? "held" : "real"));
+  await comeBack(page, "focus");
+  await expect.poll(() => reads.length).toBe(1);
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
+  await choose(page, "Se déconnecter");
+  await expect(state(page, "signed-out")).toBeVisible();
+});
+
+test("what an action answered leaves with the page where it was asked", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "one");
+  await choose(page, "Déconnecter mes autres appareils");
+  const message = page.getByRole("banner").getByRole("status");
+  await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+  await visit(page, "/chantiers");
+  await expect(title(page)).toHaveText("Chantiers");
+  await expect(message).toHaveText("");
+});
+
+test("the browser's own history restores a page that is already without the names", async ({ baseURL }) => {
+  // Playwright turns the back-forward cache off by a flag: here it is on.
+  const browser = await chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+  try {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, locale: "fr-FR", extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" } });
+    const page = await context.newPage();
+    // Chromium does not keep a `no-store` page of this kind: this test alone takes that header off the document.
+    await context.route(`${WEB}/`, async (route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
+      const response = await route.fetch({ maxRedirects: 0 });
+      await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "private, max-age=0" } });
+    });
+    await signIn(page, "one");
+    await page.reload();
+    await expect(menuCompany(page)).toContainText(FIRST[0]);
+    await page.waitForLoadState("networkidle");
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+
+    await page.evaluate(
+      ([names, find]) => {
+        const holds = new Function(`return (${find})`)() as (names: string[]) => string[];
+        const kept = window as unknown as { __restored?: { persisted: boolean; names: string[] } };
+        // Before the application's own listener, on the way down.
+        window.addEventListener("pageshow", (event) => (kept.__restored = { persisted: event.persisted, names: holds(names as string[]) }), { capture: true });
+      },
+      [FIRST, namesHeld.toString()] as const,
+    );
+    const menu = await openAccount(page);
+    const item = menu.getByRole("menuitem", { name: "Langue" });
+    await item.focus();
+    await anotherSignsIn(context, "same-name");
+    // The companies come late: what is shown before them can be seen.
+    await setStub({ person: "same-name", delayMs: 2000 });
+    await page.goto(`${STUB}/__stub/person-requests`);
+
+    // Playwright loses hold of a page that the history restores: a session of the browser's own protocol reads it.
+    const session = await context.newCDPSession(page);
+    const ask = async <T>(expression: string) => (await session.send("Runtime.evaluate", { expression, returnByValue: true })).result.value as T;
+    const names = () => ask<string[]>(`(${namesHeld.toString()})(${JSON.stringify(FIRST)})`);
+    const kept = () => ask<string>(`[document.querySelectorAll('[role="menu"][data-open]').length, document.activeElement.textContent].join(" ")`);
+    await ask("history.back()");
+    await expect.poll(() => ask<string>("location.origin")).toBe(WEB);
+    const why = await ask<string>('JSON.stringify(performance.getEntriesByType("navigation")[0].notRestoredReasons ?? null)');
+    expect(await ask<object>("window.__restored"), `kept by the history: ${why}`).toEqual({ persisted: true, names: [] });
+    expect([await names(), await kept()]).toEqual([[], "1 Langue"]);
+    await expect.poll(() => ask<string>('document.querySelector("[data-side-menu] [data-menu-company]")?.textContent ?? ""')).toBe(SECOND);
+    expect([await names(), await kept()]).toEqual([[], "1 Langue"]);
+  } finally {
+    await browser.close();
+  }
+});

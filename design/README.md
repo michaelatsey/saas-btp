@@ -60,9 +60,10 @@ each host serves the files from its own origin (ADR-ARCH-092 decision 2).
 - To replace a font, change both copies, and give the identity host's file a new path (`PageFonts`,
   `PageStylesheet`): a browser keeps the former one for a week.
 
-## The layout of the sign-in and first pages
+## The layout of the sign-in pages
 
-The web application's pages and the identity host's have one layout, in the same words
+The pages a person crosses to sign in, and those of a person who has no company yet, have one layout on the web
+application and the identity host, in the same words
 (`apps/web/src/components/page-layout.tsx`; `PageView` and `PageStylesheet`).
 `apps/web/e2e/hosts-alike.spec.ts` opens both, and compares each shared part's place, size and look.
 
@@ -76,6 +77,25 @@ The web application's pages and the identity host's have one layout, in the same
 - **The step**: a short word above the title that says where the person is; the primary button as wide as the
   step, ending with an arrow; a secondary one on `card` with a `border` edge; an error under its field, with
   its icon, its word and a `destructive` edge. On arrival the focus is on the field, or on the title.
+
+## The layout of the pages after signing in
+
+A person who has a company works in the product's layout, which the identity host does not have
+(`apps/web/src/components/product-menu.tsx`, `page-layout.tsx`). `apps/web/e2e/menu.spec.ts` measures it.
+
+- **From 64rem**: a menu 256px wide on `sidebar`, a `divider` line on its right edge, as high as the window and
+  fixed. The company, at the top, and the account, at the bottom, stay in view; the entries scroll between them.
+  The content starts beside it, 1152px at most, 40px on each side and above.
+- **Below 64rem**: a bar 64px high, a `divider` line under it, with the button that opens the menu over the page,
+  the mark and the product's name. The content has 20px on each side.
+- **An entry**: 36px high, 14px, its icon 16px. The current one has `sidebar-accent` behind it and a medium
+  weight: no line, bar or dot beside it. A group's title is 14px in `muted-foreground`.
+- **The company's name**: 14px medium, the workspace's under it in `muted-foreground` when it differs, three lines
+  each at most; « Mes entreprises » has them whole.
+- **A page**: its title (32px, 28px below 64rem), one sentence that says what it is for, then its content. What the
+  account's actions answered, and the service's state when something is wrong, are above the title.
+- **A page not ready** says so: « En préparation » in the `info` pair, then two to four lines, between `divider`
+  lines, that name what the person will do there. It shows no figure, no name and no button.
 
 ## Components
 

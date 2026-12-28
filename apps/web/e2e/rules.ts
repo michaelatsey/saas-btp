@@ -4,11 +4,11 @@ import { blend, formatHex, parse, wcagContrast } from "culori";
 // The measurements of the field interface rules (design/field-interface-rules.md) on a rendered
 // page. Each returns the defects it finds; an empty list means the page meets the rule.
 
-const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [role="menuitemradio"], [tabindex]:not([tabindex="-1"])';
 /** What Base UI lays over the page while a modal menu is open: a press anywhere behind it, on the menu's trigger too, does one thing, closing it. */
 const BACKDROP = '[role="presentation"][data-base-ui-inert]:not([inert])';
-/** What a person can act on now: every control, or the items of an open modal menu. */
-const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), [role="menu"] :is(${CONTROLS})`;
+/** What a person can act on now: every control, or those of an open modal dialog, or the items of an open modal menu. */
+const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), body:not(:has([role="menu"][data-open])) [role="dialog"] :is(${CONTROLS}), [role="menu"] :is(${CONTROLS})`;
 
 /** A colour as its hex value, composed over the layers under it (bottom first). */
 export function compose(colour: string, under: string[] = []): string {
@@ -128,7 +128,8 @@ const TOUCH = "(width < 64rem), (pointer: coarse)";
  * 24x24 (WCAG 2.2 SC 2.5.8). Every rendered control is measured, brought on the screen if it is not there:
  * one that answers nowhere is a defect. Two are left out, which take no press of their own: a control of an `inert`
  * part, and the page behind a modal menu, measured without it (INTERACTIVE). One that is `disabled` is measured by
- * its box, since the browser gives no point to some of them.
+ * its box, since the browser gives no point to some of them. Of a control in a part that
+ * scrolls, what counts near a control outside it is every place that scrolling can give it, within that part.
  */
 export async function targetSizes(page: Page): Promise<string[]> {
   await settled(page);
@@ -167,7 +168,7 @@ export async function targetSizes(page: Page): Promise<string[]> {
         for (let node: Element | null = el; node; node = node.parentElement) scrolled.set(node, [node.scrollLeft, node.scrollTop]);
       }
       const areas = targets.map(({ el, name, box }) => {
-        if (el.matches(":disabled")) return { name, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        if (el.matches(":disabled")) return { el, name, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
         el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
         const now = el.getBoundingClientRect();
         const [x, y] = [Math.floor(now.left + now.width / 2), Math.floor(now.top + now.height / 2)];
@@ -180,6 +181,7 @@ export async function targetSizes(page: Page): Promise<string[]> {
         // bottom edge, and a pixel less a step before the left or top one.
         const [dx, dy] = [box.left - now.left, box.top - now.top];
         return {
+          el,
           name,
           left: placed(x - left + 1 - STEP + dx),
           right: placed(x + right + STEP + dx),
@@ -196,11 +198,27 @@ export async function targetSizes(page: Page): Promise<string[]> {
           out.push(`target under ${least}x${least}: ${name} (${width.toFixed(2)}x${height.toFixed(2)})`);
         }
       }
-      for (const [i, a] of measured.entries()) {
-        for (const b of measured.slice(i + 1)) {
+      type Area = (typeof measured)[number];
+      /** Where `one` can answer while `other` stays: moved as far as each part that holds it alone scrolls, and cut by it. */
+      const reached = (one: Area, other: Area) => {
+        const seen = { left: one.left, right: one.right, top: one.top, bottom: one.bottom };
+        for (let node = one.el.parentElement; node && node !== document.body && !node.contains(other.el); node = node.parentElement) {
+          if (!/auto|scroll/.test(getComputedStyle(node).overflowY)) continue;
+          const clip = node.getBoundingClientRect();
+          seen.left = Math.max(seen.left - (node.scrollWidth - node.clientWidth - node.scrollLeft), clip.left);
+          seen.right = Math.min(seen.right + node.scrollLeft, clip.right);
+          seen.top = Math.max(seen.top - (node.scrollHeight - node.clientHeight - node.scrollTop), clip.top);
+          seen.bottom = Math.min(seen.bottom + node.scrollTop, clip.bottom);
+        }
+        return seen.left < seen.right && seen.top < seen.bottom ? seen : undefined;
+      };
+      for (const [i, first] of measured.entries()) {
+        for (const second of measured.slice(i + 1)) {
+          const [a, b] = [reached(first, second), reached(second, first)];
+          if (!a || !b) continue;
           const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
           const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
-          if (Math.hypot(dx, dy) < apart) out.push(`targets closer than ${apart}px: ${a.name} / ${b.name}`);
+          if (Math.hypot(dx, dy) < apart) out.push(`targets closer than ${apart}px: ${first.name} / ${second.name}`);
         }
       }
       return out;
@@ -319,6 +337,33 @@ export async function boundaryRatio(control: Locator): Promise<{ ratio: number; 
   }
   const [detail, ratio] = candidates.reduce((best, c) => (c[1] > best[1] ? c : best));
   return { ratio, detail: `${detail} on ${surface}` };
+}
+
+/** What may be drawn without an edge: a menu's items, and the entries of the side menu (`ui/sidebar.tsx`), told by their words. */
+const EDGELESS = '[role="menuitem"], [role="menuitemradio"], [data-slot="sidebar-menu-button"]';
+
+/**
+ * Whether a control is one of them, and is drawn as one: no border, and no fill but the theme's surface behind
+ * a hovered or current entry. With any border, or any other fill, its edge is measured like every control's.
+ */
+export async function drawnWithoutEdge(control: Locator): Promise<boolean> {
+  await settled(control.page());
+  return control.evaluate((el, kinds) => {
+    if (!el.matches(kinds)) return false;
+    const transparent = (colour: string) => /^(transparent|rgba\(0, 0, 0, 0\))$/.test(colour);
+    const s = getComputedStyle(el);
+    for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+      if (parseFloat(s[`border${side}Width`]) > 0 && !transparent(s[`border${side}Color`])) return false;
+    }
+    if (transparent(s.backgroundColor)) return true;
+    const probe = document.body.appendChild(document.createElement("div"));
+    const surfaces = ["--accent", "--sidebar-accent"].map((name) => {
+      probe.style.backgroundColor = `var(${name})`;
+      return getComputedStyle(probe).backgroundColor;
+    });
+    probe.remove();
+    return surfaces.includes(s.backgroundColor);
+  }, EDGELESS);
 }
 
 /** The focus indicator as drawn (the ring's box-shadow, or the outline) against the surface. */

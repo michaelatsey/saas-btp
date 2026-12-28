@@ -281,7 +281,7 @@ for (const host of ["web", "identity"] as const) {
 
 test("the account's menu answers a finger over 48px, 8px apart, on a wide touch screen", async ({ browser, baseURL }) => {
   await withTouch(browser, { viewport: { width: 1280, height: 800 }, baseURL }, async (page) => {
-    await setStub({ person: "one" });
+    await setStub({ person: "none" });
     await page.goto("/");
     await page.getByRole("button", { name: "Se connecter" }).tap();
     const account = page.getByRole("button", { name: "Votre compte" });

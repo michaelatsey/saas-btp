@@ -39,6 +39,7 @@ const PEOPLE = {
     // As long as a name can be made, with no place to break it.
     { name: "Réhabilitation", company: "Constructions".repeat(8) },
   ],
+  "long-name": [{ name: "Réhabilitation du groupe scolaire de la rive sud", company: `Société ${"Constructions".repeat(9)}` }],
   "company-hidden": [{ name: "Chantier Nord", company: null }],
   // Their session ends between the two reads: the API answers 401 to the second.
   "ended-meanwhile": [{ name: "Chantier Nord", company: 401 }],
@@ -128,6 +129,12 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && req.url === "/__stub/person-requests") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(identityHost.personRequests));
+    return;
+  }
+  // A page's data whose connection is lost on the way.
+  if (req.method === "GET" && req.url === "/__stub/cut") {
+    res.writeHead(200, { "content-type": "text/x-component", "content-length": "1000" });
+    res.write("0:{", () => setTimeout(() => res.destroy(), 50));
     return;
   }
   if (req.method === "GET" && req.url === "/__stub/health") {

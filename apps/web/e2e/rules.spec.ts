@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
+import { ruleDefects } from "./checks";
 import { boundaryRatio, clippedText, focusIndicatorRatio, lineLengths, targetSizes, textSizes } from "./rules";
 
 // The rules' measurements on small fixed pages, so that each one is shown to find what it must find
@@ -204,4 +205,64 @@ test("a line of more than 75 characters fails", async ({ page }) => {
   expect(await lineLengths(page)).toHaveLength(1);
   await page.setContent(`<html lang="fr"><body><p>${start}</p><p><strong>${end}</strong></p></body></html>`);
   expect(await lineLengths(page)).toEqual([]);
+});
+
+// What may be drawn without an edge, a menu's items and the side menu's entries, and only while it is so drawn (rule 2).
+test("a control without a visible edge fails, unless it is a menu's entry drawn as one", async ({ page }) => {
+  const screen = (inside: string) => `<html lang="fr"><head><style>
+    :root { --accent: #e8e6e0; --sidebar-accent: #e9e7e1 }
+    body { background: #faf9f6; margin: 0; padding: 60px } nav, [role=menu] { display: flex; flex-direction: column; gap: 20px }
+    button, a, [role] > * { box-sizing: border-box; display: block; width: 200px; height: 48px; border: 0; background: none; color: #111; font-size: 16px }
+    </style></head><body><nav>${inside}</nav></body></html>`;
+  const edges = async (inside: string) => {
+    await page.setContent(screen(inside));
+    return (await ruleDefects(page)).filter((defect) => defect.startsWith("boundary at rest"));
+  };
+  const refused = [expect.stringContaining("boundary at rest below 3:1: Constats")];
+  const FAINT = "border: 1px solid #e0ddd5";
+  const entry = (style = "") => `<button data-slot="sidebar-menu-button" style="${style}">Constats</button>`;
+  const radio = (style = "") => `<div role="menu"><button role="menuitemradio" aria-checked="true" style="${style}">Constats</button></div>`;
+
+  expect(await edges(entry())).toEqual([]);
+  expect(await edges(entry("background: var(--sidebar-accent)"))).toEqual([]);
+  expect(await edges(radio("background: var(--accent)"))).toEqual([]);
+  // Any other control of a menu's landmark is measured.
+  expect(await edges(`<button style="${FAINT}">Constats</button>`)).toEqual(refused);
+  expect(await edges(`<a href="#" style="${FAINT}">Constats</a>`)).toEqual(refused);
+  expect(await edges("<button>Constats</button>")).toEqual(refused);
+  // So is an entry with an edge, or a fill that is not a menu's.
+  for (const one of [entry, radio]) {
+    expect(await edges(one(FAINT))).toEqual(refused);
+    expect(await edges(one("background: #f0ede5"))).toEqual(refused);
+  }
+});
+
+test("a menu's entry without an edge keeps every other measure", async ({ page }) => {
+  await page.setContent(`${control("button { width: 60px; overflow: hidden; white-space: nowrap }")}<button data-slot="sidebar-menu-button">Actions correctives</button>`);
+  expect(await targetSizes(page)).toHaveLength(1);
+  expect(await clippedText(page)).toHaveLength(1);
+  await page.locator("button").focus();
+  await page.locator("button").evaluate((el) => (el.style.outline = "none"));
+  expect((await focusIndicatorRatio(page.locator("button"))).ratio).toBe(0);
+});
+
+test("behind a modal dialog the page is left out, and the dialog's controls are measured", async ({ page }) => {
+  await page.setContent(`${control("[data-base-ui-inert] { position: fixed; inset: 0 } [role=dialog] { position: relative; z-index: 1 }")}<button>Valider</button>
+    <div role="presentation" data-base-ui-inert></div><div role="dialog" data-open><button>Constats</button></div>`);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Constats (200.00x36.00)"]);
+});
+
+test("a target in a part that scrolls is measured at every place it can take, and nowhere outside that part", async ({ page }) => {
+  const menu = (gap: number) => `${control("[data-list] { height: 100px; overflow-y: auto } button { display: block; height: 48px }")}
+    <div data-list><button>Constats</button><div style="height: 60px"></div><button>Rapports</button><div style="height: 40px"></div></div>
+    <button style="margin-top: ${gap}px">Votre compte</button>`;
+  // « Rapports » is first under the edge of the list, where « Votre compte » is: a finger never meets both there.
+  for (const scrolled of [0, 40]) {
+    for (const [gap, near] of [[8, []], [3, ["targets closer than 8px: Rapports / Votre compte"]]] as const) {
+      await page.setContent(menu(gap));
+      await page.locator("[data-list]").evaluate((list, top) => list.scrollTo(0, top), scrolled);
+      // Scrolling takes « Rapports » to the edge, and never « Constats », which is already as low as it goes.
+      expect(await targetSizes(page)).toEqual(near);
+    }
+  }
 });

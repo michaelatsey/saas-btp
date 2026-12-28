@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { axeDefects, ruleDefects } from "./checks";
+import { axeDefects, ruleDefects, frozen } from "./checks";
 import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, lineLengths, iconRatio, interactive, settled, textSizes } from "./rules";
 
 const STUB = "http://127.0.0.1:4010";
@@ -19,28 +19,6 @@ const SLOW_MS = 2500;
 async function setApi(available: boolean, delayMs = 0) {
   const res = await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ available, delayMs }) });
   expect(res.status).toBe(204);
-}
-
-/**
- * A still copy of the page, taken the moment `selector` matches: the match and the copy happen in the
- * same task, so the copy is that state, whatever the machine's speed. Its scripts are removed, so
- * nothing changes it afterwards; it is served at the application's own origin, where its stylesheets
- * load as they do for the page, and the checks then take as long as they need. The theme class
- * next-themes set on <html> is in the copy.
- */
-async function frozen(page: Page, selector: string): Promise<Page> {
-  const copy = await page.waitForFunction((sel) => {
-    if (!document.querySelector(sel)) return null;
-    const root = document.documentElement.cloneNode(true) as HTMLElement;
-    root.querySelectorAll("script").forEach((s) => s.remove());
-    return `<!DOCTYPE html>${root.outerHTML}`;
-  }, selector);
-  const html = (await copy.jsonValue()) as string;
-  const still = await page.context().newPage();
-  const url = new URL("/__frozen", page.url()).href;
-  await still.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
-  await still.goto(url);
-  return still;
 }
 
 function offOrigin(requests: string[], baseURL: string | undefined): string[] {

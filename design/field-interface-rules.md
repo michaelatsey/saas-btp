@@ -21,7 +21,8 @@ maintainer verifies it.
    Checked: `apps/web/e2e/rules.ts` `targetSizes`, which asks the browser what answers at each point around a
    control, at 390px and, with a coarse pointer, on a wide screen; `apps/web/e2e/rules.spec.ts` holds the cases
    it must refuse. While a modal menu is open, its items are measured, and not the page behind it, where any press
-   closes the menu.
+   closes the menu; a modal dialog's controls likewise. A control in a part that scrolls is measured against
+   one outside it at every place that scrolling can give it.
 
 2. **Contrast, in light and dark.** Text at least 4.5:1 against what it is drawn on (WCAG 2.2
    SC 1.4.3). A control's boundary, a focus indicator and an icon at least 3:1 against the surface
@@ -37,7 +38,11 @@ maintainer verifies it.
      first;
    - the rendered page, `apps/web/e2e/checks.ts`: each control's boundary as rendered (its
      border, or its own background where that forms its edge) against the surface next to it, at
-     rest and on hover, a menu's items excepted, which have no edge and are told by their words; each target's focus indicator as drawn, reached by the keyboard, and the gap
+     rest and on hover. Three are excepted, which have no edge and are told by their words: a menu's items
+     (`menuitem`), its choices (`menuitemradio`) and the entries of the side menu (`sidebar-menu-button`), only
+     while they are drawn without a border and with no fill but `accent` or `sidebar-accent`
+     (`drawnWithoutEdge`; `rules.spec.ts` holds the cases still refused);
+   - in the same file, each target's focus indicator as drawn, reached by the keyboard, and the gap
      that keeps it apart from the button's own fill, whose colour can be close to it; each status
      icon, the loading indicator and the primary action's icon while it works; axe-core's colour
      contrast, an undecided result counting as a failure;

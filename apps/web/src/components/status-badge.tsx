@@ -1,7 +1,8 @@
-import { CircleCheck, LoaderCircle } from "lucide-react";
+import { CircleCheck, Info, LoaderCircle } from "lucide-react";
 
 const BADGES = {
   success: { Icon: CircleCheck, look: "border-success bg-success-subtle text-success" },
+  info: { Icon: Info, look: "border-info bg-info-subtle text-info" },
   waiting: { Icon: LoaderCircle, look: "border-border bg-muted text-foreground" },
 };
 

@@ -1,10 +1,10 @@
 "use client";
 
 import { ChevronDown, LoaderCircle, LogOut, MonitorX, UserRound } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useState, useTransition } from "react";
+import { usePathname } from "next/navigation";
+import { type ReactNode, use, useLayoutEffect, useState, useTransition } from "react";
 
-import { PageHeader } from "@/components/page-layout";
+import { useReadAgain } from "@/components/fresh-names";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import type { SignInState } from "@/server/data/access-platform";
 
 import { NO_CONNECTION } from "./no-connection";
 
-type Action = "sign-out" | "end-others";
+export type Action = "sign-out" | "end-others";
 
 type Message = { text: ReactNode; done?: boolean };
 
@@ -73,8 +73,13 @@ function identityHostOutcome(body: string): string | undefined {
   }
 }
 
-/** What to tell the person, and whether the page must be read again: their session may be over. */
-async function act(action: Action): Promise<{ message?: Message; readAgain?: boolean }> {
+/**
+ * What to tell the person, and whether the page must be read again: their session may be over. `mayBeIn`: it may
+ * not be either, so signing out must be possible even when that read does not come.
+ */
+type Outcome = { message?: Message; readAgain?: boolean; mayBeIn?: boolean };
+
+async function act(action: Action): Promise<Outcome> {
   if (!navigator.onLine) return { message: { text: NOT_SENT[action] } };
   const answer = await send(action);
   if (!answer) return { message: { text: NO_ANSWER[action] } };
@@ -84,7 +89,7 @@ async function act(action: Action): Promise<{ message?: Message; readAgain?: boo
     // The session is over. The page says so when the BFF knows it; until its next refresh it may not.
     if (answer.status === 401) {
       const text = "Vos autres appareils n'ont pas pu être déconnectés. Reconnectez-vous, puis réessayez.";
-      return { message: { text }, readAgain: true };
+      return { message: { text }, readAgain: true, mayBeIn: true };
     }
     return { message: { text: "Vos autres appareils n'ont pas pu être déconnectés. Réessayez dans un instant." } };
   }
@@ -117,34 +122,80 @@ const ITEMS: Record<Action, { Icon: typeof LogOut; label: string }> = {
   "end-others": { Icon: MonitorX, label: "Déconnecter mes autres appareils" },
 };
 
-/**
- * The page's header with the person's account: one button, whose menu holds signing out of this device and
- * ending every other session (BP-002 TSK-10). Rendered whatever the state, so that what it says of a
- * sign-out stays, below the header, once the page shows the person signed out.
- */
-export function SessionActions({ state }: { state: SignInState }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [connected, setConnected] = useState(false);
-  const [message, setMessage] = useState<Message>();
+export type SessionActions = { pending: boolean; message: ReactNode; run: (action: Action) => void };
 
-  function run(action: Action) {
-    if (pending) return;
-    setMessage(undefined);
-    startTransition(async () => {
-      const { message: told, readAgain } = await act(action);
-      // Shown at once, whatever becomes of the page read again: the connection may drop in between.
-      setMessage(told);
-      // After an await, React needs a transition of its own to follow the page read again.
-      if (readAgain) startTransition(() => router.refresh());
-    });
+/**
+ * Signing out of this device and ending every other session (BP-002 TSK-10), and what they answered. Held
+ * above every state of the account, so that what is said of a sign-out stays once the person is signed out. An
+ * answer that changes nothing of the session is about the page where it was asked: it leaves with that page.
+ */
+export function useSessionActions(): SessionActions {
+  const { reading, unreachable, readAgain } = useReadAgain();
+  const path = usePathname();
+  // The transition lasts as long as `use` waits for the answer. An async one would hold back every other
+  // transition of the page, a click on the menu included, until the answer comes.
+  const [asking, startTransition] = useTransition();
+  const [request, setRequest] = useState<Promise<Outcome>>();
+  const outcome = request && use(request);
+
+  // The session may be over: the names leave at once, whatever becomes of the page read again.
+  useLayoutEffect(() => {
+    if (outcome?.readAgain) queueMicrotask(readAgain);
+  }, [outcome, readAgain]);
+
+  const [at, setAt] = useState(path);
+  if (at !== path) {
+    setAt(path);
+    if (outcome && !outcome.readAgain) setRequest(undefined);
   }
 
-  const actions = offered(state);
-  const account = actions.length > 0 && (
+  // The read that this outcome asked for, and none of those that follow it.
+  const [own, setOwn] = useState<{ outcome?: Outcome; step: "asked" | "begun" | "over" }>({ step: "asked" });
+  if (own.outcome !== outcome) setOwn({ outcome, step: "asked" });
+  else if (own.step === "asked" && reading) setOwn({ outcome, step: "begun" });
+  else if (own.step === "begun" && !reading) setOwn({ outcome, step: "over" });
+
+  const awaited = !!outcome?.readAgain && own.step !== "over" && reading && !(outcome.mayBeIn && unreachable);
+  const pending = asking || awaited;
+  function run(action: Action) {
+    if (pending) return;
+    setRequest(undefined);
+    startTransition(() => setRequest(act(action)));
+  }
+  const told = outcome?.message;
+  const message = (
+    <StatusMessage live status={told?.done ? "success" : "warning"}>
+      {told?.text}
+    </StatusMessage>
+  );
+  return { pending, message, run };
+}
+
+/** The account's icon, or the wait for what it was asked. */
+export function AccountIcon({ pending, Icon = UserRound }: { pending: boolean; Icon?: typeof UserRound }) {
+  return pending ? <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Icon aria-hidden="true" />;
+}
+
+export function SessionItems({ offers, run }: { offers: Action[]; run: SessionActions["run"] }) {
+  return offers.map((action) => {
+    const { Icon, label } = ITEMS[action];
+    return (
+      <DropdownMenuItem key={action} onClick={() => run(action)}>
+        <Icon aria-hidden="true" />
+        {label}
+      </DropdownMenuItem>
+    );
+  });
+}
+
+/** The account's one button in the header of a page without the product's menu. */
+export function SessionMenu({ state, actions: { pending, run } }: { state: SignInState; actions: SessionActions }) {
+  const [connected, setConnected] = useState(false);
+  if (offered(state).length === 0) return null;
+  return (
     <DropdownMenu onOpenChange={(open) => open && setConnected(state === "signed-in" && !document.querySelector(ENDED))}>
       <DropdownMenuTrigger render={<Button variant="outline" size="lg" aria-busy={pending} />}>
-        {pending ? <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <UserRound aria-hidden="true" />}
+        <AccountIcon pending={pending} />
         Votre compte
         <ChevronDown aria-hidden="true" />
       </DropdownMenuTrigger>
@@ -156,28 +207,9 @@ export function SessionActions({ state }: { state: SignInState }) {
               <StatusBadge status="success">Connecté</StatusBadge>
             </DropdownMenuLabel>
           )}
-          {actions.map((action) => {
-            const { Icon, label } = ITEMS[action];
-            return (
-              <DropdownMenuItem key={action} onClick={() => run(action)}>
-                <Icon aria-hidden="true" />
-                {label}
-              </DropdownMenuItem>
-            );
-          })}
+          <SessionItems offers={offered(state)} run={run} />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-
-  return (
-    <PageHeader
-      account={account}
-      message={
-        <StatusMessage live status={message?.done ? "success" : "warning"}>
-          {message?.text}
-        </StatusMessage>
-      }
-    />
   );
 }
