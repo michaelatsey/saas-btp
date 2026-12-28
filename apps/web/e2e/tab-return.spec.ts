@@ -1,6 +1,6 @@
 import { type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
 
-import { accountButton, choose, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu } from "./checks";
+import { accountButton, choose, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, state } from "./checks";
 
 // A tab is returned to, without any navigation in it, after another person has signed in from another tab of
 // the same browser (issue #574): the names leave at once, the page is read again, and names are shown only from
@@ -9,6 +9,7 @@ const WEB = "http://127.0.0.1:3100";
 const STUB = "http://127.0.0.1:4010";
 const FIRST = ["Entreprise de test", "Chantier Nord"];
 const SECOND = "Kouassi BTP";
+const NO_COMPANY = "Vous n'avez pas encore d'entreprise sur Rocelis.";
 
 const VIEWPORTS = [
   { size: "phone", viewport: { width: 390, height: 844 } },
@@ -18,7 +19,6 @@ const RETURNS = ["visibilitychange", "focus", "pageshow"] as const;
 type Return = (typeof RETURNS)[number];
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 const fold = (page: Page) => page.getByRole("button", { name: "Sécurité", exact: true });
 
 async function setStub(data: { person?: string; delayMs?: number; available?: boolean } = {}) {
@@ -429,35 +429,128 @@ for (const on of ["/mes-entreprises", "/"]) {
   });
 }
 
-test("a return made while the page's code is still loading counts", async ({ page, context }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await signIn(page, "one");
-  const { open: release, opened } = gate();
-  await page.route("**/_next/static/**/*.js*", async (route) => {
-    await opened;
-    await route.continue().catch(() => {});
+for (const how of ["told by its event", "that nothing told"] as const) {
+  test(`a return made before the page's code has run, ${how}: the names the page came with are never shown`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, "one");
+    const { open: release, opened } = gate();
+    await page.route("**/_next/static/**/*.js*", async (route) => {
+      await opened;
+      await route.continue().catch(() => {});
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(title(page)).toHaveText("Accueil");
+    await watchNames(page);
+    expect(await held(page)).toEqual([]);
+    await anotherSignsIn(context, "same-name");
+    if (how === "told by its event") expect(await comeBack(page, "focus")).toEqual([]);
+    release();
+    await expect(menuCompany(page)).toHaveText(SECOND);
+    await noneSeen(page);
   });
-  const reads = await readsOf(page, () => "real");
-  await page.goto("/", { waitUntil: "commit" });
-  await expect(title(page)).toHaveText("Accueil");
-  // The server's HTML is there, and nothing in it can yet take a name away: it holds none.
-  await watchNames(page);
-  expect(await held(page)).toEqual([]);
-  await anotherSignsIn(context, "same-name");
-  expect(await comeBack(page, "focus")).toEqual([]);
-  release();
-  await expect(menuCompany(page)).toHaveText(SECOND);
-  await noneSeen(page);
-  expect(reads.length).toBeGreaterThan(0);
+}
+
+for (const [person, heading] of [["one", "Accueil"], ["none", NO_COMPANY], [undefined, "Bienvenue"]] as const) {
+  test(`a page is read once when it opens, and once for a return: ${person ?? "signed out"}`, async ({ page }) => {
+    if (person) await signIn(page, person);
+    const reads = await readsOf(page, () => "real");
+    // Past the longest wait between two tries.
+    const settledAt = async (count: number) => {
+      await expect.poll(() => reads.length).toBe(count);
+      await page.waitForTimeout(3500);
+      expect(reads).toHaveLength(count);
+      await expect(title(page)).toHaveText(heading);
+    };
+    await page.goto("/");
+    await settledAt(1);
+    await comeBack(page, "focus");
+    await settledAt(2);
+  });
+}
+
+test("a return is seen on the page of a person without a company, and after each change of person", async ({ page, context }) => {
+  await signIn(page, "none");
+  await expect(title(page)).toHaveText(NO_COMPANY);
+  await mark(page);
+  for (const person of ["one", "none", "same-name"]) {
+    const tab = await anotherSignsIn(context, person);
+    await tab.close();
+    await comeBack(page, "focus");
+    if (person === "none") {
+      await expect(title(page)).toHaveText(NO_COMPANY);
+      expect(await held(page)).toEqual([]);
+    } else await expect(menuCompany(page)).toContainText(person === "one" ? FIRST[0] : SECOND);
+  }
+  expect(await same(page)).toBe(true);
 });
 
-test("a page that is not left shows its names from its first read", async ({ page }) => {
-  await signIn(page, "one");
+for (const how of RETURNS) {
+  test(`a return is seen on the signed-out page: ${how}`, async ({ page, context }) => {
+    await page.goto("/");
+    await expect(title(page)).toHaveText("Bienvenue");
+    await page.waitForLoadState("networkidle");
+    await mark(page);
+    const tab = await context.newPage();
+    await signIn(tab, "one");
+    await comeBack(page, how);
+    await expect(menuCompany(page)).toContainText(FIRST[0]);
+    await choose(tab, "Se déconnecter");
+    await expect(state(tab, "signed-out")).toBeVisible();
+    expect(await comeBack(page, how)).toEqual([]);
+    await expect(title(page)).toHaveText("Bienvenue");
+    // Again, now that a return has taken the product's layout away.
+    await signIn(tab, "same-name");
+    await comeBack(page, how);
+    await expect(menuCompany(page)).toHaveText(SECOND);
+    expect(await same(page)).toBe(true);
+  });
+}
+
+for (const read of ["real", "held"] as const) {
+  test(`a return loses nothing of a sign-in being asked, its page's read ${read === "held" ? "waiting" : "answered"}`, async ({ page }) => {
+    await page.goto("/");
+    await expect(title(page)).toHaveText("Bienvenue");
+    await page.waitForLoadState("networkidle");
+    const { open: release, opened } = gate();
+    await page.route("**/bff/sign-in", async (route) => (await opened, route.fulfill({ status: 503, body: "" })));
+    const reads = await readsOf(page, () => read);
+    const button = page.getByRole("button", { name: "Se connecter" });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await comeBack(page, "focus");
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toBeFocused();
+    release();
+    const message = page.getByText("La connexion n'a pas pu commencer. Réessayez dans un instant.");
+    await expect(message).toBeVisible();
+    await comeBack(page, "focus");
+    await expect.poll(() => reads.length).toBeGreaterThan(1);
+    await expect(message).toBeVisible();
+    await expect(button).toHaveAttribute("aria-busy", "false");
+    await expect(button).toBeFocused();
+  });
+}
+
+test("a return loses nothing of an account action under way for a person without a company", async ({ page }) => {
+  await signIn(page, "none");
+  const { open: release, opened } = gate();
+  await page.route("**/bff/identity/me/sessions/others", async (route) => (await opened, route.continue()));
+  await choose(page, "Déconnecter mes autres appareils");
+  await expect(accountButton(page)).toBeFocused();
   const reads = await readsOf(page, () => "real");
-  await page.reload();
-  await expect(menuCompany(page)).toContainText(FIRST[0]);
+  await comeBack(page, "focus");
+  await expect.poll(() => reads.length).toBe(1);
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "true");
+  release();
+  const message = page.getByRole("banner").getByRole("status");
+  await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+  await comeBack(page, "focus");
+  await expect.poll(() => reads.length).toBe(2);
   await page.waitForLoadState("networkidle");
-  expect(reads).toEqual([]);
+  await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
+  await expect(accountButton(page)).toBeFocused();
 });
 
 for (const [kind, on] of [["refused", "/mes-entreprises"], ["gateway", "/"], ["held", "/mes-entreprises"], ["held", "/"]] as const) {

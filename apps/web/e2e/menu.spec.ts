@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { entriesOf, MENU, type MenuEntry, shownMenu } from "../src/components/menu-entries";
-import { accountButton, axeDefects, choose, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, axeDefects, choose, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, settled, targetSizes } from "./rules";
 
 // The product's layout and its menu (issue #574), in the built application. What each person sees on the first
@@ -16,7 +16,6 @@ const VIEWPORTS = [
 const DESKTOP = VIEWPORTS[1].viewport;
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 const nav = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
 const fold = (page: Page) => nav(page).getByRole("button", { name: "Sécurité" });
 const link = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
@@ -182,7 +181,7 @@ for (const { size, viewport } of VIEWPORTS) {
       expect(await held(page)).toEqual([]);
       await withEndedSession(page.context());
       await opened("Connexion", false);
-      await expect(page.getByText("Votre session est terminée. Connectez-vous à nouveau.")).toBeVisible();
+      await expect(page.getByRole("main").getByText("Votre session est terminée. Connectez-vous à nouveau.")).toBeVisible();
       expect(await held(page)).toEqual([]);
     });
 

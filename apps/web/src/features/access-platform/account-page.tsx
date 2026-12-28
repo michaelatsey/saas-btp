@@ -1,14 +1,14 @@
 import { type ReactNode, Suspense } from "react";
 
+import { ReadFor } from "@/components/fresh-names";
 import { PageColumns, PageFrame, PageHeader } from "@/components/page-layout";
 import { PageTitle } from "@/components/page-title";
 import { RefreshButton } from "@/components/refresh-button";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
-import { readSignInState } from "@/server/data/access-platform";
+import { readPageNumber, readSignInState } from "@/server/data/access-platform";
 
 import { AccountFrame } from "./account-frame";
-import { ReadAgain } from "./read-again";
 import { SessionEnded } from "./session-ended";
 import { SignInButton } from "./sign-in-button";
 
@@ -21,16 +21,11 @@ type Parts = { company: ReactNode; service: ReactNode; children: ReactNode };
  */
 async function Account({ company, service, children }: Parts) {
   const state = await readSignInState();
-  if (state === "unknown") {
-    return (
-      <>
-        <AccountPending />
-        <ReadAgain />
-      </>
-    );
-  }
+  // The page is read again as soon as it opens, by a request of this site's, which carries the session's cookie.
+  if (state === "unknown") return <AccountPending />;
   return (
     <AccountFrame state={state} company={state === "signed-in" && company} service={service}>
+      <ReadFor number={await readPageNumber()} />
       {state === "signed-in" && children}
       {state === "signed-out" && (
         <>

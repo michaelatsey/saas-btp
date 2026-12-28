@@ -3,7 +3,6 @@
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
-import { useWatchedNames } from "@/components/fresh-names";
 import { isFold, MENU } from "@/components/menu-entries";
 import { OutsideMenuContext } from "@/components/outside-menu";
 import { PageColumns, PageFrame, PageHeader } from "@/components/page-layout";
@@ -29,7 +28,6 @@ export function AccountFrame({ state, company, service, children }: Parts) {
   const actions = useSessionActions();
   const [outside, setOutside] = useState(false);
   const inProduct = state === "signed-in" && !outside;
-  useWatchedNames(inProduct);
 
   // Unfolded on arriving at one of its pages, then as the person leaves it.
   const [fold, setFold] = useState({ path, unfolded: FOLDED.includes(path) });

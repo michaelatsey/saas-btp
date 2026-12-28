@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { axeDefects, ruleDefects } from "./checks";
+import { apiStatus, axeDefects, ruleDefects, state } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
 
 // The web sign-in in the built application (BP-002 TSK-1, TSK-2, ADR-ARCH-059 decision 6), with the
@@ -19,7 +19,6 @@ const LOGIN = "__Host-Http-login";
 const SESSION = "__Host-Http-session";
 
 const signInButton = (page: Page) => page.getByRole("button", { name: "Se connecter" });
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 
 /** A session that is over: the browser still names it. */
 async function withEndedSession(context: BrowserContext) {
@@ -264,7 +263,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await withEndedSession(context);
       await page.goto("/");
       await expect(state(page, "ended")).toBeVisible();
-      await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+      await expect(apiStatus(page, "available")).toBeAttached();
     },
   },
   {
@@ -274,7 +273,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await page.goto("/");
       await signInButton(page).click();
       await expect(state(page, "signed-in")).toBeVisible();
-      await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+      await expect(apiStatus(page, "available")).toBeAttached();
     },
   },
 ];

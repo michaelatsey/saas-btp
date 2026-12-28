@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { axeDefects, ruleDefects, frozen } from "./checks";
+import { apiStatus, axeDefects, frozen, ruleDefects } from "./checks";
 import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, lineLengths, iconRatio, interactive, settled, textSizes } from "./rules";
 
 const STUB = "http://127.0.0.1:4010";
@@ -31,7 +31,7 @@ async function open(page: Page, expected: "available" | "unavailable") {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.goto("/");
-  await expect(page.locator(`[data-api-status="${expected}"]`)).toBeAttached();
+  await expect(apiStatus(page, expected)).toBeAttached();
   await page.waitForLoadState("networkidle");
   return requests;
 }
@@ -56,7 +56,7 @@ for (const state of ["available", "unavailable"] as const) {
     expect(compose(separator)).toBe(compose(vars.divider));
 
     // The service's state is shown when something is wrong only, by its colour, an icon and a French word.
-    const status = page.locator(`[data-api-status="${state}"]`);
+    const status = apiStatus(page, state);
     await expect(page.getByRole("contentinfo").locator("[data-status-icon]")).toHaveCount(state === "available" ? 0 : 1);
     await expect(status).toContainText(state === "available" ? "Le service répond." : "Indisponible");
     const shown = (await status.boundingBox())!;
@@ -139,7 +139,7 @@ test("the page while the API is being read meets the rules", async ({ page, base
   await still.close();
 
   // The live page then shows the answer.
-  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+  await expect(apiStatus(page, "available")).toBeAttached();
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
@@ -158,8 +158,8 @@ test("the service is read again on request, through the web application's server
   expect(ratio, detail).toBeGreaterThanOrEqual(3);
   await still.close();
 
-  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
-  await expect(page.locator('[data-api-status="available"]')).toContainText("Le service répond.");
+  await expect(apiStatus(page, "available")).toBeAttached();
+  await expect(apiStatus(page, "available")).toContainText("Le service répond.");
   await expect(button).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);

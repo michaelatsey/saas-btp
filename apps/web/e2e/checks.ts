@@ -48,6 +48,15 @@ export const menuButton = (page: Page) => page.getByRole("button", { name: "Ouvr
 /** The button that shows that the account is asked something: the account's own, or the phone's menu that holds it. */
 export const busyButton = (page: Page) => menuButton(page).or(accountButton(page)).filter({ visible: true }).first();
 
+// React keeps a part of the page that has just come hidden for an instant, before it takes its place; the page's
+// first read may already be shown by then. What a person has is what is not in such a part.
+const IN_PLACE = ":not([hidden] *)";
+/** The layout of an account in this state. */
+export const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]${IN_PLACE}`);
+/** What the page says of the service, in the state given or in any that is known. */
+export const apiStatus = (page: Page, value?: string) =>
+  page.locator((value ? `[data-api-status="${value}"]` : '[data-api-status]:not([data-api-status="pending"])') + IN_PLACE);
+
 /** The company's name in the menu, drawn or, on a phone, held by the menu of a wide screen. */
 export const menuCompany = (page: Page) => page.locator("[data-side-menu] [data-menu-company]");
 

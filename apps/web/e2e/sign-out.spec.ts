@@ -1,6 +1,6 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { accountButton, axeDefects, busyButton, choose, menuButton, ruleDefects } from "./checks";
+import { accountButton, apiStatus, axeDefects, busyButton, choose, menuButton, ruleDefects, state } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
 
 // Signing out of the web application and ending every other session, in the built application (BP-002
@@ -16,7 +16,6 @@ const NOT_CLOSED =
 const OTHERS_NOT_ENDED = "Vos autres appareils n'ont pas pu être déconnectés. Reconnectez-vous, puis réessayez.";
 const OTHERS_ENDED = "Vos autres appareils sont déconnectés.";
 
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 const signInButton = (page: Page) => page.getByRole("button", { name: "Se connecter" });
 const signOut = (page: Page) => choose(page, "Se déconnecter");
 const endOthers = (page: Page) => choose(page, "Déconnecter mes autres appareils");
@@ -278,7 +277,7 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
   test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
     await page.setViewportSize(viewport);
     await signIn(page);
-    await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+    await expect(apiStatus(page, "available")).toBeAttached();
     await open(page, context);
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });

@@ -1,11 +1,9 @@
 import "server-only";
 
 import { listWorkspaces, readOrganization } from "@saas-btp/api-client";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
-
-import { PAGE_READ_HEADER, pageReadNumber } from "@/lib/page-read";
 
 import { holdsToken, sessionTokens } from "../bff/forward";
 import { freshSession } from "../bff/refresh";
@@ -13,6 +11,7 @@ import { tokenEndpoint } from "../bff/token-endpoint";
 import { serverClients } from "../clients";
 import { type Session, sessionStore } from "../session";
 import { SESSION_COOKIE } from "../session/cookie";
+import { readPageNumber } from "./access-platform";
 
 /** A workspace the person can enter; without its company when that one cannot be read (INV-ACCESS-09). */
 export type Workspace = { name: string; company?: string };
@@ -49,9 +48,9 @@ export const readWorkspaces = cache(async (timeoutMs = 5000): Promise<Workspaces
   }
 });
 
-/** The person's workspaces, and the number of the read of the page that asked for them, which proves nothing of anyone. */
+/** The person's workspaces, and the number of the read of the page that asked for them. */
 export async function readWorkspacesForPage(): Promise<{ workspaces: Workspaces; number: number }> {
-  const number = pageReadNumber((await headers()).get(PAGE_READ_HEADER));
+  const number = await readPageNumber();
   return { workspaces: await readWorkspaces(), number };
 }
 

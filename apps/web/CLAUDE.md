@@ -291,11 +291,12 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. A page there is
   a route file holding an `EntryPage` for its path. To make a capability ready, or to hide it, change its `state`;
   the content of a ready page is the children of its `EntryPage`.
-- A name the API gives is shown only from a read made since the person arrived on the page or came back to the tab
+- A name the API gives is shown only from a read made since the person arrived on the page or came back to the tab,
+  never from the page's own first answer; every state of the account is read again in the same way
   (`src/components/fresh-names.tsx`): `readWorkspacesForPage` returns the names with the number of their read, and a
   component asks `useIsFresh`, or `useWorkspaces` in `src/features/found-company/`. Keep its place with `KeptPlace`.
-  Never pass a name from a page, and write it with `ShownText` in one: Next.js keeps former pages in the document. `guarded-read.ts` makes a refresh that
-  fails try again, since Next.js would leave the page.
+  Never pass a name from a page, and write it with `ShownText` in one: Next.js keeps former pages in the document.
+  `guarded-read.ts` makes a refresh that fails try again, since Next.js would leave the page.
 - A status is a `StatusBadge` (a word) or a `StatusMessage` (a sentence); trying again is a `RefreshButton`.
   A new animation or transition stops under reduced motion (`motion-reduce:`).
 - What the API says of the person is read as `readWorkspaces` does (`src/server/data/found-company.ts`): the

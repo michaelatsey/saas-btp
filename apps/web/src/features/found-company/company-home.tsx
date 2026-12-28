@@ -1,6 +1,5 @@
 import { type ReactNode, Suspense } from "react";
 
-import { ReadFor } from "@/components/fresh-names";
 import { OutsideMenu } from "@/components/outside-menu";
 import { PageTitle } from "@/components/page-title";
 import { RefreshButton } from "@/components/refresh-button";
@@ -12,17 +11,8 @@ import { WorkspacesProvider } from "./workspaces-context";
 
 type Parts = { sessionEnded: ReactNode; children: ReactNode };
 
-async function Company(parts: Parts) {
+async function Company({ sessionEnded, children }: Parts) {
   const { workspaces, number } = await readWorkspacesForPage();
-  return (
-    <>
-      <ReadFor number={number} />
-      <Content {...parts} workspaces={workspaces} number={number} />
-    </>
-  );
-}
-
-function Content({ workspaces, number, sessionEnded, children }: Parts & Awaited<ReturnType<typeof readWorkspacesForPage>>) {
   if (workspaces === "ended") return <OutsideMenu>{sessionEnded}</OutsideMenu>;
   if (workspaces === "unreadable") {
     // Never that they have none (BP001-AC-26).

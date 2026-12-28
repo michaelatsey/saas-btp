@@ -4,9 +4,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 
-import { EarlyReturns, missedReturn } from "./early-returns";
 import { DELAYS_MS, type Guard, guardReads, pauseInBrowser } from "./guarded-read";
 import { useReturn } from "./hooks/use-return";
+
+/** The first read that may show a name. What the page came with is read for 0: nobody knows what happened to the tab since. */
+const FIRST_READ = 1;
 
 /** Tries that failed in a row before the page says that the connection is missing. */
 const TOLD_AFTER = 2;
@@ -16,11 +18,8 @@ type Fresh = {
   path: string;
   /** What the names on screen must have been read for. */
   number: number;
-  /** Whether returning to the tab is seen: until then, and in the server's HTML, no name is shown. */
-  watching: boolean;
   reading: boolean;
   unreachable: boolean;
-  watch: (watching: boolean) => void;
   receive: (number: number) => void;
   readAgain: () => void;
 };
@@ -36,21 +35,20 @@ function useFresh(): Fresh {
 /**
  * Lets the names of a company be shown only from a read made since the page was last arrived at. The layout
  * that holds them does not render again on navigation (ADR-ARCH-070 decision 3), and a tab left alone may be
- * returned to after another person has signed in. A number goes up at each navigation, each time the tab is
- * left or returned to, and when an action ends the session; a read carries it (`guarded-read.ts`), and the
- * names come back with the one they were read for.
+ * returned to after another person has signed in. The page is therefore read again as soon as this code watches
+ * the tab, whatever the account's state, and no name it came with is shown. A number goes up at each navigation,
+ * each time the tab is left or returned to, and when an action ends the session; a read carries it
+ * (`guarded-read.ts`), and the names come back with the one they were read for.
  */
 export function FreshNames({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const [reading, startTransition] = useTransition();
-  const [seen, setSeen] = useState({ path, number: 0 });
+  const [seen, setSeen] = useState({ path, number: FIRST_READ });
   const [received, receive] = useState(0);
-  const [watching, setWatching] = useState(false);
   const [failures, setFailures] = useState(0);
-  const present = useRef(0);
+  const present = useRef(FIRST_READ);
   const committed = useRef(path);
-  const missed = useRef(false);
   const guard = useRef<Guard>(undefined);
 
   // While rendering, so that the very commit that shows another page is without the names.
@@ -67,7 +65,6 @@ export function FreshNames({ children }: { children: ReactNode }) {
   }, [seen.number]);
 
   useLayoutEffect(() => {
-    if (!watching) return;
     const own = window.fetch;
     const made = guardReads({
       fetch: (input, init) => own.call(window, input, init),
@@ -82,15 +79,6 @@ export function FreshNames({ children }: { children: ReactNode }) {
     return () => {
       if (window.fetch === made.fetch) window.fetch = own;
     };
-  }, [watching]);
-
-  // What the page came with counts from here on, unless the person came back before this code could see it.
-  const watch = useCallback((on: boolean) => {
-    if (on && missedReturn()) {
-      missed.current = true;
-      setSeen((now) => ({ ...now, number: now.number + 1 }));
-    }
-    setWatching(on);
   }, []);
 
   // The read under way, if any, is already asked again with the present number.
@@ -102,29 +90,18 @@ export function FreshNames({ children }: { children: ReactNode }) {
   const withhold = useCallback(() => flushSync(() => setSeen((now) => ({ ...now, number: now.number + 1 }))), []);
 
   const readAgain = useCallback(() => {
-    missedReturn();
     withhold();
     ask();
   }, [withhold, ask]);
 
-  useEffect(() => {
-    if (!watching || !missed.current) return;
-    missed.current = false;
-    ask();
-  }, [watching, ask]);
+  useReturn(withhold, readAgain);
 
-  useReturn(watching, withhold, readAgain);
-
-  const shownPath = useRef(path);
-  useEffect(() => {
-    if (shownPath.current === path) return;
-    shownPath.current = path;
-    if (watching) ask();
-  }, [path, watching, ask]);
+  // On arriving on a page, the first one included: from here on every return is seen, by the effect above.
+  useEffect(() => ask(), [path, ask]);
 
   // A navigation makes the router give up a read: the names would then never come.
   useEffect(() => {
-    if (!watching || reading || received === seen.number) return;
+    if (reading || received === seen.number) return;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     const later = () => {
@@ -135,24 +112,19 @@ export function FreshNames({ children }: { children: ReactNode }) {
     };
     later();
     return () => clearTimeout(timer);
-  }, [watching, reading, received, seen.number, ask]);
+  }, [reading, received, seen.number, ask]);
 
   const fresh = useMemo(
-    () => ({ path, number: seen.number, watching, reading, unreachable: failures >= TOLD_AFTER, watch, receive, readAgain }),
-    [path, seen.number, watching, reading, failures, watch, readAgain],
+    () => ({ path, number: seen.number, reading, unreachable: failures >= TOLD_AFTER, receive, readAgain }),
+    [path, seen.number, reading, failures, readAgain],
   );
-  return (
-    <FreshContext value={fresh}>
-      <EarlyReturns />
-      {children}
-    </FreshContext>
-  );
+  return <FreshContext value={fresh}>{children}</FreshContext>;
 }
 
 /** Whether what was read for `number` may be shown, on the page `path` when it is given. */
 export function useIsFresh(number: number, path?: string): boolean {
   const fresh = useFresh();
-  return fresh.watching && fresh.number === number && (path === undefined || path === fresh.path);
+  return fresh.number === number && (path === undefined || path === fresh.path);
 }
 
 export function useReadAgain() {
@@ -160,16 +132,7 @@ export function useReadAgain() {
   return { reading, unreachable, readAgain };
 }
 
-/** While `watching`, returning to the tab and going to another page withhold the names until they are read again. */
-export function useWatchedNames(watching: boolean) {
-  const { watch } = useFresh();
-  useLayoutEffect(() => {
-    watch(watching);
-    return () => watch(false);
-  }, [watch, watching]);
-}
-
-/** The number of the read that brought what is beside it, whatever it brought. */
+/** The number of the read that brought the page, whatever the account's state: without it the page is asked for again. */
 export function ReadFor({ number }: { number: number }) {
   const { receive } = useFresh();
   useEffect(() => receive(number), [receive, number]);

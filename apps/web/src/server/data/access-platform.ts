@@ -3,6 +3,8 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 
+import { PAGE_READ_HEADER, pageReadNumber } from "@/lib/page-read";
+
 import { sessionStore } from "../session";
 import { SESSION_COOKIE } from "../session/cookie";
 
@@ -13,6 +15,11 @@ import { SESSION_COOKIE } from "../session/cookie";
  * session's `SameSite=Strict` cookie out; a request of this site's tells.
  */
 export type SignInState = "signed-in" | "ended" | "signed-out" | "unavailable" | "unknown";
+
+/** The number of the read that asked for the page, which proves nothing of anyone. */
+export async function readPageNumber(): Promise<number> {
+  return pageReadNumber((await headers()).get(PAGE_READ_HEADER));
+}
 
 /** Reads the session the request's cookie names; returns nothing else of it. */
 export async function readSignInState(): Promise<SignInState> {

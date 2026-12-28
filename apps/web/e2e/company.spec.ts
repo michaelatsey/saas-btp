@@ -1,6 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { accountButton, axeDefects, choose, menuButton, menuCompany, openAccount, ruleDefects, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, apiStatus, axeDefects, choose, menuButton, menuCompany, openAccount, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
 
 // What a person finds on the first page, in the built application (issue #558, BP-001 TSK-2, BP001-AC-26):
@@ -26,7 +26,6 @@ const VIEWPORTS = [
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 
 type Stub = { available?: boolean; delayMs?: number; person?: string; tokenSeconds?: number };
 async function setStub(data: Stub) {
@@ -170,7 +169,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
         await screen.open(page, context);
         const check = async () => {
           await expect(title(page)).toHaveText(screen.title);
-          await expect(page.locator("[data-api-status]:not([data-api-status=pending])")).toBeAttached();
+          await expect(apiStatus(page)).toBeAttached();
           await page.waitForLoadState("networkidle");
           await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${size}-first-page-${screen.name}.png`, fullPage: true });
 
@@ -262,6 +261,8 @@ test("trying again shows the company once the service answers", async ({ page })
   await setStub({ available: false });
   await page.reload();
   await expect(title(page)).toHaveText(NOT_READ);
+  // The page is read again as it opens: the service comes back after that.
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Réessayer").click();
   await expect(menuCompany(page)).toContainText(COMPANY);
@@ -273,6 +274,8 @@ test("trying again by the keyboard leads to what it brought", async ({ page }) =
   await setStub({ available: false });
   await page.reload();
   await expect(title(page)).toHaveText(NOT_READ);
+  // The page is read again as it opens: the service comes back after that.
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Réessayer").press("Enter");
   await expect(menuCompany(page)).toContainText(COMPANY);
@@ -281,6 +284,7 @@ test("trying again by the keyboard leads to what it brought", async ({ page }) =
   await setStub({ available: false });
   await page.reload();
   const service = page.getByRole("region", { name: "État du service" });
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Vérifier à nouveau").press("Enter");
   await expect(service).toContainText("Le service répond.");
@@ -387,7 +391,7 @@ test("no token reaches the browser, even in a name, and the browser calls the we
     await page.waitForLoadState("networkidle");
     await setStub({});
     await button(page, "Réessayer").click();
-    await expect(page.locator("[data-api-status=available]")).toBeAttached();
+    await expect(apiStatus(page, "available")).toBeAttached();
     await (shown === NOT_READ ? expect(title(page)).toHaveText(shown) : expect(menuCompany(page).locator("p").first()).toHaveText(shown));
     await page.waitForLoadState("networkidle");
     await choose(page, "Se déconnecter");
@@ -410,7 +414,7 @@ test("a session whose refresh is refused ends, and the whole page says so", asyn
   await expect(accountButton(page)).toHaveCount(0);
 });
 
-test("a session the API refuses is told over, and the page is read again once", async ({ page }) => {
+test("a session the API refuses is told over, and the page stops being read", async ({ page }) => {
   await signInAs(page, "one");
   await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" });
   const again: string[] = [];
@@ -418,7 +422,7 @@ test("a session the API refuses is told over, and the page is read again once", 
     if (new URL(request.url()).pathname === "/" && !request.isNavigationRequest()) again.push(request.url());
   });
   await page.reload();
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await expect(button(page, "Se connecter")).toBeVisible();
   // The web application still holds the session: it can be closed here.
   const menu = await openAccount(page);
@@ -426,8 +430,9 @@ test("a session the API refuses is told over, and the page is read again once", 
   await expect(page.getByText("Connecté", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(1500);
-  expect(again).toHaveLength(1);
+  // Past the longest wait between two tries. One read as the page opens, one as the session is learnt to be over.
+  await page.waitForTimeout(3500);
+  expect(again).toHaveLength(2);
   await setStub({ person: "one" });
   await button(page, "Se connecter").click();
   await expect(menuCompany(page)).toContainText(COMPANY);
@@ -435,7 +440,7 @@ test("a session the API refuses is told over, and the page is read again once", 
 
 test("a session that ends between the workspaces and the company is told over", async ({ page }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await expect(button(page, "Se connecter")).toBeVisible();
   await expect(page.getByText("Chantier Nord")).toHaveCount(0);
 });
@@ -453,14 +458,14 @@ test("what a screen reader announces is there before the message", async ({ page
 
 test("a session the API refuses can still be signed out of", async ({ page }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await choose(page, "Se déconnecter");
   await expect(state(page, "signed-out")).toBeVisible();
 });
 
 test("signing out without a connection, once the API refused the session, never says that the person is connected", async ({ page, context }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await page.waitForLoadState("networkidle");
   const requests: string[] = [];
   context.on("request", (request) => requests.push(request.url()));
@@ -469,7 +474,7 @@ test("signing out without a connection, once the API refused the session, never 
   const announced = page.getByRole("banner").getByRole("status");
   await expect(announced).toHaveText("La connexion à votre compte demande du réseau. Réessayez une fois connecté.", { useInnerText: true });
   expect(await page.locator("body").innerText()).not.toMatch(/(toujours|encore) connecté|^Connecté$/m);
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   expect(requests).toEqual([]);
 });
 

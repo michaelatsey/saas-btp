@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ActionArrow } from "@/components/action-arrow";
 import { StatusMessage } from "@/components/status-message";
@@ -36,8 +36,9 @@ async function askToSignIn(): Promise<{ url: string } | { message: string }> {
  * without a connection, following a link would leave the application for the browser's error page.
  */
 export function SignInButton() {
-  const [asking, startTransition] = useTransition();
-  // The request is answered and the browser is opening the sign-in pages, which no transition follows.
+  // No transition: React would show its end only with that of the page's own reads, which may wait for the network.
+  const [asking, setAsking] = useState(false);
+  // The request is answered and the browser is opening the sign-in pages.
   const [leaving, setLeaving] = useState(false);
   const pending = asking || leaving;
   // The end of the wait of the last attempt only.
@@ -58,23 +59,18 @@ export function SignInButton() {
     };
   }, []);
 
-  function signIn() {
+  async function signIn() {
     if (pending) return;
     setMessage(undefined);
-    startTransition(async () => {
-      const answer = await askToSignIn();
-      if ("url" in answer) {
-        window.location.assign(answer.url);
-        // The sign-in pages may never open: stopped by the person, or too slow. The button serves again.
-        clearTimeout(waiting.current);
-        waiting.current = setTimeout(() => setLeaving(false), ANSWER_LIMIT_MS);
-      }
-      // After an await, React needs a transition of its own to show this and the end of the wait at once.
-      startTransition(() => {
-        if ("url" in answer) setLeaving(true);
-        else setMessage(answer.message);
-      });
-    });
+    setAsking(true);
+    const answer = await askToSignIn();
+    setAsking(false);
+    if ("message" in answer) return setMessage(answer.message);
+    setLeaving(true);
+    window.location.assign(answer.url);
+    // The sign-in pages may never open: stopped by the person, or too slow. The button serves again.
+    clearTimeout(waiting.current);
+    waiting.current = setTimeout(() => setLeaving(false), ANSWER_LIMIT_MS);
   }
 
   return (

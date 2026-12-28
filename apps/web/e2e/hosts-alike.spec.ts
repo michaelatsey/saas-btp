@@ -1,7 +1,7 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { STATEMENT } from "../src/lib/product";
-import { axeDefects, ruleDefects } from "./checks";
+import { axeDefects, ruleDefects, state } from "./checks";
 import { openIdentityPage, ORIGIN } from "./identity-host";
 import { alpha, compose, settled, targetSizes } from "./rules";
 
@@ -297,7 +297,7 @@ test("the account's menu answers a finger over 48px, 8px apart, on a wide touch 
     await expect(page.getByRole("menuitem")).toHaveCount(0);
     await account.tap();
     await page.getByRole("menuitem", { name: "Se déconnecter" }).tap();
-    await expect(page.locator('[data-sign-in-state="signed-out"]')).toBeVisible();
+    await expect(state(page, "signed-out")).toBeVisible();
   });
 });
 
