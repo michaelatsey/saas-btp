@@ -254,7 +254,7 @@ public sealed class OpenApiDocumentTests
     {
         using var document = ReadDocument();
 
-        Assert.DoesNotContain(document.RootElement.GetProperty("paths").EnumerateObject(), path => path.Name is "/pages.css" or "/favicon.ico");
+        Assert.DoesNotContain(document.RootElement.GetProperty("paths").EnumerateObject(), path => path.Name is "/pages.css" or "/favicon.ico" || path.Name.StartsWith("/fonts", StringComparison.Ordinal));
     }
 
     /// <summary>

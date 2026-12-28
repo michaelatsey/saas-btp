@@ -36,6 +36,9 @@ describe.each(["light", "dark"] as const)("the theme's colours in %s", (scheme) 
       ["brand-foreground", "brand"],
       ["foreground", "muted"],
       ...["background", "card", "popover", "muted"].map((surface) => ["link", surface]),
+      ...["background", "card", "popover", "muted"].map((surface) => ["brand", surface]),
+      ["destructive", "background"],
+      ["destructive", "card"],
       ...STATUSES.flatMap((status) => [
         [`${status}-foreground`, status],
         [status, `${status}-subtle`],
@@ -82,6 +85,8 @@ describe("the contrast check itself", () => {
   it.each([
     ["a link too light for its surface", { link: "oklch(0.75 0 0)" }, "link", "background"],
     ["a status too close to its subtle surface", { info: "oklch(0.7 0 0)", "info-subtle": "oklch(0.95 0 0)" }, "info", "info-subtle"],
+    ["the brand as a text", { brand: "oklch(0.7 0 0)" }, "brand", "background"],
+    ["an error under its field", { destructive: "oklch(0.65 0 0)" }, "destructive", "card"],
     ["the text of the brand's surface", { brand: "oklch(0.7 0 0)", "brand-foreground": "oklch(1 0 0)" }, "brand-foreground", "brand"],
     ["the text of a neutral badge", { muted: "oklch(0.4 0 0)" }, "foreground", "muted"],
   ])("fails %s", (_, wrong, foreground, surface) => {

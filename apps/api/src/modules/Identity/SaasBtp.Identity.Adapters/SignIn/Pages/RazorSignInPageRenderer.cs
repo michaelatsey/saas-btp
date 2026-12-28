@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
+using SaasBtp.Identity.Features.PageAssets;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Features.SignIn.RequestCode;
@@ -40,8 +41,8 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
         var settings = answer.Operator ?? throw new InvalidOperationException("The pages render with the operator's contact information.");
         var footer = SignInPageTexts.Fill(SignInPageTexts.OperatorSentence, settings, null);
 
-        SignInDocument Page(string title, string? widgetScript, string? alert, string? lead, IReadOnlyList<SignInForm> forms) =>
-            new(PageFrames.Frame, title, widgetScript, PageFrames.Message(alert), PageFrames.Message(lead), forms, footer);
+        SignInDocument Page(string step, string title, string? widgetScript, string? alert, string? lead, IReadOnlyList<SignInForm> forms) =>
+            new(PageFrames.Frame, step, title, widgetScript, PageFrames.Alert(alert).Above, PageFrames.Message(lead), forms, footer);
 
         SignInForm Form(string flow, string step, string button, ContactField? contact = null, CodeField? code = null,
             TurnstileField? widget = null, params KeyValuePair<string, string>[] own) =>
@@ -50,27 +51,30 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
         return answer.Page switch
         {
             SignInPage.Contact contact => Page(
+                PageTexts.Identification,
                 SignInPageTexts.Title,
                 SignInPageTexts.WidgetScript,
                 Alert(contact.Notice),
                 null,
                 [
                     Form(contact.Flow, SignInPagesHandler.RequestStep, SignInPageTexts.RequestCode,
-                        contact: new ContactField(SignInPageTexts.ContactLabel, contact.Value),
+                        contact: new ContactField(SignInPageTexts.ContactLabel, contact.Value, PageFrames.Alert(Alert(contact.Notice)).UnderField),
                         widget: new TurnstileField(answer.SiteKey ?? string.Empty, RequestSignInCodeHandler.SignInCodeAction)),
                 ]),
 
             SignInPage.Code code => Page(
+                PageTexts.Verification,
                 SignInPageTexts.Title,
                 null,
                 Alert(code.Notice),
                 null,
                 [
-                    Form(code.Flow, SignInPagesHandler.VerifyStep, SignInPageTexts.Verify, code: new CodeField(SignInPageTexts.CodeLabel)),
+                    Form(code.Flow, SignInPagesHandler.VerifyStep, SignInPageTexts.Verify, code: new CodeField(SignInPageTexts.CodeLabel, PageFrames.Alert(Alert(code.Notice)).UnderField)),
                     Form(code.Flow, SignInPagesHandler.ContactStep, SignInPageTexts.NewCode),
                 ]),
 
             SignInPage.CreationQuestion question => Page(
+                PageTexts.Account,
                 SignInPageTexts.Title,
                 null,
                 null,
@@ -81,6 +85,7 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
                 ]),
 
             SignInPage.Declined declined => Page(
+                PageTexts.Identification,
                 SignInPageTexts.Title,
                 null,
                 null,
@@ -89,6 +94,7 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
 
             // A suspended contact (#331): the offer posts the ticket that carries the code; no widget, no code field.
             SignInPage.Suspended suspended => Page(
+                PageTexts.Identification,
                 SignInPageTexts.Title,
                 null,
                 null,
@@ -99,6 +105,7 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
                 ]),
 
             SignInPage.TookEffect effect => Page(
+                PageTexts.Identification,
                 StopPageTexts.TookEffectHeading,
                 null,
                 null,
@@ -107,6 +114,7 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
 
             // Right after a creation (#319): every form carries the created value.
             SignInPage.SecondContactOffer offer => Page(
+                PageTexts.Account,
                 SignInPageTexts.Title,
                 null,
                 offer.PhoneOnly ? SignInPageTexts.PhoneOnly : null,
@@ -117,31 +125,33 @@ internal sealed class RazorSignInPageRenderer(IServiceProvider services, ILogger
                 ]),
 
             SignInPage.SecondContact second => Page(
+                PageTexts.Account,
                 SignInPageTexts.Title,
                 SignInPageTexts.WidgetScript,
                 Alert(second.Notice),
                 SignInPageTexts.AddingContact,
                 [
                     Form(second.Flow, SignInPagesHandler.SecondRequestStep, SignInPageTexts.RequestCode,
-                        contact: new ContactField(SignInPageTexts.ContactLabel, second.Value),
+                        contact: new ContactField(SignInPageTexts.ContactLabel, second.Value, PageFrames.Alert(Alert(second.Notice)).UnderField),
                         widget: new TurnstileField(answer.SiteKey ?? string.Empty, RequestContactCodeHandler.NewContactCodeAction),
                         own: [new("created", second.Created)]),
                     Form(second.Flow, SignInPagesHandler.LaterStep, SignInPageTexts.Later, own: [new("created", second.Created)]),
                 ]),
 
             SignInPage.SecondCode code => Page(
+                PageTexts.Verification,
                 SignInPageTexts.Title,
                 null,
                 Alert(code.Notice),
                 null,
                 [
                     Form(code.Flow, SignInPagesHandler.SecondVerifyStep, SignInPageTexts.Verify,
-                        code: new CodeField(SignInPageTexts.CodeLabel), own: [new("created", code.Created)]),
+                        code: new CodeField(SignInPageTexts.CodeLabel, PageFrames.Alert(Alert(code.Notice)).UnderField), own: [new("created", code.Created)]),
                     Form(code.Flow, SignInPagesHandler.AddStep, SignInPageTexts.NewCode, own: [new("created", code.Created)]),
                     Form(code.Flow, SignInPagesHandler.LaterStep, SignInPageTexts.Later, own: [new("created", code.Created)]),
                 ]),
 
-            SignInPage.NoLongerValid => Page(SignInPageTexts.Title, null, null, SignInPageTexts.NoLongerValid, []),
+            SignInPage.NoLongerValid => Page(PageTexts.Identification, SignInPageTexts.Title, null, null, SignInPageTexts.NoLongerValid, []),
 
             _ => throw new InvalidOperationException($"The pages render no {answer.Page.GetType().Name}."),
         };

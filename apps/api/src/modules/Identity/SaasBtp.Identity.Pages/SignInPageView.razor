@@ -10,18 +10,18 @@
     </HeadScript>
     <ChildContent>
 <main>
-    <h1>@Document.Title</h1>
+    <HeadingView Step="@Document.Step" Title="@Document.Title" Focus="@(!Document.Forms.Any(form => form.Contact is not null || form.Code is not null))" />
     @if (Document.Alert is { } alert)
     {
-        <MessageView Message="@alert" Role="alert" />
+        <MessageView Message="@alert" Id="page-alert" Role="alert" />
     }
     @if (Document.Lead is { } lead)
     {
-        <MessageView Message="@lead" />
+        <MessageView Message="@lead" Id="page-lead" />
     }
     @for (var index = 0; index < Document.Forms.Count; index++)
     {
-        <SignInFormView Form="@Document.Forms[index]" Primary="@(index == 0)" />
+        <SignInFormView Form="@Document.Forms[index]" Primary="@(index == 0)" About="@About" />
     }
     <p class="footer">@Document.Footer</p>
 </main>
@@ -32,4 +32,12 @@
     /// <summary>The page.</summary>
     [Parameter, EditorRequired]
     public SignInDocument Document { get; set; } = default!;
+
+    private string? About => (Document.Alert, Document.Lead) switch
+    {
+        (null, null) => null,
+        (_, null) => "page-alert",
+        (null, _) => "page-lead",
+        _ => "page-alert page-lead",
+    };
 }

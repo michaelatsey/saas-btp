@@ -52,7 +52,7 @@ describe("every file has its place", () => {
 
 it("every module of src/ has an import boundary", async () => {
   const eslint = new ESLint({ cwd: WEB });
-  const modules = files("src").filter((file) => !/\.(css|ico|jpe?g|png|gif|svg|xml|txt|json|webmanifest)$/.test(file));
+  const modules = files("src").filter((file) => !/\.(css|ico|jpe?g|png|gif|svg|xml|txt|json|webmanifest|woff2)$/.test(file));
   const unbound: string[] = [];
   for (const file of modules) {
     const rules = (await eslint.calculateConfigForFile(join(WEB, file)))?.rules ?? {};

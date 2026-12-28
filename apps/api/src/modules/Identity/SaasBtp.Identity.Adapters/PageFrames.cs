@@ -7,7 +7,8 @@ namespace SaasBtp.Identity.Adapters;
 internal static class PageFrames
 {
     /// <summary>The frame of every page.</summary>
-    public static readonly PageFrame Frame = new(PageStylesheet.Path, PageIcon.Path, PageTexts.ProductName, PageTexts.Statement);
+    public static readonly PageFrame Frame = new(PageStylesheet.Path, PageIcon.Path, PageTexts.ProductName,
+        PageTexts.StatementTitle, PageTexts.Statement, PageTexts.Points);
 
     /// <summary><paramref name="text"/> with its status, or null without a text.</summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
@@ -18,4 +19,8 @@ internal static class PageFrames
         var status = PageTexts.StatusOf(text);
         return new PageMessage(text, status, PageTexts.WordOf(status));
     }
+
+    /// <summary>An alert with its status: above the form, or under its field when it is about what was typed there.</summary>
+    public static (PageMessage? Above, PageMessage? UnderField) Alert(string? text) =>
+        text is not null && PageTexts.IsOfField(text) ? (null, Message(text)) : (Message(text), null);
 }

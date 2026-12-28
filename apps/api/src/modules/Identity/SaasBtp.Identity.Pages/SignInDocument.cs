@@ -5,6 +5,7 @@ namespace SaasBtp.Identity.Pages;
 /// filled by the module, so that the components hold the markup only.
 /// </summary>
 /// <param name="Frame">What surrounds the page.</param>
+/// <param name="Step">The word above the heading.</param>
 /// <param name="Title">The document's title and the page's heading.</param>
 /// <param name="WidgetScript">The address of Cloudflare's widget script, on the page that shows the widget only.</param>
 /// <param name="Alert">A notice, shown first as an alert.</param>
@@ -13,6 +14,7 @@ namespace SaasBtp.Identity.Pages;
 /// <param name="Footer">The paragraph that ends every page.</param>
 public sealed record SignInDocument(
     PageFrame Frame,
+    string Step,
     string Title,
     string? WidgetScript,
     PageMessage? Alert,
@@ -38,11 +40,13 @@ public sealed record SignInForm(
 /// <summary>The contact field.</summary>
 /// <param name="Label">Its label.</param>
 /// <param name="Value">The contact entered, shown again.</param>
-public sealed record ContactField(string Label, string? Value);
+/// <param name="Error">What is wrong with it, shown under the field, or null.</param>
+public sealed record ContactField(string Label, string? Value, PageMessage? Error);
 
 /// <summary>The code field.</summary>
 /// <param name="Label">Its label.</param>
-public sealed record CodeField(string Label);
+/// <param name="Error">What is wrong with the code entered, shown under the field, or null.</param>
+public sealed record CodeField(string Label, PageMessage? Error);
 
 /// <summary>Cloudflare's widget.</summary>
 /// <param name="SiteKey">The widget's public key.</param>

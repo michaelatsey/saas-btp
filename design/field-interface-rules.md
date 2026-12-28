@@ -10,12 +10,18 @@ maintainer verifies it.
 
 ## The rules
 
-1. **Targets.** Every target (link, button, input, any control) is at least 48 by 48 CSS pixels, and
-   at least 8 pixels from any other target.
+1. **Targets.** Where a finger is expected, on a screen under 64rem wide or with a coarse pointer at any
+   width, what answers it is at least 48 by 48 CSS pixels for every target (link, button, input, any
+   control), and at least 8 pixels from what answers for any other. The control itself is drawn 36px high:
+   its area reaches beyond the drawing (ADR-ARCH-092 decision 4). With a fine pointer on a wide screen, a
+   target is at least 24 by 24 (WCAG 2.2 SC 2.5.8).
    Source: Android's accessibility guidance, 48dp separated by 8dp
    (https://support.google.com/accessibility/android/answer/7101858); above WCAG 2.2 SC 2.5.5's
    44 by 44 (https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced).
-   Checked: `apps/web/e2e/rules.ts` `targetSizes`.
+   Checked: `apps/web/e2e/rules.ts` `targetSizes`, which asks the browser what answers at each point around a
+   control, at 390px and, with a coarse pointer, on a wide screen; `apps/web/e2e/rules.spec.ts` holds the cases
+   it must refuse. While a modal menu is open, its items are measured, and not the page behind it, where any press
+   closes the menu.
 
 2. **Contrast, in light and dark.** Text at least 4.5:1 against what it is drawn on (WCAG 2.2
    SC 1.4.3). A control's boundary, a focus indicator and an icon at least 3:1 against the surface
@@ -23,14 +29,15 @@ maintainer verifies it.
    Checked:
    - the theme's values, `apps/web/tests/theme/contrast.test.ts`: every `<name>` /
      `<name>-foreground` pair and `foreground` on `background` at 4.5:1; `muted-foreground` on
-     `background`, `card`, `popover` and `muted` at 4.5:1, and `link` on the same four; `foreground`
+     `background`, `card`, `popover` and `muted` at 4.5:1, and `link` and `brand` on the same four; `foreground`
      on `muted` at 4.5:1; each status (`success`, `warning`, `destructive`, `info`) and `foreground`
-     on that status's `-subtle` surface at 4.5:1; `border`, `input`, `ring`, `primary` and each status
+     on that status's `-subtle` surface at 4.5:1; `destructive` on `background` and `card` at 4.5:1, for an
+     error under its field; `border`, `input`, `ring`, `primary` and each status
      on `background`, `card` and `popover` at 3:1; a translucent value composed over its surface
      first;
-   - the rendered page, `apps/web/e2e/first-page.spec.ts`: each control's boundary as rendered (its
+   - the rendered page, `apps/web/e2e/checks.ts`: each control's boundary as rendered (its
      border, or its own background where that forms its edge) against the surface next to it, at
-     rest and on hover; each target's focus indicator as drawn, reached by the keyboard, and the gap
+     rest and on hover, a menu's items excepted, which have no edge and are told by their words; each target's focus indicator as drawn, reached by the keyboard, and the gap
      that keeps it apart from the button's own fill, whose colour can be close to it; each status
      icon, the loading indicator and the primary action's icon while it works; axe-core's colour
      contrast, an undecided result counting as a failure;
@@ -41,8 +48,8 @@ maintainer verifies it.
    a clipped label.
    Checked: `apps/web/e2e/rules.ts` `horizontalOverflow` and `clippedText`, at a 390 by 844 viewport.
 
-4. **Text size.** Text in an input is at least 16px (below it, mobile browsers zoom the page on
-   focus); no text anywhere is below 14px.
+4. **Text size.** On a screen under 64rem wide, text in an input is at least 16px (below it, mobile
+   browsers zoom the page on focus); no text anywhere is below 14px.
    Checked: `apps/web/e2e/rules.ts` `textSizes`.
 
 5. **A status is never colour alone.** A status is shown by its colour, an icon and a French word
@@ -65,9 +72,13 @@ maintainer verifies it.
    error code shown alone.
    Checked: the first page's `lang="fr"`. Review: the wording of every screen.
 
+8. **Lines of at most 75 characters**, so that the eye finds the next one.
+   Checked: `apps/web/e2e/rules.ts` `lineLengths`, on the lines as the browser breaks them.
+
 ## The field application
 
-`apps/mobile` (Android, React Native on Expo) follows the rules above, and adds what a phone used
+`apps/mobile` (Android, React Native on Expo) follows the rules above, but draws its targets at their full
+size, 48px and more, and adds what a phone used
 outdoors with work gloves needs. Its sizes are named once, in `apps/mobile/src/ui/field.ts`.
 
 1. **Main actions 56px high.** Above rule 1's 48: a gloved thumb on a site.
@@ -107,12 +118,11 @@ The product is a serious, modern work tool. These rules hold for every screen of
 1. **Restraint.** A screen carries no decorative pattern, no sun and no illustration. Its character
    comes from the colours, the type, the spacing and the clarity of the data.
    Review: the screenshots of the pull request.
-2. **`brand` is the brand's gold, and never a status.** It marks a few chosen places, never a large
-   surface. On the light surfaces it is below 3:1, so it is never a text, an icon, a control's
-   boundary or a focus indicator, and never the only sign of a meaning; a text on it is in
-   `brand-foreground`. In dark, `primary` is the same gold: there it is the primary action, and still
-   not a status.
-   Checked: `brand-foreground` on `brand`, by rule 2. Review: where it is used.
+2. **`brand` is the product's gold, and never a status.** It marks a few chosen places, never a large
+   surface: the product's name above the statement and the third bar of the mark. It is readable as a text in
+   light and in dark, but never an action, a control's boundary or a focus indicator, and never the only sign
+   of a meaning; a text on it is in `brand-foreground`.
+   Checked: `brand` on the surfaces, and `brand-foreground` on `brand`, by rule 2. Review: where it is used.
 3. **`link` is the text of a link.** Inside other text it is also underlined, so that its colour is
    never the only sign. An action is a button, in `primary` or drawn as secondary.
    Checked: its ratio, by rule 2. Review: its use.
@@ -125,7 +135,7 @@ The product is a serious, modern work tool. These rules hold for every screen of
 
 ## The theme
 
-Every colour, font and radius a screen uses comes from the theme, `design/registry.json`, through
+The fonts, their files and their licence: `design/README.md`. Every colour, font and radius a screen uses comes from the theme, `design/registry.json`, through
 the theme's tokens (`bg-primary`, `text-success-foreground`, ...): never a Tailwind palette colour
 (`text-green-700`) or a literal colour value (`bg-[#fff]`).
 Checked: `apps/web/tests/theme/no-hard-coded-colour.test.ts` (palette classes, hexadecimal and
@@ -143,6 +153,7 @@ ratios of rule 2, a font stack other than the mapped one failing) and
 
 ## For each pull request that changes a screen
 
-- The CI's screen tests run it at 390px wide in light and dark, and keep a screenshot of each.
+- The CI's screen tests run it at 390px wide and on a desktop, in light and dark, and keep a screenshot of
+  each.
 - The pull request shows those screenshots.
 - The maintainer validates the screen on staging.

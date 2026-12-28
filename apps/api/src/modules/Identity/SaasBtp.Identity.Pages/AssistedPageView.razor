@@ -2,24 +2,18 @@
    value is written as text or as an attribute, which Razor encodes; none as raw markup. *@
 <PageView Title="@Document.Title" Frame="@Document.Frame">
 <main>
-    <h1>@Document.Title</h1>
+    <HeadingView Step="@Document.Step" Title="@Document.Title" Focus="@(Document.Form is null)" />
     @if (Document.Answer is { } answer)
     {
-        <MessageView Message="@answer" Role="status" />
+        <MessageView Message="@answer" Id="page-answer" Role="status" />
     }
     @if (Document.Form is { } form)
     {
-        <p>@form.Lead</p>
+        <p id="page-lead">@form.Lead</p>
         <form method="post" action="@form.Action">
-            <p>
-                <label for="assisted-contact">@form.ContactLabel</label>
-                <input id="assisted-contact" name="contact" type="text" autocomplete="off" value="@form.Contact" required>
-            </p>
-            <p>
-                <label for="assisted-code">@form.CodeLabel</label>
-                <input id="assisted-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required>
-            </p>
-            <p><button type="submit" class="primary">@form.Button</button></p>
+            <FieldView Id="assisted-contact" name="contact" Label="@form.ContactLabel" autocomplete="off" value="@form.Contact" Focus="@string.IsNullOrEmpty(form.Contact)" About="@About" />
+            <FieldView Id="assisted-code" name="code" Label="@form.CodeLabel" inputmode="numeric" autocomplete="one-time-code" Error="@form.CodeError" Focus="@(!string.IsNullOrEmpty(form.Contact))" About="@About" />
+            <ButtonView Text="@form.Button" Primary="true" Submit="true" />
         </form>
     }
 </main>
@@ -29,4 +23,6 @@
     /// <summary>The page.</summary>
     [Parameter, EditorRequired]
     public AssistedDocument Document { get; set; } = default!;
+
+    private string About => Document.Answer is null ? "page-lead" : "page-answer page-lead";
 }

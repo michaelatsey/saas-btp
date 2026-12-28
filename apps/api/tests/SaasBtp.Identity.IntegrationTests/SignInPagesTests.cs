@@ -234,7 +234,7 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         Assert.Equal(HttpStatusCode.OK, suspended.Status);
         Assert.Null(suspended.Location);
         Assert.Contains(ContactSuspended, suspended.Text, StringComparison.Ordinal);
-        Assert.Contains(">Arrêter la récupération</button>", suspended.Text, StringComparison.Ordinal);
+        Assert.Contains(">Arrêter la récupération<", suspended.Text, StringComparison.Ordinal);
         Assert.Contains(suspended.Forms, form => form.Contains(KeyValuePair.Create("step", "stop")) && form.Any(field => field.Key == "ticket"));
         Assert.DoesNotContain(code.Code, suspended.Body, StringComparison.Ordinal);
         Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
@@ -724,7 +724,7 @@ public sealed partial class SignInPagesTests(SignInPagesTests.Database database)
         {
             Assert.Equal("no-store", answer.Header("Cache-Control"));
             Assert.Equal(
-                "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self'",
+                "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'",
                 answer.Header("Content-Security-Policy"));
         });
     }

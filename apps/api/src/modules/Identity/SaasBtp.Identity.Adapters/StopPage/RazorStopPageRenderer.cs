@@ -13,6 +13,7 @@ internal sealed class RazorStopPageRenderer(IServiceProvider services, ILoggerFa
 {
     private static readonly StopDocument Document = new(
         PageFrames.Frame,
+        PageTexts.Account,
         StopPageTexts.Title,
         StopPageTexts.Lead,
         StopPageScript.Path,
@@ -24,6 +25,7 @@ internal sealed class RazorStopPageRenderer(IServiceProvider services, ILoggerFa
         StopPageTexts.StopWithFactor,
         StopPageTexts.Failure,
         StopPageTexts.Retry,
+        PageTexts.Error,
         PageFrames.Message(StopPageTexts.Opening),
         [.. new[] { PageTexts.Neutral, PageTexts.Success, PageTexts.Warning, PageTexts.Destructive }.Select(status => KeyValuePair.Create(status, PageTexts.WordOf(status)))]);
 

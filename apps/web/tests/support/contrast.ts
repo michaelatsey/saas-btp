@@ -40,7 +40,11 @@ const TEXT_ON_SURFACES: Record<string, string[]> = {
   foreground: ["muted", ...STATUSES.map((status) => `${status}-subtle`)],
   "muted-foreground": ["background", "card", "popover", "muted"],
   link: ["background", "card", "popover", "muted"],
+  // The product's name above the statement.
+  brand: ["background", "card", "popover", "muted"],
   ...Object.fromEntries(STATUSES.map((status) => [status, [`${status}-subtle`]])),
+  // An error under its field, without a box.
+  destructive: ["destructive-subtle", "background", "card"],
 };
 
 // The sidebar's own boundary and focus tokens, on the sidebar.

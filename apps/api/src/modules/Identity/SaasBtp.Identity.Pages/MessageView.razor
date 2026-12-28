@@ -3,18 +3,22 @@
 {
     <div class="message @status">
         <StatusView Status="@status" Word="@Message.Word" />
-        <p role="@Role">@Message.Text</p>
+        <p id="@Id" role="@Role">@Message.Text</p>
     </div>
 }
 else
 {
-    <p role="@Role">@Message.Text</p>
+    <p id="@Id" role="@Role">@Message.Text</p>
 }
 
 @code {
     /// <summary>The text and its status.</summary>
     [Parameter, EditorRequired]
     public PageMessage Message { get; set; } = default!;
+
+    /// <summary>The text's id, for the field it is said with, or null.</summary>
+    [Parameter]
+    public string? Id { get; set; }
 
     /// <summary>The text's role, or null.</summary>
     [Parameter]

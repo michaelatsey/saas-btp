@@ -3,6 +3,7 @@ import { AccountPage } from "@/features/access-platform/account-page";
 import { ReadAgain } from "@/features/access-platform/read-again";
 import { SessionEnded } from "@/features/access-platform/session-ended";
 import { CompanyHome } from "@/features/found-company/company-home";
+import { CompanySentence } from "@/features/found-company/company-sentence";
 import { ServiceStatus } from "@/features/service-status/service-status";
 
 export default function Home() {
@@ -17,7 +18,7 @@ export default function Home() {
   );
   return (
     <PageFrame foot={<ServiceStatus />}>
-      <AccountPage>
+      <AccountPage sentence={<CompanySentence />}>
         <CompanyHome sessionEnded={sessionEnded} />
       </AccountPage>
     </PageFrame>

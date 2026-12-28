@@ -1,6 +1,6 @@
 import { type ReactNode, Suspense } from "react";
 
-import { PageTitle } from "@/components/page-layout";
+import { PageTitle } from "@/components/page-title";
 import { RefreshButton } from "@/components/refresh-button";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
@@ -15,7 +15,7 @@ async function Company({ sessionEnded }: { sessionEnded: ReactNode }) {
     // Never that they have none (BP001-AC-26).
     return (
       <>
-        <PageTitle>Vos informations n&apos;ont pas pu être lues</PageTitle>
+        <PageTitle step="Entreprise">Vos informations n&apos;ont pas pu être lues</PageTitle>
         <StatusMessage>Nous ne pouvons pas dire pour l&apos;instant si vous avez une entreprise sur Rocelis. Réessayez dans un instant.</StatusMessage>
         <RefreshButton>Réessayer</RefreshButton>
       </>
@@ -24,7 +24,7 @@ async function Company({ sessionEnded }: { sessionEnded: ReactNode }) {
   if (workspaces.length === 0) {
     return (
       <>
-        <PageTitle>Vous n&apos;avez pas encore d&apos;entreprise sur Rocelis.</PageTitle>
+        <PageTitle step="Entreprise">Vous n&apos;avez pas encore d&apos;entreprise sur Rocelis.</PageTitle>
         <p>Si votre entreprise utilise déjà Rocelis, adressez-vous à la personne qui en est responsable.</p>
       </>
     );
@@ -36,8 +36,8 @@ async function Company({ sessionEnded }: { sessionEnded: ReactNode }) {
 function OneWorkspace({ name, company }: Workspace) {
   return (
     <>
-      <PageTitle>{company ?? name}</PageTitle>
-      {company !== undefined && company !== name && <p className="text-xl font-semibold wrap-anywhere">{name}</p>}
+      <PageTitle step="Entreprise">{company ?? name}</PageTitle>
+      {company !== undefined && company !== name && <p className="font-semibold wrap-anywhere">{name}</p>}
       <p>{NEXT}</p>
     </>
   );
@@ -46,7 +46,7 @@ function OneWorkspace({ name, company }: Workspace) {
 function SeveralWorkspaces({ workspaces }: { workspaces: Workspace[] }) {
   return (
     <>
-      <PageTitle>Vos espaces de travail</PageTitle>
+      <PageTitle step="Entreprise">Vos espaces de travail</PageTitle>
       <ul className="flex flex-col divide-y divide-divider border-y border-divider">
         {workspaces.map(({ name, company }, index) => (
           <li key={index} className="py-4 wrap-anywhere">

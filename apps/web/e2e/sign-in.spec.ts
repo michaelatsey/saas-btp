@@ -105,7 +105,7 @@ test("a sign-in round trip ends signed in, in the same tab, the cookies as ADR-A
   const loginCookies: Awaited<ReturnType<typeof cookie>>[] = [];
   page.on("request", (request) => request.isNavigationRequest() && navigations.push(request.url().split("?")[0]));
   await page.goto("/");
-  await expect(state(page, "signed-out")).toContainText("Non connecté");
+  await expect(state(page, "signed-out")).toBeVisible();
   // Seen on its way to the identity host, while the transaction is open.
   await context.route(`${IDENTITY}/connect/authorize*`, async (route) => {
     loginCookies.push(await cookie(context, LOGIN));
@@ -113,7 +113,7 @@ test("a sign-in round trip ends signed in, in the same tab, the cookies as ADR-A
   });
   await signInButton(page).click();
 
-  await expect(state(page, "signed-in")).toContainText("Connecté");
+  await expect(state(page, "signed-in")).toBeVisible();
   await expect(signInButton(page)).toHaveCount(0);
   expect(page.url()).toBe(`${WEB}/`);
   expect(navigations).toEqual([
@@ -264,7 +264,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await withEndedSession(context);
       await page.goto("/");
       await expect(state(page, "ended")).toBeVisible();
-      await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+      await expect(page.locator('[data-api-status="available"]')).toBeAttached();
     },
   },
   {
@@ -274,20 +274,26 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await page.goto("/");
       await signInButton(page).click();
       await expect(state(page, "signed-in")).toBeVisible();
-      await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+      await expect(page.locator('[data-api-status="available"]')).toBeAttached();
     },
   },
 ];
 
-for (const { name, open, primary } of screens) {
-  test(`the screen ${name} meets the rules`, async ({ page, context }, testInfo) => {
+const sizes = [
+  { size: "phone", suffix: "", viewport: { width: 390, height: 844 } },
+  { size: "desktop", suffix: "-desktop", viewport: { width: 1280, height: 800 } },
+];
+
+for (const { name, open, primary, size, suffix, viewport } of screens.flatMap((screen) => sizes.map((at) => ({ ...screen, ...at })))) {
+  test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize(viewport);
     await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ available: true }) });
     await open(page, context);
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}.png`, fullPage: true });
+    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(page.locator(".bg-primary")).toHaveText(primary);
+    await expect(page.locator('[data-slot="button"].bg-primary, a.bg-primary')).toHaveText(primary);
     expect(await ruleDefects(page)).toEqual([]);
     for (const control of await interactive(page).all()) {
       await control.focus();

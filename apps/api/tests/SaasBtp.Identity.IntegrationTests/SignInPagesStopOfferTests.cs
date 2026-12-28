@@ -35,7 +35,7 @@ public sealed partial class SignInPagesTests
         Assert.Equal((HttpStatusCode.OK, null), (refused.Status, refused.Location));
         Assert.Contains("<title>Récupération déjà effectuée</title>", refused.Text, StringComparison.Ordinal);
         Assert.Contains(TookEffect, refused.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(">Arrêter la récupération</button>", refused.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(">Arrêter la récupération<", refused.Text, StringComparison.Ordinal);
         Assert.Equal(["false|0"], await run.ChallengeAsync(p1));
         Assert.Equal(authorizations, await run.CountAsync("select count(*) from identity.authorizations"));
     }

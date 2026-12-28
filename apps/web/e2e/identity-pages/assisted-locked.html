@@ -5,14 +5,24 @@
     <link rel="icon" href="/favicon.ico" type="image/svg&#x2B;xml" />
     <link rel="stylesheet" href="/pages.css" />
     </head>
-<body><div class="page"><header class="brand"><p class="product">Rocelis</p>
-    <p class="statement">Suivez vos chantiers au m&#xEA;me endroit : contr&#xF4;les s&#xE9;curit&#xE9;, non-conformit&#xE9;s et actions &#xE0; mener.</p></header>
-<main><h1>R&#xE9;cup&#xE9;ration assist&#xE9;e</h1><div class="message warning"><span class="status" data-status="warning"><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 21h20z"></path>
+<body><header class="header"><div class="content"><p class="product"><svg class="mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="1" y="11" width="4" height="8" rx="1"></rect>
+                <rect x="8" y="6" width="4" height="13" rx="1"></rect>
+                <rect class="accent" x="15" y="1" width="4" height="18" rx="1"></rect></svg>
+            Rocelis</p></div></header>
+<div class="page"><div class="columns"><aside class="statement"><div class="claim"><p class="claim-name">Rocelis</p>
+        <p class="claim-title">Le suivi des constats de s&#xE9;curit&#xE9; sur vos chantiers.</p>
+        <p>Cr&#xE9;ez votre entreprise pour centraliser les contr&#xF4;les, les non-conformit&#xE9;s et les actions &#xE0; mener, chantier par chantier.</p></div>
+    <ul class="points"><li><p class="point">Constats de s&#xE9;curit&#xE9;</p>
+                <p>Relevez chaque &#xE9;cart constat&#xE9; sur le terrain.</p></li><li><p class="point">Actions correctives</p>
+                <p>Suivez leur traitement jusqu&#x27;&#xE0; leur cl&#xF4;ture.</p></li><li><p class="point">Par chantier</p>
+                <p>Le suivi de chaque site, une vue d&#x27;ensemble pour l&#x27;entreprise.</p></li></ul></aside>
+<main><div class="heading"><p class="step">Votre compte</p>
+    <h1 tabindex="-1">R&#xE9;cup&#xE9;ration assist&#xE9;e</h1></div><div class="message warning"><span class="status" data-status="warning"><svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 21h20z"></path>
                 <path d="M12 10v5M12 18v.01"></path></svg>
     Attention</span>
-        <p role="status">Trop de codes incorrects. R&#xE9;essayez apr&#xE8;s le 11/01/2027 &#xE0; 11:00 GMT.</p></div><p>Vous avez demand&#xE9; &#xE0; l&#x27;op&#xE9;rateur de r&#xE9;cup&#xE9;rer votre compte avec un nouveau contact. Saisissez ce nouveau contact et le code qu&#x27;il a re&#xE7;u. Ne donnez ce code &#xE0; personne, pas m&#xEA;me &#xE0; l&#x27;op&#xE9;rateur.</p>
-        <form method="post" action="/assisted"><p><label for="assisted-contact">Nouveau contact : t&#xE9;l&#xE9;phone mobile ou adresse e-mail</label>
-                <input id="assisted-contact" name="contact" type="text" autocomplete="off" value="awa@example.ci" required /></p>
-            <p><label for="assisted-code">Code re&#xE7;u</label>
-                <input id="assisted-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required></p>
-            <p><button type="submit" class="primary">Valider</button></p></form></main></div></body></html>
+        <p id="page-answer" role="status">Trop de codes incorrects. R&#xE9;essayez apr&#xE8;s le 11/01/2027 &#xE0; 11:00 GMT.</p></div><p id="page-lead">Vous avez demand&#xE9; &#xE0; l&#x27;op&#xE9;rateur de r&#xE9;cup&#xE9;rer votre compte avec un nouveau contact. Saisissez ce nouveau contact et le code qu&#x27;il a re&#xE7;u. Ne donnez ce code &#xE0; personne, pas m&#xEA;me &#xE0; l&#x27;op&#xE9;rateur.</p>
+        <form method="post" action="/assisted"><div class="field"><label for="assisted-contact">Nouveau contact : t&#xE9;l&#xE9;phone mobile ou adresse e-mail</label>
+    <input id="assisted-contact" type="text" name="contact" autocomplete="off" value="awa@example.ci" required aria-describedby="page-answer page-lead" /></div>
+            <div class="field"><label for="assisted-code">Code re&#xE7;u</label>
+    <input id="assisted-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus aria-describedby="page-answer page-lead" /></div>
+            <button type="submit" class="primary">Valider<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></button></form></main></div></div></body></html>

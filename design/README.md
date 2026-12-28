@@ -1,7 +1,9 @@
 # design/
 
 How the product's screens look, and the rules they follow (ADR-ARCH-063). Screens are built from
-shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made mock-up.
+shadcn/ui components on Tailwind CSS, and the identity host's pages from Razor components. A design may be
+approved on a mock-up, which stays out of the repository: the issue that delivers it holds its values, and
+this directory and the code are then the only sources (ADR-ARCH-092 decision 6).
 
 | Path | What it holds |
 |------|---------------|
@@ -13,12 +15,13 @@ shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made m
 - It is used by the web application (`apps/web`), the field application (`apps/mobile`) and the identity
   host's pages (`apps/api`), whose stylesheet, `PageStylesheet`, is a second written copy of the values,
   held to `registry.json` by a test: change it with `registry.json` (ADR-ARCH-091).
-- The colours are the Rocelis brand's, in light and dark. The item's `meta` lists what is still
-  provisional (the fonts, the radius, `chart-2` to `chart-5`), says why the colours differ from what
+- The colours and the fonts are those of the design the maintainer approved on 2026-12-28 (#572), in light
+  and dark. The item's `meta` lists what is still
+  provisional (the monospace font, the radius, the chart colours), says why the colours differ from what
   the shadcn CLI generated, and records in `hex` the hexadecimal value of each colour, which its
   `oklch()` value must give back exactly (`apps/web/tests/theme/brand-values.test.ts`).
 - A token is named for its use, not for the brand's own name of the colour: shadcn's `accent` is the
-  surface behind a hovered item, and the brand's gold is `brand`. When to use `brand`, `link`,
+  surface behind a hovered item, and the product's gold is `brand`. When to use `brand`, `link`,
   `divider`, `info` and the `-subtle` surfaces: `field-interface-rules.md`, "The colours and their use".
 - To change a value: edit `registry.json`, `meta.hex` included, then install it into the web
   application and commit both:
@@ -36,8 +39,41 @@ shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made m
   (`apps/web/tests/theme/contrast.test.ts`).
 - The field application, `apps/mobile`, needs no install step: it imports `registry.json` at build
   time and converts its values (`apps/mobile/src/theme/theme.ts`), so a change to a colour or to the
-  radius reaches it at its next build; a font change fails `apps/mobile/tests/theme.test.ts`, which
-  also checks the converted pairs, until the application draws it.
+  radius reaches it at its next build. It draws the system font in place of the item's two fonts until its
+  screens are redrawn (#559): `apps/mobile/tests/theme.test.ts` names the stacks it replaces, fails on any
+  other, and checks the converted pairs.
+
+## The fonts
+
+DM Sans draws the text and Instrument Sans the headings. The item names them, before the system's fonts;
+each host serves the files from its own origin (ADR-ARCH-092 decision 2).
+
+| Font | Package and version | File | Licence |
+|------|---------------------|------|---------|
+| DM Sans | `@fontsource-variable/dm-sans` 6.0.0 | `dm-sans-latin-wght-normal.woff2`, kept as `dm-sans.woff2` | OFL-1.1 |
+| Instrument Sans | `@fontsource-variable/instrument-sans` 6.0.0 | `instrument-sans-latin-wght-normal.woff2`, kept as `instrument-sans.woff2` | OFL-1.1 |
+
+- The files are in `apps/web/src/components/fonts/` and in
+  `apps/api/src/modules/Identity/SaasBtp.Identity.Features/PageAssets/Fonts/`, each with its licence's text.
+  `apps/web/tests/theme/fonts.test.ts` and `PageFontsTests` hold the two copies.
+- To replace a font, change both copies, and give the identity host's file a new path (`PageFonts`,
+  `PageStylesheet`): a browser keeps the former one for a week.
+
+## The layout of the sign-in and first pages
+
+The web application's pages and the identity host's have one layout, in the same words
+(`apps/web/src/components/page-layout.tsx`; `PageView` and `PageStylesheet`).
+`apps/web/e2e/hosts-alike.spec.ts` opens both, and compares each shared part's place, size and look.
+
+- **Header**: 64px high, a `divider` line under it, the three-bar mark (the third bar in `brand`) and the
+  product's name in the heading font, aligned with the content.
+- **Content**: at most 1024px wide, centred, with 40px margins from 64rem and 20px below.
+- **From 64rem**: the statement, then the step, 384px wide, 64px apart, a `divider` line on the statement's
+  right edge; the step is centred in height. **Below 64rem**: the step alone, at the top.
+- **Type**: the page's title 32px, 28px below 64rem, semibold, spaced -0.02em; the statement's 34px, -0.025em.
+- **The step**: a short word above the title that says where the person is; the primary button as wide as the
+  step, ending with an arrow; a secondary one on `card` with a `border` edge; an error under its field, with
+  its icon, its word and a `destructive` edge. On arrival the focus is on the field, or on the title.
 
 ## Components
 

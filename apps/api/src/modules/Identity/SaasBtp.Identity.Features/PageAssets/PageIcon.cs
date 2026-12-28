@@ -18,8 +18,8 @@ internal static class PageIcon
     /// <summary>The icon.</summary>
     internal const string Text = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#f7f0e4"/>
-  <path fill="#1e140e" fill-rule="evenodd" d="M9 7h8.5a6.5 6.5 0 0 1 2.6 12.46L25 25h-5.2l-4.3-5h-2v5H9zM13.5 11v5h4a2.5 2.5 0 0 0 0-5z"/>
+  <rect width="32" height="32" rx="6" fill="#f6f5f2"/>
+  <path fill="#1b2430" fill-rule="evenodd" d="M9 7h8.5a6.5 6.5 0 0 1 2.6 12.46L25 25h-5.2l-4.3-5h-2v5H9zM13.5 11v5h4a2.5 2.5 0 0 0 0-5z"/>
 </svg>
 
 """;

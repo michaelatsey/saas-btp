@@ -4,7 +4,11 @@ import { blend, formatHex, parse, wcagContrast } from "culori";
 // The measurements of the field interface rules (design/field-interface-rules.md) on a rendered
 // page. Each returns the defects it finds; an empty list means the page meets the rule.
 
-const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [role="button"], [tabindex]:not([tabindex="-1"])';
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
+/** What Base UI lays over the page while a modal menu is open: a press anywhere behind it, on the menu's trigger too, does one thing, closing it. */
+const BACKDROP = '[role="presentation"][data-base-ui-inert]:not([inert])';
+/** What a person can act on now: every control, or the items of an open modal menu. */
+const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), [role="menu"] :is(${CONTROLS})`;
 
 /** A colour as its hex value, composed over the layers under it (bottom first). */
 export function compose(colour: string, under: string[] = []): string {
@@ -114,48 +118,157 @@ export async function clippedText(page: Page): Promise<string[]> {
   });
 }
 
-/** Targets under 48x48 or closer than 8px to another target. */
+/** Where a finger is expected: a screen under 64rem wide, or a coarse pointer (rule 1). */
+const TOUCH = "(width < 64rem), (pointer: coarse)";
+
+/**
+ * What answers the finger, not the box drawn (rule 1): from a control's centre, how far up, down, left and
+ * right a point still gives the control, or the label that gives it the focus. Where a finger is expected
+ * (TOUCH) that area is at least 48x48 and 8px away from any other; with a fine pointer it is at least
+ * 24x24 (WCAG 2.2 SC 2.5.8). Every rendered control is measured, brought on the screen if it is not there:
+ * one that answers nowhere is a defect. Two are left out, which take no press of their own: a control of an `inert`
+ * part, and the page behind a modal menu, measured without it (INTERACTIVE). One that is `disabled` is measured by
+ * its box, since the browser gives no point to some of them.
+ */
 export async function targetSizes(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
-  return page.evaluate((selector) => {
-    const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
-    const targets = Array.from(document.querySelectorAll<HTMLElement>(selector))
-      .filter((el) => h.rendered(el))
-      .map((el) => ({ name: el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName, rect: el.getBoundingClientRect() }));
-    const out: string[] = [];
-    for (const t of targets) {
-      if (t.rect.width < 48 || t.rect.height < 48) out.push(`target under 48x48: ${t.name} (${t.rect.width}x${t.rect.height})`);
-    }
-    for (let i = 0; i < targets.length; i++) {
-      for (let j = i + 1; j < targets.length; j++) {
-        const a = targets[i].rect;
-        const b = targets[j].rect;
-        const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
-        const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
-        if (Math.hypot(dx, dy) < 8) out.push(`targets closer than 8px: ${targets[i].name} / ${targets[j].name}`);
+  return page.evaluate(
+    ({ selector, touch }) => {
+      const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
+      const [least, apart] = matchMedia(touch).matches ? [48, 8] : [24, 0];
+      // Half a pixel is a rounding of the browser's, not a size.
+      const ROUNDING = 0.5;
+      const FAR = 2000;
+      const answers = (el: HTMLElement, x: number, y: number) => {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit) return false;
+        if (el.contains(hit)) return true;
+        // Between the control and what is hit, another control takes the press.
+        if (hit.closest(selector)) return false;
+        return hit.closest("label")?.control === el;
+      };
+      /** How many pixels in a row answer for `el`, after the one of its centre, in one direction. */
+      const reach = (el: HTMLElement, x: number, y: number, dx: number, dy: number) => {
+        let pixels = 0;
+        while (pixels < FAR && answers(el, x + dx * (pixels + 1), y + dy * (pixels + 1))) pixels += 1;
+        return pixels;
+      };
+
+      const out: string[] = [];
+      const targets = Array.from(document.querySelectorAll<HTMLElement>(selector))
+        .filter((el) => h.rendered(el) && !el.closest("[inert]"))
+        .map((el) => ({ el, name: el.textContent?.trim() || el.getAttribute("aria-label") || el.id || el.tagName, box: el.getBoundingClientRect() }));
+      // Every area in the coordinates of one scroll position, whatever was scrolled to measure it.
+      const scrolled = new Map<Element, [number, number]>();
+      for (const { el } of targets) {
+        for (let node: Element | null = el; node; node = node.parentElement) scrolled.set(node, [node.scrollLeft, node.scrollTop]);
       }
-    }
-    return out;
-  }, INTERACTIVE);
+      const areas = targets.map(({ el, name, box }) => {
+        if (el.matches(":disabled")) return { name, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        const now = el.getBoundingClientRect();
+        // The browser answers by whole pixels.
+        const [x, y] = [Math.floor(now.left + now.width / 2), Math.floor(now.top + now.height / 2)];
+        if (!answers(el, x, y)) {
+          out.push(`target that does not answer: ${name}`);
+          return undefined;
+        }
+        const [left, right, top, bottom] = [reach(el, x, y, -1, 0), reach(el, x, y, 1, 0), reach(el, x, y, 0, -1), reach(el, x, y, 0, 1)];
+        // A drawing between two pixels touches one more: its area begins and ends as far into a pixel as it does.
+        const into = (edge: number) => Math.round((edge - Math.floor(edge)) * 100) / 100;
+        const [dx, dy] = [box.left - now.left, box.top - now.top];
+        return {
+          name,
+          left: x - left + into(now.left) + dx,
+          right: x + right + (into(now.right) || 1) + dx,
+          top: y - top + into(now.top) + dy,
+          bottom: y + bottom + (into(now.bottom) || 1) + dy,
+        };
+      });
+      for (const [node, [left, top]] of scrolled) node.scrollTo({ left, top, behavior: "instant" });
+
+      const measured = areas.filter((area) => area !== undefined);
+      for (const { name, left, right, top, bottom } of measured) {
+        const [width, height] = [right - left, bottom - top];
+        if (width < least - ROUNDING || height < least - ROUNDING) {
+          out.push(`target under ${least}x${least}: ${name} (${width.toFixed(1)}x${height.toFixed(1)})`);
+        }
+      }
+      for (const [i, a] of measured.entries()) {
+        for (const b of measured.slice(i + 1)) {
+          const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
+          const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
+          if (Math.hypot(dx, dy) < apart - ROUNDING) out.push(`targets closer than ${apart}px: ${a.name} / ${b.name}`);
+        }
+      }
+      return out;
+    },
+    { selector: INTERACTIVE, touch: TOUCH },
+  );
 }
 
-/** Inputs below 16px, and any text below 14px. */
+/** A field's text below 16px on a screen under 64rem wide, where a phone's browser zooms on it; any text below 14px (rule 4). */
 export async function textSizes(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
   return page.evaluate(() => {
     const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
     const out: string[] = [];
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>("input, select, textarea"))) {
+    const least = matchMedia("(width < 64rem)").matches ? 16 : 14;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("input:not([type=hidden]), select, textarea"))) {
       const size = parseFloat(getComputedStyle(el).fontSize);
-      if (size < 16) out.push(`input text under 16px: ${el.outerHTML.slice(0, 80)} (${size}px)`);
+      if (size < least) out.push(`input text under ${least}px: ${el.outerHTML.slice(0, 80)} (${size}px)`);
     }
     for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
       if (!h.ownText(el) || !h.rendered(el) || h.visuallyHidden(el)) continue;
       const size = parseFloat(getComputedStyle(el).fontSize);
       if (size < 14) out.push(`text under 14px: ${el.textContent?.trim()} (${size}px)`);
     }
+    return out;
+  });
+}
+
+/** Lines of more than 75 characters, as the browser broke them (rule 8). */
+export async function lineLengths(page: Page): Promise<string[]> {
+  await settled(page);
+  await withHelpers(page);
+  return page.evaluate(() => {
+    const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
+    const out: string[] = [];
+    const longest = (text: string) => {
+      const line = text.replace(/\s+/g, " ").trim();
+      if (line.length > 75) out.push(`line over 75 characters: ${line} (${line.length})`);
+    };
+    // A line goes on through what is inline in its block: a word in bold does not begin another.
+    const blockOf = (el: Element) => {
+      let block = el;
+      while (block.parentElement && getComputedStyle(block).display === "inline") block = block.parentElement;
+      return block;
+    };
+    const range = document.createRange();
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let [line, bottom, block]: [string, number, Element | undefined] = ["", -Infinity, undefined];
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      const el = node.parentElement!;
+      const text = node.textContent ?? "";
+      if (!text.trim() || !h.rendered(el) || h.visuallyHidden(el)) continue;
+      const own = blockOf(el);
+      for (let i = 0; i < text.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getBoundingClientRect();
+        // A character starts a line when it is drawn wholly under the one before, or in another block.
+        if (own !== block || (rect.height && rect.top >= bottom - 1)) {
+          longest(line);
+          [line, bottom, block] = ["", -Infinity, own];
+        }
+        if (rect.height) bottom = rect.bottom;
+        line += text[i];
+      }
+    }
+    longest(line);
     return out;
   });
 }

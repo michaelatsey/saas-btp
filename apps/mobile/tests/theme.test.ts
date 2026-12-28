@@ -55,18 +55,20 @@ describe("the theme comes from the registry item", () => {
     expect(() => checkFonts({ "font-heading": "ui-monospace, monospace" })).toThrow(/font-heading is not the stack/);
     expect(() => checkFonts({ "font-serif": "ui-serif, serif" })).toThrow(/font role the application does not draw/);
     // A change to a fallback family only, or one family added or removed, fails too.
-    expect(() => checkFonts({ "font-sans": "ui-sans-serif, Inter, sans-serif" })).toThrow(/font-sans is not the stack/);
+    expect(() => checkFonts({ "font-sans": "DM Sans, ui-sans-serif, Inter, sans-serif" })).toThrow(/font-sans is not the stack/);
     expect(() => checkFonts({ "font-mono": "ui-monospace, SFMono-Regular, Menlo, Fira Code, monospace" })).toThrow(/font-mono is not the stack/);
-    expect(() => checkFonts({ "font-heading": "ui-sans-serif, system-ui" })).toThrow(/font-heading is not the stack/);
-    expect(() => checkFonts({ "font-sans": "ui-sans-serif, system-ui, sans-serif, Inter" })).toThrow(/font-sans is not the stack/);
+    expect(() => checkFonts({ "font-heading": "Instrument Sans, ui-sans-serif, system-ui" })).toThrow(/font-heading is not the stack/);
+    expect(() => checkFonts({ "font-sans": "DM Sans, ui-sans-serif, system-ui, sans-serif, Inter" })).toThrow(/font-sans is not the stack/);
     // Quotes and spaces around a family are not a change.
-    expect(() => checkFonts({ "font-sans": " 'ui-sans-serif' ,system-ui,  \"sans-serif\"" })).not.toThrow();
+    expect(() => checkFonts({ "font-sans": " 'DM Sans' ,ui-sans-serif,system-ui,  \"sans-serif\"" })).not.toThrow();
     const missing = structuredClone(item);
     delete missing.cssVars.dark.success;
     expect(() => buildThemes(missing)).toThrow(/dark.success is missing/);
   });
 
-  it("keeps the item's fonts as the platform's system font", () => {
+  // The item names the design's fonts, which the web application and the identity host draw (ADR-ARCH-092).
+  // This application draws both in the platform's system font until issue #559 gives it their files.
+  it("knows the item's fonts, drawn here in the platform's system font", () => {
     expect(() => checkFonts(item.cssVars.theme)).not.toThrow();
   });
 });

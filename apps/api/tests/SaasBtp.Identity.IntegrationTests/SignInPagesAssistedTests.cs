@@ -27,7 +27,7 @@ public sealed partial class SignInPagesTests
 
         Assert.Null(answer.Location);
         Assert.Contains(ContactSuspended, answer.Text, StringComparison.Ordinal);
-        Assert.Contains(">Arrêter la récupération</button>", answer.Text, StringComparison.Ordinal);
+        Assert.Contains(">Arrêter la récupération<", answer.Text, StringComparison.Ordinal);
         Assert.Contains(answer.Forms, form => form.Contains(KeyValuePair.Create("step", "stop")) && form.Any(field => field.Key == "ticket"));
         Assert.All(["Le code est incorrect", "Le code a expiré", "Trop de codes incorrects"], text => Assert.DoesNotContain(text, answer.Text, StringComparison.Ordinal));
         Assert.Equal(0, await CountAsync(run, "select count(*) from identity.authorizations where subject = @id::text and status = 'valid'", account));

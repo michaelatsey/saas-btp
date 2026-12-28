@@ -1,0 +1,20 @@
+/*
+ * The fonts the theme names (design/registry.json), from this application's own origin. Their files,
+ * their origin and their licence: design/README.md. The text is drawn in the system's font until they
+ * are there, and stays in it when they do not come.
+ */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("./dm-sans.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./instrument-sans.woff2") format("woff2");
+}

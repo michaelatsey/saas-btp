@@ -48,7 +48,9 @@ public sealed partial class PageStylesheetTests
         var declared = Variables(Light).Select(variable => variable.Key).ToHashSet(StringComparer.Ordinal);
 
         Assert.Equal([], LiteralColours(rest));
-        Assert.DoesNotMatch(@"url\(|@import|--[a-z0-9-]+\s*:", rest);
+        Assert.DoesNotMatch(@"@import|--[a-z0-9-]+\s*:", rest);
+        // The two fonts are all it loads, from this host.
+        Assert.Equal([$"\"{PageFonts.TextPath}\"", $"\"{PageFonts.HeadingPath}\""], Url().Matches(rest).Select(match => match.Groups[1].Value));
         var used = Used().Matches(rest).Select(match => match.Groups[1].Value).ToList();
         Assert.NotEmpty(used);
         Assert.All(used, name => Assert.Contains(name, declared));
@@ -121,6 +123,9 @@ public sealed partial class PageStylesheetTests
 
     [GeneratedRegex(@"\A--([a-z0-9-]+):\s*([^;]+)\z")]
     private static partial Regex Variable();
+
+    [GeneratedRegex(@"url\(([^)]*)\)?", RegexOptions.IgnoreCase)]
+    private static partial Regex Url();
 
     [GeneratedRegex(@"var\(--([a-z0-9-]+)\)")]
     private static partial Regex Used();

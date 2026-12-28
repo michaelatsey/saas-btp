@@ -9,7 +9,7 @@
     <ChildContent>
 <main id="stop-page" data-failure="@Document.Failure">
     <div id="stop-intro" hidden>
-        <h1 id="stop-heading">@Document.Title</h1>
+        <HeadingView Step="@Document.Step" Title="@Document.Title" Id="stop-heading" />
         <p id="stop-lead">@Document.Lead</p>
     </div>
     <div id="stop-message" class="message @Document.Opening.Status">
@@ -17,25 +17,19 @@
         {
             <StatusView Status="@status.Key" Word="@status.Value" Hidden="@(status.Key != Document.Opening.Status)" />
         }
-        <p id="stop-status" role="status">@Document.Opening.Text</p>
+        <p id="stop-status" role="status" tabindex="-1">@Document.Opening.Text</p>
     </div>
-    <p id="stop-retry" hidden><button type="button" class="primary">@Document.Retry</button></p>
+    <p id="stop-retry" hidden><ButtonView Text="@Document.Retry" Primary="true" /></p>
     <div id="stop-forms" hidden>
-        <p><button type="button" id="stop-send" class="secondary">@Document.SendCode</button></p>
+        <ButtonView Text="@Document.SendCode" Id="stop-send" />
         <form id="stop-code-form">
-            <p>
-                <label for="stop-code">@Document.CodeLabel</label>
-                <input id="stop-code" type="text" inputmode="numeric" autocomplete="one-time-code" required>
-            </p>
-            <p><button type="submit" class="primary">@Document.Stop</button></p>
+            <FieldView Id="stop-code" Label="@Document.CodeLabel" inputmode="numeric" autocomplete="one-time-code" ScriptedWord="@Document.ErrorWord" />
+            <ButtonView Text="@Document.Stop" Primary="true" Submit="true" />
         </form>
         <form id="stop-factor-form" hidden>
             <p>@Document.FactorLead</p>
-            <p>
-                <label for="stop-factor-code">@Document.FactorLabel</label>
-                <input id="stop-factor-code" type="text" inputmode="numeric" autocomplete="off" required>
-            </p>
-            <p><button type="submit" class="secondary">@Document.StopWithFactor</button></p>
+            <FieldView Id="stop-factor-code" Label="@Document.FactorLabel" inputmode="numeric" autocomplete="off" ScriptedWord="@Document.ErrorWord" />
+            <ButtonView Text="@Document.StopWithFactor" Submit="true" />
         </form>
     </div>
 </main>

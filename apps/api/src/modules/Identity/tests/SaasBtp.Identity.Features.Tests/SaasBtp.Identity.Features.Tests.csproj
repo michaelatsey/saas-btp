@@ -35,6 +35,8 @@
           CopyToOutputDirectory="PreserveNewest" />
     <!-- The product's theme, which the pages' stylesheet and icon copy (ADR-ARCH-091). -->
     <None Include="../../../../../../../design/registry.json" Link="registry.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The web application's copy of the fonts, the same files as the module's (ADR-ARCH-092). -->
+    <None Include="../../../../../../web/src/components/fonts/*.woff2" LinkBase="web-fonts" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
