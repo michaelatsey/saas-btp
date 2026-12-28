@@ -10,6 +10,9 @@ shadcn/ui components on Tailwind CSS; there is no design tool and no hand-made m
 
 ## The theme
 
+- It is used by the web application (`apps/web`), the field application (`apps/mobile`) and the identity
+  host's pages (`apps/api`), whose stylesheet, `PageStylesheet`, is a second written copy of the values,
+  held to `registry.json` by a test: change it with `registry.json` (ADR-ARCH-091).
 - The colours are the Rocelis brand's, in light and dark. The item's `meta` lists what is still
   provisional (the fonts, the radius, `chart-2` to `chart-5`), says why the colours differ from what
   the shadcn CLI generated, and records in `hex` the hexadecimal value of each colour, which its

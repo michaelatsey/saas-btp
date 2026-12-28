@@ -24,8 +24,9 @@ const privateKey = (process.env.E2E_CLIENT_PRIVATE_KEY ??= generateKeyPairSync("
   format: "pem",
 }) as string);
 const publicKey = createPublicKey(privateKey).export({ type: "spki", format: "pem" }) as string;
-// The BFF's session database (ADR-ARCH-064), a fresh file for each run.
-const sessions = join(mkdtempSync(join(tmpdir(), "saas-btp-web-e2e-")), "sessions.db");
+// The BFF's session database (ADR-ARCH-064), a fresh file for each run, whose path the test workers
+// inherit too: a test makes it unreadable (e2e/company.spec.ts).
+const sessions = (process.env.E2E_SESSION_DATABASE_PATH ??= join(mkdtempSync(join(tmpdir(), "saas-btp-web-e2e-")), "sessions.db"));
 
 export default defineConfig({
   testDir: "e2e",

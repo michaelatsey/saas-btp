@@ -25,7 +25,7 @@ async function violations(file: string, code: string, linter = eslint): Promise<
 
 const importing = (specifier: string) => `import "${specifier}";`;
 
-const CARD = "@/features/service-status/service-status-card";
+const CARD = "@/features/service-status/service-status";
 
 describe("an import that crosses a boundary is refused", () => {
   it.each([
@@ -67,8 +67,8 @@ describe("an import that crosses a boundary is refused", () => {
     // The same function as eslint.config.mjs, given a second feature.
     const two = new ESLint({ cwd: WEB, overrideConfig: [resolved, ...importBoundaries(["service-status", "other"])] });
     expect(await violations("src/features/other/x.tsx", importing(CARD), two)).toEqual([PATHS]);
-    expect(await violations("src/features/other/x.tsx", importing("../service-status/service-status-card"), two)).toEqual([PATHS]);
-    expect(await violations("src/features/service-status/x.tsx", importing("./service-status-card"), two)).toEqual([]);
+    expect(await violations("src/features/other/x.tsx", importing("../service-status/service-status"), two)).toEqual([PATHS]);
+    expect(await violations("src/features/service-status/x.tsx", importing("./service-status"), two)).toEqual([]);
   });
 
   it.each([
@@ -138,7 +138,7 @@ describe("an import within the boundaries is accepted", () => {
     ["src/app/layout.tsx", "./globals.css"],
     ["src/app/x/route.ts", "@/server/session"],
     ["src/app/x/route.ts", "@/lib/product"],
-    ["src/features/service-status/x.tsx", "./recheck-button"],
+    ["src/features/service-status/x.tsx", "./api-status"],
     ["src/features/service-status/x.tsx", "@/components/ui/card"],
     ["src/features/service-status/x.tsx", "@/lib/product"],
     ["src/features/service-status/x.tsx", "@/server/data/service-status"],

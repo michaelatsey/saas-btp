@@ -15,16 +15,19 @@ const json = (status, body, headers = {}) => ({ status, headers: { "content-type
 const oauthError = (status, error, id) => json(status, { error, ...(id && { error_uri: ERRORS + id }) });
 
 /**
- * @param {{ origin: string, publicKey: string, redirectUri: string, now?: () => number, leewayMs?: number }} options
+ * @param {{ origin: string, publicKey: string, redirectUri: string, now?: () => number, leewayMs?: number, person?: () => string, tokenSeconds?: () => number }} options
  *   `origin`: the host's own; its issuer is the origin with a trailing slash. `publicKey`: SPKI PEM.
+ *   `person`: who signs in now, kept with the session; `tokenSeconds`: how long the next access tokens last.
  */
-export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = Date.now, leewayMs = 0 }) {
+export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = Date.now, leewayMs = 0, person: whoSignsIn = () => "person", tokenSeconds = () => 600 }) {
   const issuer = `${origin}/`;
   const key = createPublicKey(publicKey);
   const codes = new Map();
   const refreshTokens = new Map();
   const accessTokens = new Map();
   const ended = new Set();
+  /** Who signed in, by session. */
+  const people = new Map();
   const jtis = new Set();
   /** Every request the token endpoint answered normally. @type {{ grant: string | null, scope: string | null, status: number }[]} */
   const tokenRequests = [];
@@ -63,10 +66,10 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
   function issue(sid, audience, scope) {
     const access = random(`access-${audience}`);
     const refresh = random("refresh");
-    accessTokens.set(access, { audience, sid, expiresAt: now() + 600_000 });
+    accessTokens.set(access, { audience, sid, expiresAt: now() + tokenSeconds() * 1000 });
     refreshTokens.set(refresh, { sid, usedAt: undefined });
     issued.push(access, refresh);
-    return json(200, { access_token: access, token_type: "Bearer", expires_in: 600, refresh_token: refresh, ...(scope && { scope }) });
+    return json(200, { access_token: access, token_type: "Bearer", expires_in: tokenSeconds(), refresh_token: refresh, ...(scope && { scope }) });
   }
 
   function token(form) {
@@ -77,7 +80,9 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
       codes.delete(form.get("code"));
       const challenge = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
       if (!code || code.challenge !== challenge || form.get("redirect_uri") !== redirectUri) return oauthError(400, "invalid_grant");
-      return issue(random("sid"), "api", grantedScope ?? code.scope);
+      const sid = random("sid");
+      people.set(sid, code.person);
+      return issue(sid, "api", grantedScope ?? code.scope);
     }
     if (form.get("grant_type") === "refresh_token") {
       const row = refreshTokens.get(form.get("refresh_token"));
@@ -108,7 +113,7 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     if (!valid) return { status: 400, headers: { "content-type": "text/plain" }, body: "error:invalid_request" };
     const code = random("code");
     issued.push(code);
-    codes.set(code, { challenge: p.get("code_challenge"), scope: p.get("scope") });
+    codes.set(code, { challenge: p.get("code_challenge"), scope: p.get("scope"), person: whoSignsIn() });
     const back = new URL(redirectUri);
     back.search = new URLSearchParams({ code, state: p.get("state"), iss: issuer }).toString();
     return { status: 302, headers: { location: back.href }, body: "" };
@@ -190,6 +195,8 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
     /** The scope the next exchanges say they granted; null for the one requested. */
     grant: (scope) => void (grantedScope = scope),
     endSessions: () => refreshTokens.forEach((row) => ended.add(row.sid)),
+    /** Who sends a request to the API, or undefined when the API refuses its token. @param {Headers} headers @returns {string | undefined} */
+    apiCaller: (headers) => people.get(caller(headers, "api")),
     sessionsEnded: () => ended.size,
     maxInFlight: () => maxInFlight,
     /** @returns {typeof fetch} */

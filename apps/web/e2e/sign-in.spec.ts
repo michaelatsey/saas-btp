@@ -12,6 +12,8 @@ import { focusIndicatorRatio, interactive } from "./rules";
 const WEB = "http://127.0.0.1:3100";
 const IDENTITY = "http://localhost:4010";
 const STUB = "http://127.0.0.1:4010";
+/** The message shown: an element that announces one is there before it, empty. */
+const status = (page: Page) => page.getByRole("status").filter({ hasText: /\S/ });
 const NO_CONNECTION = "La connexion à votre compte demande du réseau. Réessayez une fois connecté.";
 const LOGIN = "__Host-Http-login";
 const SESSION = "__Host-Http-session";
@@ -52,7 +54,7 @@ for (const { name, path, ended } of entries) {
     await expect(page.locator('a[href*="sign-in"]')).toHaveCount(0);
     await signInButton(page).click();
 
-    await expect(page.getByRole("status")).toHaveText(NO_CONNECTION);
+    await expect(status(page)).toHaveText(NO_CONNECTION);
     await expect(signInButton(page)).toHaveAttribute("aria-busy", "false");
     expect(requests).toEqual([]);
     expect(opened).toEqual([]);
@@ -65,7 +67,7 @@ test("BP002_AC_07_a_browser_that_says_online_but_reaches_nothing_gets_the_same_t
   await page.goto("/sign-in");
   await page.route("**/bff/sign-in", (route) => route.abort("internetdisconnected"));
   await signInButton(page).click();
-  await expect(page.getByRole("status")).toHaveText(NO_CONNECTION);
+  await expect(status(page)).toHaveText(NO_CONNECTION);
   expect(page.url()).toBe(`${WEB}/sign-in`);
 });
 
@@ -84,10 +86,10 @@ test("BP002_AC_07_an_answer_past_the_limit_opens_no_page", async ({ page }) => {
   await signInButton(page).click();
   await received;
   await page.clock.fastForward(10_001);
-  await expect(page.getByRole("status")).toHaveText(NO_CONNECTION);
+  await expect(status(page)).toHaveText(NO_CONNECTION);
   answer();
   await page.clock.fastForward(5000);
-  await expect(page.getByRole("status")).toHaveText(NO_CONNECTION);
+  await expect(status(page)).toHaveText(NO_CONNECTION);
   expect(page.url()).toBe(`${WEB}/sign-in`);
 });
 
@@ -95,7 +97,7 @@ test("a server that cannot start the sign-in is told apart from no connection", 
   await page.goto("/sign-in");
   await page.route("**/bff/sign-in", (route) => route.fulfill({ status: 500 }));
   await signInButton(page).click();
-  await expect(page.getByRole("status")).toHaveText("La connexion n'a pas pu commencer. Réessayez dans un instant.");
+  await expect(status(page)).toHaveText("La connexion n'a pas pu commencer. Réessayez dans un instant.");
 });
 
 test("a sign-in round trip ends signed in, in the same tab, the cookies as ADR-ARCH-059 decides", async ({ page, context }) => {
@@ -241,7 +243,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await page.waitForLoadState("networkidle");
       await context.setOffline(true);
       await signInButton(page).click();
-      await expect(page.getByRole("status")).toHaveText(NO_CONNECTION);
+      await expect(status(page)).toHaveText(NO_CONNECTION);
     },
   },
   {
@@ -257,7 +259,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
   },
   {
     name: "first-page-session-ended",
-    primary: ["Vérifier à nouveau"],
+    primary: ["Se connecter"],
     open: async (page, context) => {
       await withEndedSession(context);
       await page.goto("/");
@@ -267,7 +269,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
   },
   {
     name: "first-page-signed-in",
-    primary: ["Vérifier à nouveau"],
+    primary: [],
     open: async (page) => {
       await page.goto("/");
       await signInButton(page).click();

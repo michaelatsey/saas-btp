@@ -1,13 +1,13 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, LogOut, MonitorX } from "lucide-react";
+import { LoaderCircle, LogOut, MonitorX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { StatusMessage } from "@/components/status-message";
 import { Button } from "@/components/ui/button";
 
 import { NO_CONNECTION } from "./no-connection";
-import { SignInMessage } from "./sign-in-message";
 
 type Action = "sign-out" | "end-others";
 
@@ -115,8 +115,8 @@ export function SessionActions({ state }: { state: string }) {
     const busy = pending && asked === action;
     const Shown = busy ? LoaderCircle : Icon;
     return (
-      <Button variant="outline" className="w-full" aria-busy={busy} onClick={() => run(action)}>
-        <Shown aria-hidden="true" data-icon="inline-start" className={busy ? "animate-spin" : undefined} />
+      <Button variant="outline" size="lg" className="w-full lg:w-auto" aria-busy={busy} onClick={() => run(action)}>
+        <Shown aria-hidden="true" data-icon="inline-start" className={busy ? "animate-spin motion-reduce:animate-none" : undefined} />
         {label}
       </Button>
     );
@@ -124,14 +124,11 @@ export function SessionActions({ state }: { state: string }) {
 
   return (
     <>
-      <div role="status" className="empty:hidden">
-        {message && !message.done && <SignInMessage>{message.text}</SignInMessage>}
-        {message?.done && (
-          <p className="flex items-start gap-2 rounded-lg bg-success px-3 py-2 text-base font-semibold text-success-foreground">
-            <CircleCheck aria-hidden="true" data-status-icon="" className="size-6 shrink-0" />
-            <span>{message.text}</span>
-          </p>
-        )}
+      {/* On a computer, on a line of its own under the actions. */}
+      <div className="contents lg:order-last lg:block lg:basis-full lg:has-[>.sr-only]:contents">
+        <StatusMessage live status={message?.done ? "success" : "warning"}>
+          {message?.text}
+        </StatusMessage>
       </div>
       {/* Also when the sessions cannot be read: the browser still names one, which the next person could find. */}
       {(state === "signed-in" || state === "unavailable") && button("sign-out", LogOut, "Se déconnecter")}

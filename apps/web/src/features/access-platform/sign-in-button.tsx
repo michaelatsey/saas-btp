@@ -3,10 +3,10 @@
 import { LoaderCircle, LogIn } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 
+import { StatusMessage } from "@/components/status-message";
 import { Button } from "@/components/ui/button";
 
 import { NO_CONNECTION } from "./no-connection";
-import { SignInMessage } from "./sign-in-message";
 
 const NOT_STARTED = "La connexion n'a pas pu commencer. Réessayez dans un instant.";
 
@@ -35,7 +35,7 @@ async function askToSignIn(): Promise<{ url: string } | { message: string }> {
  * The one way to sign in, on every screen that offers it. It is a button and never a link to a page:
  * without a connection, following a link would leave the application for the browser's error page.
  */
-export function SignInButton({ variant = "default" }: { variant?: "default" | "outline" }) {
+export function SignInButton() {
   const [asking, startTransition] = useTransition();
   // The request is answered and the browser is opening the sign-in pages, which no transition follows.
   const [leaving, setLeaving] = useState(false);
@@ -80,11 +80,9 @@ export function SignInButton({ variant = "default" }: { variant?: "default" | "o
   const Icon = pending ? LoaderCircle : LogIn;
   return (
     <div className="flex w-full flex-col gap-3">
-      <div role="status" className="empty:hidden">
-        {message && <SignInMessage>{message}</SignInMessage>}
-      </div>
-      <Button variant={variant} className="w-full" aria-busy={pending} onClick={signIn}>
-        <Icon aria-hidden="true" data-icon="inline-start" className={pending ? "animate-spin" : undefined} />
+      <StatusMessage live>{message}</StatusMessage>
+      <Button size="lg" className="w-full" aria-busy={pending} onClick={signIn}>
+        <Icon aria-hidden="true" data-icon="inline-start" className={pending ? "animate-spin motion-reduce:animate-none" : undefined} />
         Se connecter
       </Button>
     </div>
