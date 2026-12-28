@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import { signInBucket } from "../src/server/session/store";
 import { connections, send, skipProxy } from "./raw";
+import { ADDRESSES } from "./test";
 
 // The limit on the sign-ins one address starts, in the built server (ADR-ARCH-086 decision 2). The
 // counters are computed here with the run's own key, so that the two addresses do not share one.
@@ -12,7 +13,7 @@ test("one address is refused past its limit, with the proxy skipped too, while a
   const bucket = (address: string) => signInBucket(address, key);
   // Drawn, since the counters outlive one project's run; never the browsers' of the other tests.
   const draw = () => new URL(`http://[2001:db8::${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}]`).hostname.slice(1, -1);
-  const taken = new Set(["198.51.100.23", "198.51.100.40"].map(bucket));
+  const taken = new Set([...ADDRESSES, "198.51.100.40"].map(bucket));
   const pick = () => {
     let address = draw();
     while (taken.has(bucket(address))) address = draw();

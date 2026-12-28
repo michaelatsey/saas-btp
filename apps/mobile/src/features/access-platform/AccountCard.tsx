@@ -21,7 +21,7 @@ type Props = {
 export function AccountCard({ account, ended, onSignIn }: Props) {
   const { colours, radius } = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: colours.card, borderColor: colours.border, borderRadius: radius }]}>
+    <View style={[styles.card, { backgroundColor: colours.card, borderColor: colours.input, borderRadius: radius }]}>
       <Text role="heading" aria-level={2} style={[styles.section, { color: colours["card-foreground"] }]}>
         Votre compte
       </Text>

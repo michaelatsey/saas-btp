@@ -8,7 +8,8 @@ Run every command from the repository root.
 
 ## Every screen follows the field interface rules
 
-Read `design/field-interface-rules.md` before writing or changing a screen. Each rule names the
+Read `design/field-interface-rules.md` before writing or changing a screen. The pages after signing in follow shadcn/ui's
+sizes and WCAG 2.2 AA instead of some of them (ADR-ARCH-093). Each rule names the
 check that enforces it; the rules no tool checks are verified on the pull request's screenshots.
 
 ## Code organization
@@ -54,7 +55,8 @@ pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
 pnpm --filter @saas-btp/web run test:e2e
 ```
 
-- These are the commands of `.github/workflows/ci-web.yml`. Keep the two in step.
+- These are the commands of `.github/workflows/ci-web.yml`, which runs the screen tests in four parallel parts
+  (`--shard`). Keep the two in step. A screen test imports `test` from `e2e/test.ts`, which gives its browser an address.
 - `typecheck` runs `next typegen` first: on a fresh checkout the route types do not exist yet.
 - `test` runs the unit tests, `tests/**` (Vitest): the theme's contrast and single source, the
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
@@ -80,8 +82,11 @@ pnpm --filter @saas-btp/web run test:e2e
   dark to `test-results/screens/`.
 - The stub's `person` (`e2e/stub-api.mjs`, PEOPLE) is who signs in next, with the companies the API lets
   them see; each session keeps its own. `e2e/company.spec.ts` shows the first page in each state: add there
-  a state the page gains. The account's actions are in the header's menu: open it with `openAccount`, act with
-  `choose` (`e2e/checks.ts`). Check a page with its menu closed, then the menu.
+  a state the page gains. The account's actions are in the account's menu, wherever the layout puts it: open it with
+  `openAccount`, act with `choose` (`e2e/checks.ts`). Check a page with its menus closed, then each menu.
+- `e2e/menu.spec.ts` reads the menu's list: a new entry is covered by it. `e2e/tab-return.spec.ts` proves that a
+  former person's names are never shown, with two tabs and two persons; one of its tests starts a Chromium with its
+  back-forward cache on.
 - `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
   `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
   ADR-ARCH-091).
@@ -267,26 +272,35 @@ CSRF header and forwarding are ADR-ARCH-064's.
   change it too (`apps/api/CLAUDE.md`, ADR-ARCH-091).
 - Use the theme's tokens (`bg-primary`, `text-success-foreground`, ...), never a Tailwind palette
   colour or a literal colour value.
-- Add a shadcn/ui component through the shadcn MCP server (`.mcp.json`), not by hand. Then bring it to
+- Add a shadcn/ui component with shadcn's own command, never by hand. For a page after signing in, keep it as it ships:
+  only the French words change, and the unit tests name the files so kept (ADR-ARCH-093). For any other page, bring it to
   the rules: its sizes stay shadcn's, and where a finger is expected (the variant `touch:`, `globals.css`) it
   answers over 48px by an `after:` box of its own, as `ui/button.tsx` does, 8px from any other, so two
   buttons are 20px apart; no text below 14px (`text-sm`), 16px in a field under 64rem; every boundary and
   focus indicator opaque (`ring-ring`, not `ring-ring/50`). The unit and screen
-  tests fail otherwise. The shadcn CLI was used directly only to scaffold the kit, and by
-  `theme:install`.
+  tests fail otherwise.
 
 ## The layout the pages share
 
 - The fonts the theme names are declared in `src/components/fonts/fonts.css`, from this application's own
   origin (`design/README.md`, "The fonts"). Never load one from another origin, nor through `next/font`, which
   renames it.
-- A page is a `PageFrame` (`src/components/page-layout.tsx`): the header with the mark, the product's name and
-  the account's one menu, the content in `PageColumns` (two columns from 64rem, one below) under one
-  `PageTitle` (a short word, then the title), and the service's state at the foot, only when something is
-  wrong. Its form is the identity host's sign-in pages', from which a person arrives: keep the two alike
-  (ADR-ARCH-092, `design/README.md`). `src/lib/product.ts` holds the words both show.
-- A page for a signed-in person goes inside `AccountPage` (`src/features/access-platform/`): it gives the
-  header and every other state of the account, and renders its children for a signed-in person only.
+- There are two layouts (`src/components/page-layout.tsx`, `design/README.md`). A page a person crosses to sign in
+  is a `PageFrame` with the statement beside the step: its form is the identity host's, from which a person
+  arrives, so keep the two alike (ADR-ARCH-092). `src/lib/product.ts` holds the words both show. A page for a
+  person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu (`app-sidebar.tsx`), its title in the site header (`site-header.tsx`), the account,
+  and every other state (signed out, session over, no company, not read): it is rendered for that person only.
+- The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. A page there is
+  a route file holding an `EntryPage` for its path. Its `create`, « Nouveau chantier », is the link the site header shows on
+  « Vue d'ensemble » only. The menu folds to its icons: an entry's `label` is then its tooltip, and what has no icon is
+  not seen, so check a change of the menu open, folded and on a phone. To make a capability ready, or to hide it, change its `state`;
+  the content of a ready page is the children of its `EntryPage`.
+- A name the API gives is shown only from a read made since the person arrived on the page or came back to the tab,
+  never from the page's own first answer; every state of the account is read again in the same way
+  (`src/components/fresh-names.tsx`): `readWorkspacesForPage` returns the names with the number of their read, and a
+  component asks `useIsFresh`, or `useWorkspaces` in `src/features/found-company/`. Keep its place with `KeptPlace`.
+  Never pass a name from a page, and write it with `ShownText` in one: Next.js keeps former pages in the document.
+  `guarded-read.ts` makes a refresh that fails try again, since Next.js would leave the page.
 - A status is a `StatusBadge` (a word) or a `StatusMessage` (a sentence); trying again is a `RefreshButton`.
   A new animation or transition stops under reduced motion (`motion-reduce:`).
 - What the API says of the person is read as `readWorkspaces` does (`src/server/data/found-company.ts`): the

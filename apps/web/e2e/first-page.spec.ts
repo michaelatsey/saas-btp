@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-import { axeDefects, ruleDefects } from "./checks";
+import { apiStatus, axeDefects, frozen, ruleDefects } from "./checks";
 import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, lineLengths, iconRatio, interactive, settled, textSizes } from "./rules";
+import { test } from "./test";
 
 const STUB = "http://127.0.0.1:4010";
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
@@ -21,28 +22,6 @@ async function setApi(available: boolean, delayMs = 0) {
   expect(res.status).toBe(204);
 }
 
-/**
- * A still copy of the page, taken the moment `selector` matches: the match and the copy happen in the
- * same task, so the copy is that state, whatever the machine's speed. Its scripts are removed, so
- * nothing changes it afterwards; it is served at the application's own origin, where its stylesheets
- * load as they do for the page, and the checks then take as long as they need. The theme class
- * next-themes set on <html> is in the copy.
- */
-async function frozen(page: Page, selector: string): Promise<Page> {
-  const copy = await page.waitForFunction((sel) => {
-    if (!document.querySelector(sel)) return null;
-    const root = document.documentElement.cloneNode(true) as HTMLElement;
-    root.querySelectorAll("script").forEach((s) => s.remove());
-    return `<!DOCTYPE html>${root.outerHTML}`;
-  }, selector);
-  const html = (await copy.jsonValue()) as string;
-  const still = await page.context().newPage();
-  const url = new URL("/__frozen", page.url()).href;
-  await still.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
-  await still.goto(url);
-  return still;
-}
-
 function offOrigin(requests: string[], baseURL: string | undefined): string[] {
   const origin = new URL(baseURL!).origin;
   return requests.filter((url) => /^https?:/.test(url) && new URL(url).origin !== origin);
@@ -53,7 +32,7 @@ async function open(page: Page, expected: "available" | "unavailable") {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.goto("/");
-  await expect(page.locator(`[data-api-status="${expected}"]`)).toBeAttached();
+  await expect(apiStatus(page, expected)).toBeAttached();
   await page.waitForLoadState("networkidle");
   return requests;
 }
@@ -78,7 +57,7 @@ for (const state of ["available", "unavailable"] as const) {
     expect(compose(separator)).toBe(compose(vars.divider));
 
     // The service's state is shown when something is wrong only, by its colour, an icon and a French word.
-    const status = page.locator(`[data-api-status="${state}"]`);
+    const status = apiStatus(page, state);
     await expect(page.getByRole("contentinfo").locator("[data-status-icon]")).toHaveCount(state === "available" ? 0 : 1);
     await expect(status).toContainText(state === "available" ? "Le service répond." : "Indisponible");
     const shown = (await status.boundingBox())!;
@@ -161,7 +140,7 @@ test("the page while the API is being read meets the rules", async ({ page, base
   await still.close();
 
   // The live page then shows the answer.
-  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+  await expect(apiStatus(page, "available")).toBeAttached();
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
@@ -180,8 +159,8 @@ test("the service is read again on request, through the web application's server
   expect(ratio, detail).toBeGreaterThanOrEqual(3);
   await still.close();
 
-  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
-  await expect(page.locator('[data-api-status="available"]')).toContainText("Le service répond.");
+  await expect(apiStatus(page, "available")).toBeAttached();
+  await expect(apiStatus(page, "available")).toContainText("Le service répond.");
   await expect(button).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);

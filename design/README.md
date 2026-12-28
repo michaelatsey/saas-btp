@@ -60,9 +60,10 @@ each host serves the files from its own origin (ADR-ARCH-092 decision 2).
 - To replace a font, change both copies, and give the identity host's file a new path (`PageFonts`,
   `PageStylesheet`): a browser keeps the former one for a week.
 
-## The layout of the sign-in and first pages
+## The layout of the sign-in pages
 
-The web application's pages and the identity host's have one layout, in the same words
+The pages a person crosses to sign in, and those of a person who has no company yet, have one layout on the web
+application and the identity host, in the same words
 (`apps/web/src/components/page-layout.tsx`; `PageView` and `PageStylesheet`).
 `apps/web/e2e/hosts-alike.spec.ts` opens both, and compares each shared part's place, size and look.
 
@@ -74,8 +75,28 @@ The web application's pages and the identity host's have one layout, in the same
   right edge; the step is centred in height. **Below 64rem**: the step alone, at the top.
 - **Type**: the page's title 32px, 28px below 64rem, semibold, spaced -0.02em; the statement's 34px, -0.025em.
 - **The step**: a short word above the title that says where the person is; the primary button as wide as the
-  step, ending with an arrow; a secondary one on `card` with a `border` edge; an error under its field, with
+  step, ending with an arrow; a secondary one on `card` with an `input` edge; an error under its field, with
   its icon, its word and a `destructive` edge. On arrival the focus is on the field, or on the title.
+
+## The layout of the pages after signing in
+
+A person who has a company works in the layout of shadcn/ui's `dashboard-01`, used as it ships with our theme, words and
+mark (ADR-ARCH-093): `apps/web/src/components/app-sidebar.tsx`, `site-header.tsx` and `ui/sidebar.tsx`. Its sizes are
+shadcn's and are written in no other place.
+
+- **The menu** (`Sidebar`, `icon`, `inset`): the company at the top, as the team switcher of `sidebar-07`, without a menu while
+  a person has one company; the groups; « Paramètres » at the bottom; « Votre compte » last. « Sécurité » unfolds as in
+  `sidebar-07`. On a phone the menu is a sheet.
+- **The menu folded** shows the mark, the entries' icons, each with its tooltip, and the account's icon. « Sécurité » is shown as
+  current for the pages under it, and a press on it opens the menu and unfolds it.
+- **The colours of the menu**: `sidebar` has the value of `muted` in light and of `card` in dark, so that the page stands out from
+  the menu; `sidebar-accent`, behind the current entry, has the value of `border`. On its filled square the mark has one colour.
+- **The site header**: the button that folds the menu, or opens it on a phone, then the page's title. On « Vue d'ensemble » only,
+  « Nouveau chantier » is on the right; under 23rem its icon alone, with the same accessible name.
+- **A page**: one sentence that says what it is for, then its content. What the account's actions answered, and the
+  service's state when something is wrong, are above it.
+- **A page not ready** says so: « En préparation » in the `info` pair, then two to four lines, between `divider`
+  lines, that name what the person will do there. It shows no figure, no name and no button.
 
 ## Components
 

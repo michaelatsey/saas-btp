@@ -1,9 +1,10 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page } from "@playwright/test";
 
 import { STATEMENT } from "../src/lib/product";
-import { axeDefects, ruleDefects } from "./checks";
+import { axeDefects, ruleDefects, state } from "./checks";
 import { openIdentityPage, ORIGIN } from "./identity-host";
 import { alpha, compose, settled, targetSizes } from "./rules";
+import { fromEdge, test } from "./test";
 
 // One design on both hosts (ADR-ARCH-092): a person who signs in goes from the web application to the
 // identity host's pages and back, and sees no change of header, column, control or colour. Each host has
@@ -37,7 +38,7 @@ const HOSTS = {
       points: "aside ul",
       point: "aside li",
       pointTitle: "aside li p",
-      main: "main",
+      main: '[role="main"], main:not([role])',
       step: "[data-step]",
       title: "h1",
       primary: "main button",
@@ -65,7 +66,7 @@ const HOSTS = {
       points: ".points",
       point: ".points li",
       pointTitle: ".point",
-      main: "main",
+      main: '[role="main"], main:not([role])',
       step: ".step",
       title: "h1",
       primary: "button.primary",
@@ -164,7 +165,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
         expect(claim.look.fontSize).toBe("34px");
         expect(parseFloat(claim.look.letterSpacing) / 34).toBeCloseTo(-0.025, 3);
         // The step's content is at mid-height.
-        const { top, bottom } = await page.locator("main").evaluate((el) => ({
+        const { top, bottom } = await page.locator('[role="main"], main:not([role])').evaluate((el) => ({
           top: el.firstElementChild!.getBoundingClientRect().top - el.getBoundingClientRect().top,
           bottom: el.getBoundingClientRect().bottom - Array.from(el.children).at(-1)!.getBoundingClientRect().bottom,
         }));
@@ -281,7 +282,7 @@ for (const host of ["web", "identity"] as const) {
 
 test("the account's menu answers a finger over 48px, 8px apart, on a wide touch screen", async ({ browser, baseURL }) => {
   await withTouch(browser, { viewport: { width: 1280, height: 800 }, baseURL }, async (page) => {
-    await setStub({ person: "one" });
+    await setStub({ person: "none" });
     await page.goto("/");
     await page.getByRole("button", { name: "Se connecter" }).tap();
     const account = page.getByRole("button", { name: "Votre compte" });
@@ -297,12 +298,12 @@ test("the account's menu answers a finger over 48px, 8px apart, on a wide touch 
     await expect(page.getByRole("menuitem")).toHaveCount(0);
     await account.tap();
     await page.getByRole("menuitem", { name: "Se déconnecter" }).tap();
-    await expect(page.locator('[data-sign-in-state="signed-out"]')).toBeVisible();
+    await expect(state(page, "signed-out")).toBeVisible();
   });
 });
 
 async function withTouch(browser: Browser, options: Parameters<Browser["newContext"]>[0], run: (page: Page) => Promise<void>) {
-  const context: BrowserContext = await browser.newContext({ ...options, hasTouch: true, isMobile: true, extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" } });
+  const context: BrowserContext = await browser.newContext({ ...options, hasTouch: true, isMobile: true, extraHTTPHeaders: fromEdge(test.info().testId) });
   try {
     await run(await context.newPage());
   } finally {

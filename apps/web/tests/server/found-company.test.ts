@@ -4,13 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { readWorkspaces } from "../../src/server/data/found-company";
+import { readWorkspaces, readWorkspacesForPage } from "../../src/server/data/found-company";
 import { closeSessionStore, type SessionData, sessionStore } from "../../src/server/session";
 import { API, IDENTITY, KEYS, WEB } from "../support/sign-in";
 
-const cookie = vi.hoisted(() => ({ value: undefined as string | undefined }));
+const cookie = vi.hoisted(() => ({ value: undefined as string | undefined, read: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "__Host-Http-session" && cookie.value ? { name, value: cookie.value } : undefined) }),
+  headers: async () => ({ get: (name: string) => (name === "x-page-read" ? cookie.read : null) }),
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
@@ -213,4 +214,18 @@ it("is unreadable when the session store cannot be read", async () => {
   vi.stubEnv("SESSION_DATABASE_PATH", dir);
   answering({});
   expect(await readWorkspaces()).toBe("unreadable");
+});
+
+it("the names come with the number of the read that asked for them, which changes nothing of what is read", async () => {
+  signedIn();
+  answering({ "/api/v1/workspaces": () => Response.json([NORD]), "/api/v1/organizations/o1": () => Response.json(company("o1", "Entreprise de test")) });
+  const workspaces = [{ name: NORD.name, company: "Entreprise de test" }];
+  for (const [header, number] of [["7", 7], [null, 0], ["7; drop", 0]] as const) {
+    cookie.read = header;
+    expect(await readWorkspacesForPage()).toEqual({ workspaces, number });
+  }
+  cookie.value = undefined;
+  cookie.read = "8";
+  expect(await readWorkspacesForPage()).toEqual({ workspaces: "ended", number: 8 });
+  cookie.read = null;
 });

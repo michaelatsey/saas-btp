@@ -38,7 +38,7 @@ describe("an import that crosses a boundary is refused", () => {
     ["src/app/x/route.ts", "@/app/layout"],
     ["src/features/service-status/x.tsx", "@/server/clients"],
     ["src/features/service-status/x.tsx", "@/server/session/store"],
-    ["src/features/service-status/x.tsx", "@/app/page"],
+    ["src/features/service-status/x.tsx", "@/app/sign-in/page"],
     ["src/components/x.tsx", CARD],
     ["src/components/x.tsx", "@/server/data/service-status"],
     ["src/components/ui/x.tsx", "@/app/layout"],
@@ -151,7 +151,7 @@ describe("an import within the boundaries is accepted", () => {
     ["src/instrumentation.ts", "@/server/config"],
     // The tests and the tooling import what they check.
     ["tests/server/service-status.test.ts", "../../src/server/data/service-status"],
-    ["tests/x.test.ts", "../src/app/page"],
+    ["tests/x.test.ts", "../src/app/sign-in/page"],
     ["e2e/x.spec.ts", "./rules"],
     ["tests/server/x.test.ts", "../../src/app/health/ready/route"],
     // A package is no file of the application.
@@ -196,7 +196,7 @@ describe("a CommonJS file has the same boundaries", () => {
 it("no file the lint covers crosses a boundary, the tests and the tooling included", { timeout: 60_000 }, async () => {
   const results = await new ESLint({ cwd: WEB, allowInlineConfig: false }).lintFiles(["."]);
   const linted = results.map((r) => relative(WEB, r.filePath));
-  expect(linted).toEqual(expect.arrayContaining(["src/app/page.tsx", "tests/server/service-status.test.ts", "e2e/rules.ts", "next.config.ts", "eslint.config.mjs"]));
+  expect(linted).toEqual(expect.arrayContaining(["src/app/(product)/page.tsx", "tests/server/service-status.test.ts", "e2e/rules.ts", "next.config.ts", "eslint.config.mjs"]));
   const crossed = results.flatMap((r) =>
     r.messages.filter((m) => [PATHS, CLIENTS, SYNTAX].includes(m.ruleId ?? "")).map((m) => `${relative(WEB, r.filePath)}:${m.line} ${m.message}`),
   );

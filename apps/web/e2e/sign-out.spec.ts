@@ -1,7 +1,8 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { accountButton, axeDefects, choose, ruleDefects } from "./checks";
+import { accountButton, apiStatus, axeDefects, busyButton, choose, menuButton, ruleDefects, state } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
+import { test } from "./test";
 
 // Signing out of the web application and ending every other session, in the built application (BP-002
 // TSK-10, contract.md §3.2), with the stub as the identity host (playwright.config.ts).
@@ -16,15 +17,15 @@ const NOT_CLOSED =
 const OTHERS_NOT_ENDED = "Vos autres appareils n'ont pas pu être déconnectés. Reconnectez-vous, puis réessayez.";
 const OTHERS_ENDED = "Vos autres appareils sont déconnectés.";
 
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 const signInButton = (page: Page) => page.getByRole("button", { name: "Se connecter" });
 const signOut = (page: Page) => choose(page, "Se déconnecter");
 const endOthers = (page: Page) => choose(page, "Déconnecter mes autres appareils");
 /** The message shown: an element that announces one is there before it, empty. */
 const status = (page: Page) => page.getByRole("status").filter({ hasText: /\S/ });
 
+/** The person has a company: they act from the product's menu, on a phone unless a test says otherwise. */
 async function setStub(data: { identityAvailable?: boolean }) {
-  expect((await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify(data) })).status).toBe(204);
+  expect((await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ person: "one", ...data }) })).status).toBe(204);
 }
 
 test.beforeEach(() => setStub({}));
@@ -57,6 +58,7 @@ test("signing out shows the person signed out, and the former cookie reaches no 
   await expect(state(page, "signed-out")).toBeVisible();
   await expect(signInButton(page)).toBeVisible();
   await expect(accountButton(page)).toHaveCount(0);
+  await expect(menuButton(page)).toHaveCount(0);
   await expect(status(page)).toHaveCount(0);
   expect(await context.cookies()).toEqual([]);
 
@@ -102,7 +104,7 @@ test("a gateway's error is not a sign-out", async ({ page }) => {
   await signOut(page);
   await expect(status(page)).toHaveText("La déconnexion n'a pas pu se faire. Vous êtes peut-être encore connecté. Réessayez dans un instant.");
   await expect(state(page, "signed-in")).toBeVisible();
-  await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
+  await expect(busyButton(page)).toHaveAttribute("aria-busy", "false");
 });
 
 for (const { name, act, still, maybe, path } of [
@@ -128,7 +130,7 @@ for (const { name, act, still, maybe, path } of [
     await context.setOffline(true);
     await act(page);
     await expect(status(page)).toHaveText(`${NO_CONNECTION} ${still}`);
-    await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
+    await expect(busyButton(page)).toHaveAttribute("aria-busy", "false");
     expect(requests).toEqual([]);
     await context.setOffline(false);
     expect(await means(page)).toBe(200);
@@ -233,7 +235,7 @@ test("a second press while one is pending sends nothing more", async ({ page }) 
     await route.continue();
   });
   await signOut(page);
-  await expect(accountButton(page)).toHaveAttribute("aria-busy", "true");
+  await expect(busyButton(page)).toHaveAttribute("aria-busy", "true");
   await signOut(page);
   await endOthers(page);
   release();
@@ -276,20 +278,28 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
   test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
     await page.setViewportSize(viewport);
     await signIn(page);
-    await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+    await expect(apiStatus(page, "available")).toBeAttached();
     await open(page, context);
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    // Signing in is the primary action of a person signed out; a person signed in has none to do here.
-    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(name === "signed-out-unconfirmed" ? ["Se connecter"] : []);
+    // Signing in is the primary action of a person signed out; a person signed in has the first page's own, in the site header.
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText([name === "signed-out-unconfirmed" ? "Se connecter" : "Nouveau chantier"]);
     await expect(page.locator("[data-status-message]").filter({ visible: true }).locator("[data-status-icon]")).toHaveCount(1);
     if (size === "desktop") {
-      // The message is under the header's line, on the margin of the product's name.
       const message = (await page.locator("[data-status-message]").filter({ visible: true }).boundingBox())!;
-      const product = (await page.getByRole("banner").getByText("Rocelis").boundingBox())!;
-      expect(message.y).toBeGreaterThan(product.y + product.height);
-      expect(message.x).toBe(product.x);
+      if (name === "signed-out-unconfirmed") {
+        // Under the header's line, on the margin of the product's name.
+        const product = (await page.getByRole("banner").getByText("Rocelis").boundingBox())!;
+        expect(message.y).toBeGreaterThan(product.y + product.height);
+        expect(message.x).toBe(product.x);
+      } else {
+        // At the top of the content, under the site header, which has the title, and on the content's margin.
+        const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+        const trigger = (await menuButton(page).boundingBox())!;
+        expect(message.y).toBeGreaterThan(title.y + title.height);
+        expect(message.x).toBe(trigger.x + 4);
+      }
     }
     expect(await ruleDefects(page)).toEqual([]);
     for (const control of await interactive(page).all()) {

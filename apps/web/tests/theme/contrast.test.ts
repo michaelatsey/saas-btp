@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { check, NON_TEXT_RATIO, requirements, STATUSES, TEXT_RATIO } from "../support/contrast";
+import { check, NON_TEXT_RATIO, ratio, requirements, STATUSES, TEXT_RATIO } from "../support/contrast";
 import { readThemeItem, resolved } from "../support/theme";
 
 const item = readThemeItem();
@@ -21,9 +21,16 @@ describe.each(["light", "dark"] as const)("the theme's colours in %s", (scheme) 
     expect(check(vars)).toEqual([]);
   });
 
-  it("measures the boundary tokens border and input on every surface", () => {
+  it("tells the menu from the page, and its current entry from the menu", () => {
+    expect(vars.sidebar).toBe(vars[scheme === "light" ? "muted" : "card"]);
+    // shadcn/ui's own light sidebar and entry are at 1.05 from each other.
+    expect(ratio(vars["sidebar-accent"], vars.sidebar, vars.background)).toBeGreaterThan(1.1);
+    expect(ratio(vars.sidebar, vars.background, vars.background)).toBeGreaterThan(1.05);
+  });
+
+  it("measures the boundary token input and the focus on every surface", () => {
     const measured = requirements(vars).filter((r) => r.minimum === NON_TEXT_RATIO);
-    for (const token of ["border", "input", "ring"]) {
+    for (const token of ["input", "ring"]) {
       for (const surface of ["background", "card", "popover"]) {
         expect(measured).toContainEqual({ foreground: token, surface, minimum: NON_TEXT_RATIO });
       }
@@ -96,7 +103,7 @@ describe("the contrast check itself", () => {
 
   it("composes a translucent boundary over its surface before measuring", () => {
     // Black at 15% over white is light grey, far below 3:1; opaque black would pass.
-    const failures = check({ ...passing, border: "oklch(0 0 0 / 15%)" });
-    expect(failures.map((f) => f.foreground)).toContain("border");
+    const failures = check({ ...passing, input: "oklch(0 0 0 / 15%)" });
+    expect(failures.map((f) => f.foreground)).toContain("input");
   });
 });

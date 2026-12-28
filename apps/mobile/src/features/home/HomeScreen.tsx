@@ -37,7 +37,7 @@ export function HomeScreen({ client, readStatus, account }: Props) {
         <Text style={[styles.body, { color: colours.foreground }]}>
           Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.
         </Text>
-        <View style={[styles.card, { backgroundColor: colours.card, borderColor: colours.border, borderRadius: radius }]}>
+        <View style={[styles.card, { backgroundColor: colours.card, borderColor: colours.input, borderRadius: radius }]}>
           <Text role="heading" aria-level={2} style={[styles.section, { color: colours["card-foreground"] }]}>
             État du service
           </Text>

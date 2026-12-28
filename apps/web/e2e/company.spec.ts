@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-
-import { accountButton, axeDefects, choose, openAccount, ruleDefects } from "./checks";
-import { focusIndicatorRatio, interactive } from "./rules";
+import { accountButton, apiStatus, axeDefects, choose, closeMenu, expectCompany, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { focusIndicatorRatio, interactive, itemFocusDefects } from "./rules";
+import { test } from "./test";
 
 // What a person finds on the first page, in the built application (issue #558, BP-001 TSK-2, BP001-AC-26):
 // their company, read by the web application's server with their own session. The stub's PEOPLE
@@ -11,13 +10,15 @@ import { focusIndicatorRatio, interactive } from "./rules";
 const WEB = "http://127.0.0.1:3100";
 const STUB = "http://127.0.0.1:4010";
 const IDENTITY = "http://localhost:4010";
-const SESSION = "__Host-Http-session";
 
 const COMPANY = "Entreprise de test";
 const NONE = "Vous n'avez pas encore d'entreprise sur Rocelis.";
 const NOT_READ = "Vos informations n'ont pas pu être lues";
 const ENDED = "Votre session est terminée. Connectez-vous à nouveau.";
-const NEXT = "Vos chantiers et vos contrôles sécurité s'afficheront ici. Vous n'avez rien à faire pour le moment.";
+const HOME = "Vue d'ensemble";
+/** The first thing to do, in the site header of that page. */
+const CREATE = "Nouveau chantier";
+const NEXT = ["Aucun chantier pour le moment.", "Vos chantiers et vos contrôles sécurité s'afficheront ici."];
 const INVITATION = "Créez votre entreprise pour centraliser les contrôles, les non-conformités et les actions à mener, chantier par chantier.";
 const OWN = "Vos contrôles, vos non-conformités et vos actions à mener, chantier par chantier.";
 
@@ -27,8 +28,9 @@ const VIEWPORTS = [
 ];
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
+/** What a page says under the title that its header has. */
+const notRead = (page: Page) => page.getByRole("heading", { level: 2, name: NOT_READ, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 
 type Stub = { available?: boolean; delayMs?: number; person?: string; tokenSeconds?: number };
 async function setStub(data: Stub) {
@@ -44,28 +46,6 @@ async function signInAs(page: Page, person: string, more: Stub = {}) {
   await expect(title(page)).toBeVisible();
 }
 
-/** Makes the server's session store fail while `run` runs: its table is away. */
-async function withoutSessions(run: () => Promise<void>) {
-  const rename = (from: string, to: string) => {
-    const database = new DatabaseSync(process.env.E2E_SESSION_DATABASE_PATH!, { timeout: 5000 });
-    try {
-      database.exec(`alter table ${from} rename to ${to}`);
-    } finally {
-      database.close();
-    }
-  };
-  rename("sessions", "sessions_away");
-  try {
-    await run();
-  } finally {
-    rename("sessions_away", "sessions");
-  }
-}
-
-async function withEndedSession(context: BrowserContext) {
-  await context.addCookies([{ name: SESSION, value: "A".repeat(43), url: "https://127.0.0.1/", secure: true, httpOnly: true, sameSite: "Strict" }]);
-}
-
 test.beforeEach(() => setStub({}));
 test.afterEach(() => setStub({}));
 
@@ -79,12 +59,15 @@ type Screen = {
   others: string[];
   message?: string;
   /** The statement's sentence, on a computer: never an invitation for whoever may have a company (BP001-AC-26). */
-  sentence: string;
+  sentence?: string;
+  /** The product's layout: its menu, with the company's name there, and then the workspace's when it differs. */
+  product?: { company?: string[] };
   /** What the account's menu holds; without it, the header holds the product alone. */
   menu?: { connected: boolean; items: string[] };
   sessionsAway?: boolean;
 };
 const ACCOUNT = ["Votre compte"];
+const PAGES = ["Mon profil", "Compte et sécurité", "Mes entreprises", "Préférences de notification", "Langue"];
 const ACTIONS = ["Se déconnecter", "Déconnecter mes autres appareils"];
 const CONNECTED = { connected: true, items: ACTIONS };
 
@@ -124,16 +107,16 @@ const screens: Screen[] = [
     primary: ["Réessayer"],
     others: ACCOUNT,
   },
-  { name: "company", sentence: OWN, menu: CONNECTED, open: (page) => signInAs(page, "one"), title: COMPANY, texts: ["Chantier Nord", NEXT], primary: [], others: ACCOUNT },
-  { name: "company-same-name", sentence: OWN, menu: CONNECTED, open: (page) => signInAs(page, "same-name"), title: "Kouassi BTP", texts: [NEXT], primary: [], others: ACCOUNT },
-  { name: "company-not-read", sentence: OWN, menu: CONNECTED, open: (page) => signInAs(page, "company-hidden"), title: "Chantier Nord", texts: [NEXT], primary: [], others: ACCOUNT },
+  { name: "company", product: { company: [COMPANY, "Chantier Nord"] }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-same-name", product: { company: ["Kouassi BTP"] }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-not-read", product: { company: ["Chantier Nord"] }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
   {
-    name: "several", sentence: OWN, menu: CONNECTED,
+    name: "several", product: {},
     open: (page) => signInAs(page, "several"),
-    title: "Vos espaces de travail",
-    texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouassi BTP", "Travaux de la rive sud", NEXT],
+    title: HOME,
+    texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouassi BTP", "Travaux de la rive sud", ...NEXT],
     primary: [],
-    others: ACCOUNT,
+    others: [],
   },
   {
     name: "no-company", sentence: INVITATION, menu: CONNECTED,
@@ -144,7 +127,7 @@ const screens: Screen[] = [
     others: ACCOUNT,
   },
   {
-    name: "workspaces-not-read", sentence: OWN, menu: CONNECTED,
+    name: "workspaces-not-read", product: {},
     open: async (page) => {
       await signInAs(page, "one");
       await setStub({ available: false });
@@ -153,9 +136,33 @@ const screens: Screen[] = [
     title: NOT_READ,
     message: "Nous ne pouvons pas dire pour l'instant si vous avez une entreprise sur Rocelis. Réessayez dans un instant.",
     primary: ["Réessayer"],
-    others: [...ACCOUNT, "Vérifier à nouveau"],
+    others: ["Vérifier à nouveau"],
   },
 ];
+
+/** The account's menu, from the product's: opened, checked, walked by the keyboard, closed. */
+async function accountMenu(page: Page, size: string, theme: string, name: string) {
+  const menu = await openAccount(page);
+  await page.screenshot({ path: `test-results/screens/${theme}-${size}-first-page-${name}-account.png` });
+  await expect(menu.getByRole("menuitem")).toHaveText([...PAGES, "Déconnecter mes autres appareils", "Se déconnecter"]);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Clair", "Sombre", "Comme l'appareil"]);
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveText("Comme l'appareil");
+  expect(await ruleDefects(page)).toEqual([]);
+  expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+  await page.keyboard.press("Home");
+  for (const control of await menu.getByRole("menuitem").or(menu.getByRole("menuitemradio")).all()) {
+    await expect(control).toBeFocused();
+    expect(await itemFocusDefects(control)).toEqual([]);
+    await page.keyboard.press("ArrowDown");
+  }
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(accountButton(page)).toBeFocused();
+  if (size !== "phone") return;
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(menuButton(page)).toBeFocused();
+}
 
 for (const { name: size, viewport } of VIEWPORTS) {
   test.describe(size, () => {
@@ -165,20 +172,32 @@ for (const { name: size, viewport } of VIEWPORTS) {
       test(`the first page, ${screen.name}, meets the rules`, async ({ page, context }, testInfo) => {
         await screen.open(page, context);
         const check = async () => {
-          await expect(title(page)).toHaveText(screen.title);
-          await expect(page.locator("[data-api-status]:not([data-api-status=pending])")).toBeAttached();
+          await expect(title(page)).toHaveText(screen.product ? HOME : screen.title);
+          if (screen.title === NOT_READ) await expect(notRead(page)).toBeVisible();
+          await expect(apiStatus(page)).toBeAttached();
           await page.waitForLoadState("networkidle");
           await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${size}-first-page-${screen.name}.png`, fullPage: true });
 
-          await expect(page.getByRole("banner")).toContainText("Rocelis");
+          await expect(page.getByRole("banner")).toContainText(screen.product ? HOME : "Rocelis");
           for (const text of screen.texts ?? []) await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
-          // A workspace named as its company is said once.
-          if (screen.name === "company-same-name") await expect(page.getByRole("main").getByText(screen.title)).toHaveCount(1);
+          if (screen.product) {
+            // No name stays there without one to show; a workspace named as its company is said once.
+            await openMenu(page);
+            await expect(menuCompany(page).locator("p")).toHaveText(screen.product.company ?? []);
+            await closeMenu(page);
+          }
           const primary = page.locator('[data-slot="button"].bg-primary');
-          await expect(primary).toHaveText(screen.primary);
-          await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
-          await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);
-          await expect(page.getByRole("link")).toHaveCount(0);
+          await expect(primary).toHaveText([...(screen.product ? [CREATE] : []), ...screen.primary]);
+          if (screen.product) {
+            await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(screen.others);
+            await expect(size === "phone" ? menuButton(page) : accountButton(page)).toBeVisible();
+            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE]);
+          } else {
+            await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
+            await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);
+            await expect(page.getByRole("link")).toHaveCount(0);
+            await expect(page.getByRole("navigation")).toHaveCount(0);
+          }
           // A message by its colour, its icon and its word.
           const message = page.locator("[data-status-message]", { hasText: screen.message }).filter({ visible: true });
           if (screen.message) {
@@ -193,7 +212,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
           if (screen.title !== NONE) expect(text).not.toContain(NONE);
           if (screen.message) expect(text).not.toContain(COMPANY);
 
-          // The statement is for a computer only, in the words that fit what is known of the person.
+          // The statement is for a computer only, never beside the product's menu, in the words that fit what is known of the person.
           const shown = [INVITATION, OWN].map((sentence) => page.getByRole("complementary").getByText(sentence, { exact: true }));
           const wanted = size === "desktop" ? screen.sentence : undefined;
           await expect(shown[0]).toBeVisible({ visible: wanted === INVITATION });
@@ -211,6 +230,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
 
           // Nothing outside the menu says that the person is signed in (« Votre session est terminée »).
           await expect(page.getByText("Connecté", { exact: true })).toHaveCount(0);
+          if (screen.product) return accountMenu(page, size, testInfo.project.name, screen.name);
           if (!screen.menu) return expect(page.getByRole("banner").getByRole("button")).toHaveCount(0);
           const menu = await openAccount(page);
           await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${size}-first-page-${screen.name}-menu.png` });
@@ -237,7 +257,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
         });
         // Trying again serves once the sessions can be read.
         await button(page, "Réessayer").click();
-        await expect(title(page)).toHaveText(COMPANY);
+        await expectCompany(page, COMPANY);
       });
     }
   });
@@ -247,10 +267,12 @@ test("trying again shows the company once the service answers", async ({ page })
   await signInAs(page, "one");
   await setStub({ available: false });
   await page.reload();
-  await expect(title(page)).toHaveText(NOT_READ);
+  await expect(notRead(page)).toBeVisible();
+  // The page is read again as it opens: the service comes back after that.
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Réessayer").click();
-  await expect(title(page)).toHaveText(COMPANY);
+  await expectCompany(page, COMPANY);
   await expect(button(page, "Réessayer")).toHaveCount(0);
 });
 
@@ -258,15 +280,19 @@ test("trying again by the keyboard leads to what it brought", async ({ page }) =
   await signInAs(page, "one");
   await setStub({ available: false });
   await page.reload();
-  await expect(title(page)).toHaveText(NOT_READ);
+  await expect(notRead(page)).toBeVisible();
+  // The page is read again as it opens: the service comes back after that.
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Réessayer").press("Enter");
-  await expect(title(page)).toHaveText(COMPANY);
+  await expect(notRead(page)).toHaveCount(0);
   await expect(title(page)).toBeFocused();
+  await expectCompany(page, COMPANY);
 
   await setStub({ available: false });
   await page.reload();
   const service = page.getByRole("region", { name: "État du service" });
+  await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Vérifier à nouveau").press("Enter");
   await expect(service).toContainText("Le service répond.");
@@ -280,8 +306,8 @@ test("two persons in two browsers each see their own company", async ({ page, br
   await signInAs(other, "same-name");
   for (let round = 0; round < 2; round++) {
     await Promise.all([page.reload(), other.reload()]);
-    await expect(title(page)).toHaveText(COMPANY);
-    await expect(title(other)).toHaveText("Kouassi BTP");
+    await expectCompany(page, COMPANY);
+    await expectCompany(other, "Kouassi BTP", { whole: true });
     expect(await page.content()).not.toContain("Kouassi BTP");
     expect(await other.content()).not.toContain(COMPANY);
   }
@@ -312,15 +338,15 @@ test("the page of a person is stored by no cache, and leaves with them", async (
   const seen = answers(page);
   // The document, then the React Server Component answer of a page read again.
   await page.reload();
-  await expect(title(page)).toHaveText(COMPANY);
+  await expectCompany(page, COMPANY);
   await page.waitForLoadState("networkidle");
   await setStub({ available: false });
   await page.reload();
-  await expect(title(page)).toHaveText(NOT_READ);
+  await expect(notRead(page)).toBeVisible();
   await page.waitForLoadState("networkidle");
   await setStub({});
   await button(page, "Réessayer").click();
-  await expect(title(page)).toHaveText(COMPANY);
+  await expectCompany(page, COMPANY);
   await page.waitForLoadState("networkidle");
   const holding = (await seen()).filter(({ body }) => body?.includes(COMPANY));
   for (const { path, cache } of holding) expect(cache, path).toContain("no-store");
@@ -335,10 +361,10 @@ test("the page of a person is stored by no cache, and leaves with them", async (
 
   // Another person, in the same browser.
   await signInAs(page, "same-name");
-  await expect(title(page)).toHaveText("Kouassi BTP");
+  await expectCompany(page, "Kouassi BTP", { whole: true });
   await page.goto("/sign-in");
   await page.goBack();
-  await expect(title(page)).toHaveText("Kouassi BTP");
+  await expectCompany(page, "Kouassi BTP", { whole: true });
   // As far back as the browser goes in this application, then forward again.
   for (const go of ["goBack", "goBack", "goBack", "goForward", "goForward", "goForward"] as const) {
     await page[go]().catch(() => null);
@@ -347,7 +373,7 @@ test("the page of a person is stored by no cache, and leaves with them", async (
     expect(await page.content(), page.url()).not.toContain(COMPANY);
   }
   await page.goto("/");
-  await expect(title(page)).toHaveText("Kouassi BTP");
+  await expectCompany(page, "Kouassi BTP", { whole: true });
 });
 
 test("no token reaches the browser, even in a name, and the browser calls the web application only", async ({ page }) => {
@@ -358,23 +384,29 @@ test("no token reaches the browser, even in a name, and the browser calls the we
   page.on("request", (request) => {
     if (!request.url().startsWith(WEB) && !(request.isNavigationRequest() && request.url().startsWith(`${IDENTITY}/connect/authorize`))) elsewhere.push(request.url());
   });
+  const names = async (shown: string) => {
+    if (shown === NOT_READ) return expect(notRead(page)).toBeVisible();
+    await openMenu(page);
+    await expect(menuCompany(page).locator("p").first()).toHaveText(shown);
+    await closeMenu(page);
+  };
   for (const [person, shown] of [
     ["one", COMPANY],
     ["token-in-workspace", NOT_READ],
     ["token-in-company", "Chantier Nord"],
   ]) {
     await signInAs(page, person);
-    await expect(title(page)).toHaveText(shown);
+    await names(shown);
     await page.waitForLoadState("networkidle");
     // The page read again by the browser's own request too.
     await setStub({ available: false });
     await page.reload();
-    await expect(title(page)).toHaveText(NOT_READ);
+    await expect(notRead(page)).toBeVisible();
     await page.waitForLoadState("networkidle");
     await setStub({});
     await button(page, "Réessayer").click();
-    await expect(page.locator("[data-api-status=available]")).toBeAttached();
-    await expect(title(page)).toHaveText(shown);
+    await expect(apiStatus(page, "available")).toBeAttached();
+    await names(shown);
     await page.waitForLoadState("networkidle");
     await choose(page, "Se déconnecter");
     await expect(state(page, "signed-out")).toBeVisible();
@@ -388,7 +420,7 @@ test("no token reaches the browser, even in a name, and the browser calls the we
 test("a session whose refresh is refused ends, and the whole page says so", async ({ page }) => {
   // Tokens refreshed before each use.
   await signInAs(page, "one", { tokenSeconds: 20 });
-  await expect(title(page)).toHaveText(COMPANY);
+  await expectCompany(page, COMPANY);
   await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" });
   await page.reload();
   await expect(state(page, "ended")).toContainText(ENDED);
@@ -396,7 +428,7 @@ test("a session whose refresh is refused ends, and the whole page says so", asyn
   await expect(accountButton(page)).toHaveCount(0);
 });
 
-test("a session the API refuses is told over, and the page is read again once", async ({ page }) => {
+test("a session the API refuses is told over, and the page stops being read", async ({ page }) => {
   await signInAs(page, "one");
   await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" });
   const again: string[] = [];
@@ -404,7 +436,7 @@ test("a session the API refuses is told over, and the page is read again once", 
     if (new URL(request.url()).pathname === "/" && !request.isNavigationRequest()) again.push(request.url());
   });
   await page.reload();
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await expect(button(page, "Se connecter")).toBeVisible();
   // The web application still holds the session: it can be closed here.
   const menu = await openAccount(page);
@@ -412,16 +444,18 @@ test("a session the API refuses is told over, and the page is read again once", 
   await expect(page.getByText("Connecté", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(1500);
-  expect(again).toHaveLength(1);
+  // Past the longest wait between two tries. One read as the page opens, one as the session is learnt to be over.
+  await page.waitForTimeout(3500);
+  expect(again).toHaveLength(2);
   await setStub({ person: "one" });
   await button(page, "Se connecter").click();
-  await expect(title(page)).toHaveText(COMPANY);
+  await expect(title(page)).toHaveText(HOME);
+  await expectCompany(page, COMPANY);
 });
 
 test("a session that ends between the workspaces and the company is told over", async ({ page }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await expect(button(page, "Se connecter")).toBeVisible();
   await expect(page.getByText("Chantier Nord")).toHaveCount(0);
 });
@@ -439,14 +473,14 @@ test("what a screen reader announces is there before the message", async ({ page
 
 test("a session the API refuses can still be signed out of", async ({ page }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await choose(page, "Se déconnecter");
   await expect(state(page, "signed-out")).toBeVisible();
 });
 
 test("signing out without a connection, once the API refused the session, never says that the person is connected", async ({ page, context }) => {
   await signInAs(page, "ended-meanwhile");
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   await page.waitForLoadState("networkidle");
   const requests: string[] = [];
   context.on("request", (request) => requests.push(request.url()));
@@ -455,30 +489,19 @@ test("signing out without a connection, once the API refused the session, never 
   const announced = page.getByRole("banner").getByRole("status");
   await expect(announced).toHaveText("La connexion à votre compte demande du réseau. Réessayez une fois connecté.", { useInnerText: true });
   expect(await page.locator("body").innerText()).not.toMatch(/(toujours|encore) connecté|^Connecté$/m);
-  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
   expect(requests).toEqual([]);
 });
 
-test("a menu opened before the page learns that the session is over stops saying « Connecté »", async ({ page }) => {
-  await signInAs(page, "ended-meanwhile");
-  await setStub({ person: "ended-meanwhile", delayMs: 1800 });
-  await page.goto("/", { waitUntil: "commit" });
-  const menu = await openAccount(page);
-  const connected = menu.getByText("Connecté", { exact: true });
-  await expect(connected).toBeVisible();
-  await expect(page.locator("[data-session-ended]")).toBeAttached();
-  await expect(connected).toBeHidden();
-  await expect(menu.getByRole("menuitem")).toHaveText(ACTIONS);
-});
-
-test("the statement says nothing of a company while the companies are read", async ({ page }) => {
+test("nothing is said of a company, nor of the product, while the companies are read", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signInAs(page, "one");
   await setStub({ delayMs: 1800 });
   await page.goto("/", { waitUntil: "commit" });
   await expect(state(page, "signed-in")).toContainText("Lecture en cours");
+  await expect(menuCompany(page)).toHaveCount(0);
+  await expect(menuCompany(page)).toContainText(COMPANY);
   for (const sentence of [INVITATION, OWN]) await expect(page.getByText(sentence)).toHaveCount(0);
-  await expect(page.getByText(OWN)).toBeVisible();
 });
 
 test("the answer of an action stays, in the place that was there before, once the person is signed out", async ({ page }) => {
@@ -500,7 +523,7 @@ test("a slow service holds back neither the header nor signing out", async ({ pa
   await setStub({ delayMs: 2500 });
   await page.goto("/", { waitUntil: "commit" });
   await expect(state(page, "signed-in")).toContainText("Lecture en cours");
-  await expect(title(page)).toHaveCount(0);
+  await expect(title(page)).toHaveText(HOME);
   await choose(page, "Se déconnecter");
   await expect(state(page, "signed-out")).toBeVisible();
   await expect(title(page)).toHaveText("Bienvenue");
@@ -514,7 +537,7 @@ test("nothing moves for a person who asked for reduced motion", async ({ page })
   await page.goto("/", { waitUntil: "commit" });
   await expect(state(page, "signed-in")).toContainText("Lecture en cours");
   expect(await running()).toBe(0);
-  await expect(title(page)).toHaveText(NOT_READ);
+  await expect(notRead(page)).toBeVisible();
   await button(page, "Réessayer").click();
   await expect(button(page, "Réessayer")).toHaveAttribute("aria-busy", "true");
   expect(await running()).toBe(0);

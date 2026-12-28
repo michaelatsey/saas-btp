@@ -95,7 +95,7 @@ describe("the converted pairs meet rule 2", () => {
 
     it(`boundaries, focus indicator and icons at 3:1, ${mode}`, () => {
       for (const surface of ["background", "card"] as const) {
-        for (const edge of ["border", "ring", "primary"] as const) {
+        for (const edge of ["input", "ring", "primary"] as const) {
           expect(wcagContrast(c[edge], c[surface])).toBeGreaterThanOrEqual(3);
         }
       }

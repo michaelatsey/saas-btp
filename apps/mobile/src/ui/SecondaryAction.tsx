@@ -21,7 +21,7 @@ export function SecondaryAction({ label, onPress, testID = "secondary-action" }:
       onBlur={() => setFocused(false)}
       style={[
         styles.action,
-        { backgroundColor: colours.background, borderColor: colours.border, borderRadius: radius },
+        { backgroundColor: colours.background, borderColor: colours.input, borderRadius: radius },
         focused && { outlineColor: colours.ring, outlineStyle: "solid", outlineWidth: 3, outlineOffset: 2 },
       ]}
     >
