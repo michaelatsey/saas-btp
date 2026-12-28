@@ -30,7 +30,7 @@ public sealed partial class SignInPagesTests
 
         Assert.Contains(Offered, offer.Text, StringComparison.Ordinal);
         Assert.Contains(PhoneOnlyStart, offer.Text, StringComparison.Ordinal);
-        Assert.Contains(">Ajouter</button>", offer.Body, StringComparison.Ordinal);
+        Assert.Contains(">Ajouter<", offer.Body, StringComparison.Ordinal);
         Assert.Contains(">Plus tard</button>", offer.Body, StringComparison.Ordinal);
         Assert.Null(offer.Location);
 

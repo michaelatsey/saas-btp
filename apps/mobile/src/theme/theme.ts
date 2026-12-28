@@ -73,15 +73,15 @@ export function toNativeRadius(value: string | undefined): number {
 
 /**
  * The font stack of each role of the item that the application maps, family by family. The body and
- * the headings are drawn in the platform's sans-serif system font, by leaving fontFamily unset, which
- * is what this whole stack resolves to on a phone; the application draws no monospace text, so the
+ * the headings are drawn in the platform's sans-serif system font, by leaving fontFamily unset: what each
+ * stack resolves to on a phone without the first font's file, which issue #559 brings; the application draws no monospace text, so the
  * monospace stack is the item's as it stands. Every family of every stack is compared, in order: a
  * change to any of them, a fallback included, or a role not listed here, throws, so a font change
  * fails the tests until the application is changed to draw it.
  */
 const MAPPED_FONTS: Record<string, readonly string[]> = {
-  "font-sans": ["ui-sans-serif", "system-ui", "sans-serif"],
-  "font-heading": ["ui-sans-serif", "system-ui", "sans-serif"],
+  "font-sans": ["DM Sans", "ui-sans-serif", "system-ui", "sans-serif"],
+  "font-heading": ["Instrument Sans", "ui-sans-serif", "system-ui", "sans-serif"],
   "font-mono": ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
 };
 

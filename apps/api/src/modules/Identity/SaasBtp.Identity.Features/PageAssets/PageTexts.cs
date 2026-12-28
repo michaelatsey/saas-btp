@@ -13,7 +13,20 @@ internal static class PageTexts
 {
     public const string ProductName = "Rocelis";
 
-    public const string Statement = "Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.";
+    /// <summary>The statement's title.</summary>
+    public const string StatementTitle = "Le suivi des constats de sécurité sur vos chantiers.";
+
+    /// <summary>The statement's sentence, for a person this host does not know.</summary>
+    public const string Statement = "Créez votre entreprise pour centraliser les contrôles, les non-conformités et les actions à mener, chantier par chantier.";
+
+    /// <summary>The word above the title of a page that asks who the person is.</summary>
+    public const string Identification = "Identification";
+
+    /// <summary>The word above the title of a page that asks for the code received.</summary>
+    public const string Verification = "Vérification";
+
+    /// <summary>The word above the title of a page about the person's account.</summary>
+    public const string Account = "Votre compte";
 
     /// <summary>The word of <see cref="Warning"/>.</summary>
     public const string Attention = "Attention";
@@ -32,6 +45,14 @@ internal static class PageTexts
 
     /// <summary>What was refused or failed.</summary>
     public const string Destructive = "destructive";
+
+    /// <summary>What the product does, at the statement's foot: each a title and its sentence.</summary>
+    public static readonly IReadOnlyList<KeyValuePair<string, string>> Points =
+    [
+        new("Constats de sécurité", "Relevez chaque écart constaté sur le terrain."),
+        new("Actions correctives", "Suivez leur traitement jusqu'à leur clôture."),
+        new("Par chantier", "Le suivi de chaque site, une vue d'ensemble pour l'entreprise."),
+    ];
 
     private static readonly (string Status, string[] Texts)[] Statuses =
     [
@@ -58,6 +79,12 @@ internal static class PageTexts
         ArgumentNullException.ThrowIfNull(text);
         return Statuses.FirstOrDefault(entry => entry.Texts.Any(known => Begins(text, known))).Status;
     }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> says what is wrong with what the person typed: it is then shown under the page's field, and
+    /// any other text above the form. Read from the text alone, as its status is (BP002-R2).
+    /// </summary>
+    public static bool IsOfField(string text) => text is SignInPageTexts.NotUsable or SignInPageTexts.HeldByAnother or SignInPageTexts.WrongCode;
 
     /// <summary>The word shown with <paramref name="status"/>, or null when the text itself says it.</summary>
     public static string? WordOf(string? status) => status switch

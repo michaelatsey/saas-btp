@@ -1,0 +1,25 @@
+@* A button of the pages (ADR-ARCH-092): the page's main action ends with an arrow. *@
+<button type="@(Submit ? "submit" : "button")" id="@Id" class="@(Primary ? "primary" : "secondary")">@Text@if (Primary)
+{
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14M12 5l7 7-7 7" />
+    </svg>
+}</button>
+
+@code {
+    /// <summary>What the button says.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = default!;
+
+    /// <summary>Whether it is the page's main action.</summary>
+    [Parameter]
+    public bool Primary { get; set; }
+
+    /// <summary>Whether it sends its form; otherwise the page's script takes it.</summary>
+    [Parameter]
+    public bool Submit { get; set; }
+
+    /// <summary>The button's id, for the page's script.</summary>
+    [Parameter]
+    public string? Id { get; set; }
+}

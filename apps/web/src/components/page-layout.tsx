@@ -1,53 +1,85 @@
 import type { ReactNode } from "react";
 
-import { PRODUCT_NAME } from "@/lib/product";
+import { PRODUCT_NAME, STATEMENT } from "@/lib/product";
 
-// The layout the pages share, in the form of the identity host's sign-in pages, from which a person
-// arrives here (ADR-ARCH-091): a fine line between the parts, two columns from 64rem and one below.
+// The layout every page shares with the identity host's (ADR-ARCH-092, design/README.md): the header, then
+// two columns from 64rem, the statement and the step, and the step alone below. A change here is a change
+// of `PageView` and `PageStylesheet` too: e2e/hosts-alike.spec.ts measures both.
 
-/** The whole page: its content, then the service's state at the foot. */
-export function PageFrame({ children, foot }: { children: ReactNode; foot: ReactNode }) {
+/** What is centred on the page: a box of 1024px at most, its side margins included, so 944px of content from 64rem. */
+const CONTENT = "mx-auto w-full max-w-5xl px-5 lg:px-10";
+
+/** The whole page: its content, then its foot. */
+export function PageFrame({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col">
       {children}
-      <footer className="border-t border-divider px-4 py-4 lg:px-16">{foot}</footer>
+      {foot && (
+        <footer className="has-data-status-message:border-t has-data-status-message:border-divider has-data-status-message:py-5">
+          <div className={CONTENT}>{foot}</div>
+        </footer>
+      )}
     </div>
   );
 }
 
-/** The product's name, the state of the person's account beside it, then what they can do with it. */
-export function PageHeader({ status, children }: { status?: ReactNode; children?: ReactNode }) {
+/** The product's mark, provisional until the logo is decided (ADR-ARCH-063 decision 7). */
+function Mark() {
   return (
-    <header className="flex flex-col gap-3 border-b border-divider px-4 py-4 lg:flex-row lg:flex-wrap lg:items-center lg:px-16">
-      <div className="flex min-h-11 items-center justify-between gap-3 lg:contents">
-        <p className="font-heading text-xl font-bold lg:mr-auto">{PRODUCT_NAME}</p>
-        {status}
+    <svg data-mark="" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" className="shrink-0 fill-foreground">
+      <rect x="1" y="11" width="4" height="8" rx="1" />
+      <rect x="8" y="6" width="4" height="13" rx="1" />
+      <rect x="15" y="1" width="4" height="18" rx="1" className="fill-brand" />
+    </svg>
+  );
+}
+
+/** The mark and the product's name, the account beside them, and under the line what the account's actions answered. */
+export function PageHeader({ account, message }: { account?: ReactNode; message?: ReactNode }) {
+  return (
+    <header>
+      <div className="h-16 border-b border-divider">
+        <div className={`flex h-full items-center justify-between gap-4 ${CONTENT}`}>
+          <p data-product="" className="flex items-center gap-2.5 font-heading text-lg leading-none font-semibold">
+            <Mark />
+            {PRODUCT_NAME}
+          </p>
+          {account}
+        </div>
       </div>
-      {children}
+      <div className="has-data-status-message:pt-5">
+        <div className={CONTENT}>
+          <div className="max-w-xl">{message}</div>
+        </div>
+      </div>
     </header>
   );
 }
 
-/**
- * The page's content: on a computer, the product's statement on the left and the step on the right; on
- * a phone, the step alone, after the statement for a person who has yet to learn what the product is.
- */
-export function PageColumns({ introduces = false, children }: { introduces?: boolean; children: ReactNode }) {
+/** The statement, with `sentence` under its title, and the step. */
+export function PageColumns({ sentence, children }: { sentence?: ReactNode; children: ReactNode }) {
   return (
-    <main className="flex flex-1 flex-col lg:grid lg:grid-cols-2">
-      <div className={`px-4 pt-8 lg:flex lg:flex-col lg:justify-center lg:border-r lg:border-divider lg:p-16 ${introduces ? "" : "hidden"}`}>
-        <p className="max-w-120 text-xl">Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.</p>
+    <div className="flex flex-1 flex-col">
+      <div data-columns="" className={`flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-16 ${CONTENT}`}>
+        <aside className="hidden border-r border-divider py-16 pr-16 lg:flex lg:flex-col lg:justify-between lg:gap-16">
+          <div className="flex flex-col gap-4">
+            <p className="text-sm font-semibold text-brand">{PRODUCT_NAME}</p>
+            <p data-statement-title="" className="font-heading text-[2.125rem] leading-[1.15] font-semibold tracking-[-0.025em] text-balance">
+              {STATEMENT.title}
+            </p>
+            <div className="text-base text-muted-foreground">{sentence}</div>
+          </div>
+          <ul className="divide-y divide-divider border-y border-divider text-sm">
+            {STATEMENT.points.map(({ title, text }) => (
+              <li key={title} className="py-3 text-muted-foreground">
+                <p className="font-semibold text-foreground">{title}</p>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </aside>
+        <main className="mx-auto flex w-full max-w-sm flex-col gap-5 py-8 text-base lg:justify-center lg:py-16">{children}</main>
       </div>
-      <div className="flex w-full max-w-152 flex-col gap-4 px-4 py-8 text-lg lg:self-center lg:p-16">{children}</div>
-    </main>
-  );
-}
-
-/** The page's one title, short and strong; a script can bring the focus to it (./refresh-button.tsx). */
-export function PageTitle({ children }: { children: ReactNode }) {
-  return (
-    <h1 tabIndex={-1} className="font-heading text-3xl font-bold wrap-anywhere outline-none">
-      {children}
-    </h1>
+    </div>
   );
 }

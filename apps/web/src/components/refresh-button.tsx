@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
 
+import { ActionArrow } from "@/components/action-arrow";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -31,8 +32,11 @@ export function RefreshButton({ variant = "default", children }: { variant?: "de
 
   return (
     <Button variant={variant} size="lg" className="w-full" aria-busy={pending} onClick={(event) => refresh(event.currentTarget)}>
-      <RefreshCw aria-hidden="true" data-icon="inline-start" className={pending ? "animate-spin motion-reduce:animate-none" : undefined} />
+      {variant === "outline" && (
+        <RefreshCw aria-hidden="true" data-icon="inline-start" className={pending ? "animate-spin motion-reduce:animate-none" : undefined} />
+      )}
       {children}
+      {variant === "default" && <ActionArrow busy={pending} />}
     </Button>
   );
 }

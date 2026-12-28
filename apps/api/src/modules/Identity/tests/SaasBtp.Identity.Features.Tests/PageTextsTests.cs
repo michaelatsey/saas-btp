@@ -42,6 +42,18 @@ public sealed partial class PageTextsTests
     }
 
     [Fact]
+    public void OnlyWhatIsWrongWithAnEntryIsShownUnderItsField()
+    {
+        Assert.All([SignInPageTexts.NotUsable, SignInPageTexts.HeldByAnother, SignInPageTexts.WrongCode], text => Assert.True(PageTexts.IsOfField(text), text));
+        Assert.All(
+            [
+                "", SignInPageTexts.CheckFailed, CheckPageTexts.CheckFailed, SignInPageTexts.ExpiredCode, StopPageTexts.Failure, StopPageTexts.CodeNotSent,
+                SignInPageTexts.Of(new Notice(SignInPageTexts.Locked, At)), AssistedPageTexts.NewContactRefused,
+            ],
+            text => Assert.False(PageTexts.IsOfField(text), text));
+    }
+
+    [Fact]
     public void AConfirmationAndANeutralStateAddNoWordAndAnInstructionHasNoStatus()
     {
         Assert.All([StopPageTexts.CodeSent, StopPageTexts.Stopped, AssistedPageTexts.Recorded], text => Assert.Equal((text, "success", null), Drawn(text)));

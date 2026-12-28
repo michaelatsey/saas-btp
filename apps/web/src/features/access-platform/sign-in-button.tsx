@@ -1,8 +1,8 @@
 "use client";
 
-import { LoaderCircle, LogIn } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 
+import { ActionArrow } from "@/components/action-arrow";
 import { StatusMessage } from "@/components/status-message";
 import { Button } from "@/components/ui/button";
 
@@ -77,13 +77,12 @@ export function SignInButton() {
     });
   }
 
-  const Icon = pending ? LoaderCircle : LogIn;
   return (
     <div className="flex w-full flex-col gap-3">
       <StatusMessage live>{message}</StatusMessage>
       <Button size="lg" className="w-full" aria-busy={pending} onClick={signIn}>
-        <Icon aria-hidden="true" data-icon="inline-start" className={pending ? "animate-spin motion-reduce:animate-none" : undefined} />
         Se connecter
+        <ActionArrow busy={pending} />
       </Button>
     </div>
   );

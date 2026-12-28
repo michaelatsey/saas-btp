@@ -7,7 +7,7 @@
     </HeadScript>
     <ChildContent>
 <main>
-    <h1>@Document.Title</h1>
+    <HeadingView Step="@Document.Step" Title="@Document.Title" Focus="true" />
     @if (Document.Alert is { } alert)
     {
         <MessageView Message="@alert" Role="alert" />

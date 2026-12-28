@@ -6,12 +6,12 @@ namespace SaasBtp.Identity.Features;
 /// <summary>
 /// The headers of every answer of the operator console, of the stop page, whose one script is the host's own (ADR-ARCH-074
 /// decision 7, ADR-ARCH-080), and of the assisted requester's page, which loads none (#286); and the bounded reading of their
-/// bodies. The stop page itself and the assisted page also load the pages' stylesheet and icon (ADR-ARCH-091).
+/// bodies. The stop page itself and the assisted page also load the pages' stylesheet, icon and fonts (ADR-ARCH-091, ADR-ARCH-092).
 /// </summary>
 internal static class HardenedEndpoint
 {
-    /// <summary>What a page adds to its policy to load the stylesheet and the icon, from the host's own origin only.</summary>
-    internal const string PageAssetsPolicy = "; style-src 'self'; img-src 'self'";
+    /// <summary>What a page adds to its policy to load the stylesheet, the icon and the fonts, from the host's own origin only.</summary>
+    internal const string PageAssetsPolicy = "; style-src 'self'; img-src 'self'; font-src 'self'";
 
     /// <summary>The policy of a page that loads them.</summary>
     internal const string PagePolicy = ContentSecurityPolicy + PageAssetsPolicy;

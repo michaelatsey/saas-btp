@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ThemeProvider } from "@/components/theme-provider";
 import { PRODUCT_NAME } from "@/lib/product";
 
+import "@/components/fonts/fonts.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

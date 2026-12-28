@@ -80,10 +80,14 @@ pnpm --filter @saas-btp/web run test:e2e
   dark to `test-results/screens/`.
 - The stub's `person` (`e2e/stub-api.mjs`, PEOPLE) is who signs in next, with the companies the API lets
   them see; each session keeps its own. `e2e/company.spec.ts` shows the first page in each state: add there
-  a state the page gains.
+  a state the page gains. The account's actions are in the header's menu: open it with `openAccount`, act with
+  `choose` (`e2e/checks.ts`). Check a page with its menu closed, then the menu.
 - `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
   `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
   ADR-ARCH-091).
+- `e2e/hosts-alike.spec.ts` compares the layout of the two hosts, and tries both with a finger, on a phone and
+  on a wide touch screen, and without their fonts. A page of the identity host is opened as that host serves
+  it, policy included, by `openIdentityPage` (`e2e/identity-host.ts`).
 - Chromium needs system libraries; `--with-deps` installs them with `sudo`. Without `sudo`, run the
   screen tests in Playwright's image, at the version of `@playwright/test`. The stub and `next start`
   run inside the container, so it needs no host network:
@@ -264,17 +268,23 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - Use the theme's tokens (`bg-primary`, `text-success-foreground`, ...), never a Tailwind palette
   colour or a literal colour value.
 - Add a shadcn/ui component through the shadcn MCP server (`.mcp.json`), not by hand. Then bring it to
-  the rules: every size at least 48px (`h-12`, `size-12`) and no text below 14px (`text-sm`), and
-  every boundary and focus indicator opaque (`ring-ring`, not `ring-ring/50`). The unit and screen
+  the rules: its sizes stay shadcn's, and where a finger is expected (the variant `touch:`, `globals.css`) it
+  answers over 48px by an `after:` box of its own, as `ui/button.tsx` does, 8px from any other, so two
+  buttons are 20px apart; no text below 14px (`text-sm`), 16px in a field under 64rem; every boundary and
+  focus indicator opaque (`ring-ring`, not `ring-ring/50`). The unit and screen
   tests fail otherwise. The shadcn CLI was used directly only to scaffold the kit, and by
   `theme:install`.
 
 ## The layout the pages share
 
-- A page is a `PageFrame` (`src/components/page-layout.tsx`): the header with the product's name and the
-  account, the content in `PageColumns` (two columns from 64rem, one below) under one `PageTitle`, and the
-  service's state at the foot. Its form is the identity host's sign-in pages', from which a person arrives:
-  keep the two alike (ADR-ARCH-091).
+- The fonts the theme names are declared in `src/components/fonts/fonts.css`, from this application's own
+  origin (`design/README.md`, "The fonts"). Never load one from another origin, nor through `next/font`, which
+  renames it.
+- A page is a `PageFrame` (`src/components/page-layout.tsx`): the header with the mark, the product's name and
+  the account's one menu, the content in `PageColumns` (two columns from 64rem, one below) under one
+  `PageTitle` (a short word, then the title), and the service's state at the foot, only when something is
+  wrong. Its form is the identity host's sign-in pages', from which a person arrives: keep the two alike
+  (ADR-ARCH-092, `design/README.md`). `src/lib/product.ts` holds the words both show.
 - A page for a signed-in person goes inside `AccountPage` (`src/features/access-platform/`): it gives the
   header and every other state of the account, and renders its children for a signed-in person only.
 - A status is a `StatusBadge` (a word) or a `StatusMessage` (a sentence); trying again is a `RefreshButton`.

@@ -3,6 +3,7 @@ import "server-only";
 import { listWorkspaces, readOrganization } from "@saas-btp/api-client";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { cache } from "react";
 
 import { holdsToken, sessionTokens } from "../bff/forward";
 import { freshSession } from "../bff/refresh";
@@ -24,11 +25,11 @@ export type Workspaces = Workspace[] | "ended" | "unreadable";
 const READERS = 5;
 
 /**
- * The workspaces of the person whose session the request's cookie names (BP-001 contract.md §2), read
- * again on every call and kept by no cache: names only. `timeoutMs` bounds the API's reads together. The
+ * The workspaces of the person whose session the request's cookie names (BP-001 contract.md §2): names
+ * only, read once for a page, whatever its parts that need them, and again for the next one. `timeoutMs` bounds the API's reads together. The
  * refresh before them keeps its own bounds: cut short, it could lose the token that replaces the one used.
  */
-export async function readWorkspaces(timeoutMs = 5000): Promise<Workspaces> {
+export const readWorkspaces = cache(async (timeoutMs = 5000): Promise<Workspaces> => {
   const id = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!id) return "ended";
   // The store reads the clock, which Cache Components accept at request time only.
@@ -44,7 +45,7 @@ export async function readWorkspaces(timeoutMs = 5000): Promise<Workspaces> {
   } catch (error) {
     return unreadable(error instanceof Error ? error.message : "failed");
   }
-}
+});
 
 function unreadable(cause: string): "unreadable" {
   console.error(`Workspaces not read: ${cause}`);

@@ -1,3 +1,4 @@
+import { ActionArrow } from "@/components/action-arrow";
 import { buttonVariants } from "@/components/ui/button";
 
 const COMPLETE = "/bff/sign-in/complete";
@@ -11,9 +12,10 @@ export function SignInCompletion() {
   return (
     <>
       <meta httpEquiv="refresh" content={`0;url=${COMPLETE}`} />
-      <p className="text-lg">Encore un instant.</p>
-      <a href={COMPLETE} className={buttonVariants({ className: "w-full" })}>
+      <p>Encore un instant.</p>
+      <a href={COMPLETE} className={buttonVariants({ size: "lg", className: "w-full" })}>
         Continuer
+        <ActionArrow />
       </a>
     </>
   );

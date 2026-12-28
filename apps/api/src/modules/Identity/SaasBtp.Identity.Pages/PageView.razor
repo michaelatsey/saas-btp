@@ -1,5 +1,5 @@
-@* The document around a page's own <main> (ADR-ARCH-091): the host's stylesheet and icon, the product's name and its
-   statement. No inline style and no style attribute, which the pages' content security policy refuses. *@
+@* The document around a page's own <main> (ADR-ARCH-091, ADR-ARCH-092): the host's stylesheet and icon, the header
+   and the product's statement, laid out as the web application's pages. No inline style and no style attribute, which the pages' content security policy refuses. *@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -11,12 +11,38 @@
     @HeadScript
 </head>
 <body>
-<div class="page">
-<header class="brand">
-    <p class="product">@Frame.ProductName</p>
-    <p class="statement">@Frame.Statement</p>
+<header class="header">
+    <div class="content">
+        <p class="product">
+            <svg class="mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <rect x="1" y="11" width="4" height="8" rx="1" />
+                <rect x="8" y="6" width="4" height="13" rx="1" />
+                <rect class="accent" x="15" y="1" width="4" height="18" rx="1" />
+            </svg>
+            @Frame.ProductName
+        </p>
+    </div>
 </header>
+<div class="page">
+<div class="columns">
+<aside class="statement">
+    <div class="claim">
+        <p class="claim-name">@Frame.ProductName</p>
+        <p class="claim-title">@Frame.StatementTitle</p>
+        <p>@Frame.Statement</p>
+    </div>
+    <ul class="points">
+        @foreach (var point in Frame.Points)
+        {
+            <li>
+                <p class="point">@point.Key</p>
+                <p>@point.Value</p>
+            </li>
+        }
+    </ul>
+</aside>
 @ChildContent
+</div>
 </div>
 </body>
 </html>

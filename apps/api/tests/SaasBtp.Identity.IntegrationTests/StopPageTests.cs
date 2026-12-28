@@ -494,7 +494,7 @@ public sealed partial class StopPageTests(ReadinessDatabase database) : IClassFi
             Assert.Contains(text, html, StringComparison.Ordinal);
 
         // Before the script answers, or when it never runs, the opening text is all the page shows.
-        Assert.Contains("<p id=\"stop-status\" role=\"status\">Ouverture en cours. ", html, StringComparison.Ordinal);
+        Assert.Contains("<p id=\"stop-status\" role=\"status\" tabindex=\"-1\">Ouverture en cours. ", html, StringComparison.Ordinal);
         Assert.All(["<div id=\"stop-intro\" hidden", "<div id=\"stop-forms\" hidden", "<p id=\"stop-retry\" hidden"], hidden => Assert.Contains(hidden, html, StringComparison.Ordinal));
 
         using var script = await bench.Person.Client.GetAsync(new Uri("/stop/page.js", UriKind.Relative), Token);
@@ -510,7 +510,7 @@ public sealed partial class StopPageTests(ReadinessDatabase database) : IClassFi
             // The page alone loads a stylesheet and an icon (ADR-ARCH-091): its script and its posts keep the console's policy.
             Assert.Equal(
                 "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
-                + (answer == page ? "; style-src 'self'; img-src 'self'" : ""),
+                + (answer == page ? "; style-src 'self'; img-src 'self'; font-src 'self'" : ""),
                 answer.Headers.GetValues("Content-Security-Policy").Single());
         }
     }

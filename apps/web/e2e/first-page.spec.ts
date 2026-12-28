@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 
 import { axeDefects, ruleDefects } from "./checks";
-import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, iconRatio, interactive, settled, textSizes } from "./rules";
+import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, lineLengths, iconRatio, interactive, settled, textSizes } from "./rules";
 
 const STUB = "http://127.0.0.1:4010";
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
@@ -53,7 +53,7 @@ async function open(page: Page, expected: "available" | "unavailable") {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.goto("/");
-  await expect(page.locator(`[data-api-status="${expected}"]`)).toBeVisible();
+  await expect(page.locator(`[data-api-status="${expected}"]`)).toBeAttached();
   await page.waitForLoadState("networkidle");
   return requests;
 }
@@ -73,14 +73,16 @@ for (const state of ["available", "unavailable"] as const) {
     const vars = scheme === "light" ? item.cssVars.light : { ...item.cssVars.light, ...item.cssVars.dark };
     const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(compose(body)).toBe(compose(vars.background));
-    // The line above the service's state is a decorative separator, not a control's edge.
-    const separator = await page.getByRole("contentinfo").evaluate((el) => getComputedStyle(el).borderTopColor);
+    // The line under the header is a decorative separator, not a control's edge.
+    const separator = await page.getByRole("banner").locator("> div").first().evaluate((el) => getComputedStyle(el).borderBottomColor);
     expect(compose(separator)).toBe(compose(vars.divider));
 
-    // A status by its colour, an icon and a French word.
+    // The service's state is shown when something is wrong only, by its colour, an icon and a French word.
     const status = page.locator(`[data-api-status="${state}"]`);
-    await expect(status.locator("[data-status-icon]")).toHaveCount(1);
-    await expect(status).toContainText(state === "available" ? "Disponible" : "Indisponible");
+    await expect(page.getByRole("contentinfo").locator("[data-status-icon]")).toHaveCount(state === "available" ? 0 : 1);
+    await expect(status).toContainText(state === "available" ? "Le service répond." : "Indisponible");
+    const shown = (await status.boundingBox())!;
+    expect(shown.height > 1).toBe(state === "unavailable");
 
     // One primary action; reading the service again, offered when it does not answer, is a secondary one.
     const others = state === "available" ? [] : ["Vérifier à nouveau"];
@@ -91,10 +93,11 @@ for (const state of ["available", "unavailable"] as const) {
     expect(await ruleDefects(page)).toEqual([]);
 
     // The focus indicator of each target, reached by the keyboard.
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     for (const control of await interactive(page).all()) {
       await page.keyboard.press("Tab");
       await expect(control).toBeFocused();
-        const { ratio, detail } = await focusIndicatorRatio(control);
+      const { ratio, detail } = await focusIndicatorRatio(control);
       expect(ratio, detail).toBeGreaterThanOrEqual(3);
     }
 
@@ -146,20 +149,19 @@ test("the page while the API is being read meets the rules", async ({ page, base
   expect(await still.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(scheme === "dark");
 
   await still.screenshot({ path: `test-results/screens/${scheme}-api-pending.png`, fullPage: true });
-  const defects = [
-    ...(await horizontalOverflow(still)),
-    ...(await clippedText(still)),
-    ...(await textSizes(still)),
-  ];
-  const { ratio, detail } = await iconRatio(pending.locator("svg"));
-  if (ratio < 3) defects.push(`loading icon below 3:1: ${ratio.toFixed(2)} (${detail})`);
-  expect(defects).toEqual([]);
+  // Nothing says that something is wrong before it is known.
+  await expect(still.getByRole("contentinfo").locator("[data-status-message]")).toHaveCount(0);
+  const { width, height } = still.viewportSize()!;
+  await still.setViewportSize({ width: 1280, height: 800 });
+  expect([...(await horizontalOverflow(still)), ...(await clippedText(still)), ...(await textSizes(still)), ...(await lineLengths(still))]).toEqual([]);
+  await still.setViewportSize({ width, height });
+  expect([...(await horizontalOverflow(still)), ...(await clippedText(still)), ...(await textSizes(still)), ...(await lineLengths(still))]).toEqual([]);
   // The same automated accessibility check as the final states, on the waiting state.
   expect(await axeDefects(still)).toEqual({ violations: [], undecidedContrast: [] });
   await still.close();
 
   // The live page then shows the answer.
-  await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
@@ -178,8 +180,8 @@ test("the service is read again on request, through the web application's server
   expect(ratio, detail).toBeGreaterThanOrEqual(3);
   await still.close();
 
-  await expect(page.locator('[data-api-status="available"]')).toBeVisible();
-  await expect(page.locator('[data-api-status="available"]')).toContainText("Disponible");
+  await expect(page.locator('[data-api-status="available"]')).toBeAttached();
+  await expect(page.locator('[data-api-status="available"]')).toContainText("Le service répond.");
   await expect(button).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);

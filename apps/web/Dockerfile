@@ -46,6 +46,8 @@ WORKDIR /app
 COPY --from=dependencies /src ./
 COPY --from=build /src/apps/web/.next apps/web/.next
 COPY apps/web/next.config.ts apps/web/healthcheck.mjs apps/web/
+# The licences of the fonts the build output holds, which go with every copy of them (ADR-ARCH-092).
+COPY apps/web/src/components/fonts/dm-sans-OFL.txt apps/web/src/components/fonts/instrument-sans-OFL.txt apps/web/licences/
 
 # All the server's user may write to: the two caches Next.js fills at run time, and the directory
 # where a deployment mounts the volume of the session file (SESSION_DATABASE_PATH, ADR-ARCH-064),

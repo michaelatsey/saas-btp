@@ -117,8 +117,8 @@ public sealed partial class SignInPageRendererTests
 
         var text = WebUtility.HtmlDecode(html);
         Assert.Contains(SignInPageTexts.Suspended, text, StringComparison.Ordinal);
-        Assert.Contains($">{StopPageTexts.Stop}</button>", text, StringComparison.Ordinal);
-        Assert.Contains($">{SignInPageTexts.OtherContact}</button>", text, StringComparison.Ordinal);
+        Assert.Contains($">{StopPageTexts.Stop}<", text, StringComparison.Ordinal);
+        Assert.Contains($">{SignInPageTexts.OtherContact}<", text, StringComparison.Ordinal);
         Assert.DoesNotContain("cf-turnstile", html, StringComparison.Ordinal);
         Assert.Equal(
             [("client_id", "saasbtp-field"), ("state", "s"), ("flow", "the-flow"), ("step", SignInPagesHandler.StopStep), ("ticket", "the-ticket"),
@@ -141,8 +141,8 @@ public sealed partial class SignInPageRendererTests
             "Cette récupération a déjà pris effet. Si vous ne la reconnaissez pas, contactez l'opérateur au +2252722204000 ou à operateur@saasbtp.ci pour la contester.",
             text,
             StringComparison.Ordinal);
-        Assert.Contains($">{SignInPageTexts.OtherContact}</button>", text, StringComparison.Ordinal);
-        Assert.DoesNotContain($">{StopPageTexts.Stop}</button>", text, StringComparison.Ordinal);
+        Assert.Contains($">{SignInPageTexts.OtherContact}<", text, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{StopPageTexts.Stop}<", text, StringComparison.Ordinal);
         Assert.Contains(("step", SignInPagesHandler.ContactStep), HiddenField().Matches(html).Select(match => (match.Groups["name"].Value, match.Groups["value"].Value)));
     }
 

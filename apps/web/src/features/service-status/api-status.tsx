@@ -1,7 +1,6 @@
 import { connection } from "next/server";
 
 import { RefreshButton } from "@/components/refresh-button";
-import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
 import { readApiStatus } from "@/server/data/service-status";
 
@@ -11,14 +10,13 @@ export async function ApiStatus() {
   const status = await readApiStatus();
   if (status === "available") {
     return (
-      <div className="flex flex-wrap items-center gap-3" data-api-status={status}>
-        <StatusBadge status="success">Disponible</StatusBadge>
-        <p className="text-base">Le service répond.</p>
-      </div>
+      <p className="sr-only" data-api-status={status}>
+        Le service répond.
+      </p>
     );
   }
   return (
-    <div className="flex flex-col gap-3" data-api-status={status}>
+    <div className="flex flex-col gap-5" data-api-status={status}>
       <StatusMessage word="Indisponible">Le service ne répond pas. Vérifiez votre connexion, puis vérifiez à nouveau.</StatusMessage>
       <RefreshButton variant="outline">Vérifier à nouveau</RefreshButton>
     </div>
@@ -27,8 +25,8 @@ export async function ApiStatus() {
 
 export function ApiStatusPending() {
   return (
-    <div className="flex" data-api-status="pending">
-      <StatusBadge status="waiting">Vérification en cours</StatusBadge>
-    </div>
+    <p className="sr-only" data-api-status="pending">
+      Vérification en cours
+    </p>
   );
 }

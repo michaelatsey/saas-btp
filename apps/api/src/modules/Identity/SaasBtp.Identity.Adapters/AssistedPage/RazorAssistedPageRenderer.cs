@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Identity.Features.PageAssets;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.Recoveries.Assisted;
 using SaasBtp.Identity.Features.SignIn.Pages;
@@ -27,10 +28,12 @@ internal sealed class RazorAssistedPageRenderer(IServiceProvider services, ILogg
     private static AssistedDocument Document(ConfirmAssistedRequestOutcome? answer, string? contact)
     {
         var ended = answer is ConfirmAssistedRequestOutcome.Recorded or ConfirmAssistedRequestOutcome.NewContactRefused;
+        var (above, underField) = PageFrames.Alert(answer is null ? null : AssistedPageTexts.Of(answer));
         return new AssistedDocument(
             PageFrames.Frame,
+            PageTexts.Account,
             AssistedPageTexts.Title,
-            PageFrames.Message(answer is null ? null : AssistedPageTexts.Of(answer)),
+            above,
             ended
                 ? null
                 : new AssistedForm(
@@ -39,6 +42,7 @@ internal sealed class RazorAssistedPageRenderer(IServiceProvider services, ILogg
                     AssistedPageTexts.ContactLabel,
                     contact,
                     SignInPageTexts.CodeLabel,
+                    underField,
                     SignInPageTexts.Verify));
     }
 }

@@ -1,6 +1,6 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { axeDefects, ruleDefects } from "./checks";
+import { accountButton, axeDefects, choose, ruleDefects } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
 
 // Signing out of the web application and ending every other session, in the built application (BP-002
@@ -18,8 +18,8 @@ const OTHERS_ENDED = "Vos autres appareils sont déconnectés.";
 
 const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="${value}"]`);
 const signInButton = (page: Page) => page.getByRole("button", { name: "Se connecter" });
-const signOutButton = (page: Page) => page.getByRole("button", { name: "Se déconnecter" });
-const endOthersButton = (page: Page) => page.getByRole("button", { name: "Déconnecter mes autres appareils" });
+const signOut = (page: Page) => choose(page, "Se déconnecter");
+const endOthers = (page: Page) => choose(page, "Déconnecter mes autres appareils");
 /** The message shown: an element that announces one is there before it, empty. */
 const status = (page: Page) => page.getByRole("status").filter({ hasText: /\S/ });
 
@@ -52,11 +52,11 @@ test("signing out shows the person signed out, and the former cookie reaches no 
   const other = await otherDevice(browser);
   await signIn(page);
   const former = (await sessionCookie(context))!;
-  await signOutButton(page).click();
+  await signOut(page);
 
-  await expect(state(page, "signed-out")).toContainText("Non connecté");
+  await expect(state(page, "signed-out")).toBeVisible();
   await expect(signInButton(page)).toBeVisible();
-  await expect(signOutButton(page)).toHaveCount(0);
+  await expect(accountButton(page)).toHaveCount(0);
   await expect(status(page)).toHaveCount(0);
   expect(await context.cookies()).toEqual([]);
 
@@ -73,9 +73,9 @@ test("signing out while the identity host cannot be reached ends the session her
   await signIn(page);
   const former = (await sessionCookie(context))!;
   await setStub({ identityAvailable: false });
-  await signOutButton(page).click();
+  await signOut(page);
 
-  await expect(state(page, "signed-out")).toContainText("Non connecté");
+  await expect(state(page, "signed-out")).toBeVisible();
   await expect(status(page)).toHaveText(UNCONFIRMED);
   expect(await context.cookies()).toEqual([]);
 
@@ -91,7 +91,7 @@ test("a session the server could not close is told as a failure", async ({ page,
     await context.clearCookies();
     await route.fulfill({ status: 503, json: { identityHost: "unconfirmed" } });
   });
-  await signOutButton(page).click();
+  await signOut(page);
   await expect(state(page, "signed-out")).toBeVisible();
   await expect(status(page)).toHaveText(NOT_CLOSED);
 });
@@ -99,23 +99,23 @@ test("a session the server could not close is told as a failure", async ({ page,
 test("a gateway's error is not a sign-out", async ({ page }) => {
   await signIn(page);
   await page.route("**/bff/sign-out", (route) => route.fulfill({ status: 503, body: "Service unavailable" }));
-  await signOutButton(page).click();
+  await signOut(page);
   await expect(status(page)).toHaveText("La déconnexion n'a pas pu se faire. Vous êtes peut-être encore connecté. Réessayez dans un instant.");
   await expect(state(page, "signed-in")).toBeVisible();
-  await expect(signOutButton(page)).toHaveAttribute("aria-busy", "false");
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
 });
 
-for (const { name, button, still, maybe, path } of [
+for (const { name, act, still, maybe, path } of [
   {
     name: "signing out",
-    button: signOutButton,
+    act: signOut,
     still: "Vous êtes toujours connecté sur cet appareil.",
     maybe: "Vous êtes peut-être encore connecté sur cet appareil.",
     path: "**/bff/sign-out",
   },
   {
     name: "ending the other sessions",
-    button: endOthersButton,
+    act: endOthers,
     still: "Vos autres appareils restent connectés.",
     maybe: "Vos autres appareils sont peut-être encore connectés.",
     path: "**/bff/identity/me/sessions/others",
@@ -126,9 +126,9 @@ for (const { name, button, still, maybe, path } of [
     const requests: string[] = [];
     context.on("request", (request) => requests.push(request.url()));
     await context.setOffline(true);
-    await button(page).click();
+    await act(page);
     await expect(status(page)).toHaveText(`${NO_CONNECTION} ${still}`);
-    await expect(button(page)).toHaveAttribute("aria-busy", "false");
+    await expect(accountButton(page)).toHaveAttribute("aria-busy", "false");
     expect(requests).toEqual([]);
     await context.setOffline(false);
     expect(await means(page)).toBe(200);
@@ -137,7 +137,7 @@ for (const { name, button, still, maybe, path } of [
   test(`${name} without an answer does not claim to know what has ended`, async ({ page }) => {
     await signIn(page);
     await page.route(path, (route) => route.abort("internetdisconnected"));
-    await button(page).click();
+    await act(page);
     await expect(status(page)).toHaveText(`${NO_CONNECTION} ${maybe}`);
     await expect(state(page, "signed-in")).toBeVisible();
   });
@@ -147,7 +147,7 @@ test("BP002_AC_61_ending_every_other_session_asks_the_other_device_to_sign_in_ag
   const lost = await otherDevice(browser);
   expect(await means(lost.page)).toBe(200);
   await signIn(page);
-  await endOthersButton(page).click();
+  await endOthers(page);
   await expect(status(page)).toHaveText(OTHERS_ENDED);
   await expect(state(page, "signed-in")).toBeVisible();
   expect(await means(page)).toBe(200);
@@ -159,14 +159,14 @@ test("BP002_AC_61_ending_every_other_session_asks_the_other_device_to_sign_in_ag
 test("BP002_AC_61_a_device_whose_refresh_is_refused_is_asked_to_sign_in_again", async ({ page, browser }) => {
   const lost = await otherDevice(browser);
   await signIn(page);
-  await endOthersButton(page).click();
+  await endOthers(page);
   await expect(status(page)).toHaveText(OTHERS_ENDED);
 
   // It has no identity token yet, so its own request refreshes, and the refresh is refused.
-  await endOthersButton(lost.page).click();
+  await endOthers(lost.page);
   await expect(state(lost.page, "ended")).toContainText("Votre session est terminée. Connectez-vous à nouveau.");
   await expect(signInButton(lost.page)).toBeVisible();
-  await expect(endOthersButton(lost.page)).toHaveCount(0);
+  await expect(accountButton(lost.page)).toHaveCount(0);
   await expect(status(lost.page)).toHaveText(OTHERS_NOT_ENDED);
   await lost.context.close();
 });
@@ -176,12 +176,12 @@ test("a session ended elsewhere while its identity token still serves is told th
   expect(await means(page)).toBe(200);
   await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" });
   const answered = page.waitForResponse("**/bff/identity/me/sessions/others");
-  await endOthersButton(page).click();
+  await endOthers(page);
   expect((await answered).status()).toBe(401);
   await expect(status(page)).toHaveText(OTHERS_NOT_ENDED);
   await expect(state(page, "signed-in")).toBeVisible();
   // What it advises serves.
-  await signOutButton(page).click();
+  await signOut(page);
   await expect(state(page, "signed-out")).toBeVisible();
 });
 
@@ -190,9 +190,9 @@ test("ending the others from a tab left open after signing out in another says t
   const tab = await context.newPage();
   await tab.goto("/");
   await expect(state(tab, "signed-in")).toBeVisible();
-  await signOutButton(page).click();
+  await signOut(page);
   await expect(state(page, "signed-out")).toBeVisible();
-  await endOthersButton(tab).click();
+  await endOthers(tab);
   await expect(state(tab, "signed-out")).toBeVisible();
   await expect(status(tab)).toHaveText(OTHERS_NOT_ENDED);
 });
@@ -208,7 +208,7 @@ test("what a sign-out leaves unconfirmed is shown before the page is read again"
       asked = true;
     },
   );
-  await signOutButton(page).click();
+  await signOut(page);
   await expect(status(page)).toHaveText(UNCONFIRMED);
   await expect.poll(() => asked).toBe(true);
   await expect(state(page, "signed-in")).toBeVisible();
@@ -217,7 +217,7 @@ test("what a sign-out leaves unconfirmed is shown before the page is read again"
 test("the identity host in error on ending the others is told as a failure", async ({ page }) => {
   await signIn(page);
   await setStub({ identityAvailable: false });
-  await endOthersButton(page).click();
+  await endOthers(page);
   await expect(status(page)).toHaveText("Vos autres appareils n'ont pas pu être déconnectés. Réessayez dans un instant.");
   await expect(state(page, "signed-in")).toBeVisible();
 });
@@ -232,10 +232,10 @@ test("a second press while one is pending sends nothing more", async ({ page }) 
     await held;
     await route.continue();
   });
-  await signOutButton(page).click();
-  await expect(signOutButton(page)).toHaveAttribute("aria-busy", "true");
-  await signOutButton(page).click();
-  await endOthersButton(page).click();
+  await signOut(page);
+  await expect(accountButton(page)).toHaveAttribute("aria-busy", "true");
+  await signOut(page);
+  await endOthers(page);
   release();
   await expect(state(page, "signed-out")).toBeVisible();
   expect(sent).toBe(1);
@@ -246,14 +246,14 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
     name: "signed-out-unconfirmed",
     open: async (page) => {
       await setStub({ identityAvailable: false });
-      await signOutButton(page).click();
+      await signOut(page);
       await expect(status(page)).toHaveText(UNCONFIRMED);
     },
   },
   {
     name: "others-ended",
     open: async (page) => {
-      await endOthersButton(page).click();
+      await endOthers(page);
       await expect(status(page)).toHaveText(OTHERS_ENDED);
     },
   },
@@ -261,7 +261,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
     name: "sign-out-no-connection",
     open: async (page, context) => {
       await context.setOffline(true);
-      await signOutButton(page).click();
+      await signOut(page);
       await expect(status(page)).toContainText(NO_CONNECTION);
     },
   },
@@ -276,7 +276,7 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
   test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
     await page.setViewportSize(viewport);
     await signIn(page);
-    await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+    await expect(page.locator('[data-api-status="available"]')).toBeAttached();
     await open(page, context);
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
@@ -285,7 +285,7 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
     await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(name === "signed-out-unconfirmed" ? ["Se connecter"] : []);
     await expect(page.locator("[data-status-message]").filter({ visible: true }).locator("[data-status-icon]")).toHaveCount(1);
     if (size === "desktop") {
-      // The message has a line of its own, under the header's name and actions.
+      // The message is under the header's line, on the margin of the product's name.
       const message = (await page.locator("[data-status-message]").filter({ visible: true }).boundingBox())!;
       const product = (await page.getByRole("banner").getByText("Rocelis").boundingBox())!;
       expect(message.y).toBeGreaterThan(product.y + product.height);

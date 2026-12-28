@@ -178,9 +178,10 @@ pnpm --filter @saas-btp/mobile start
 - `src/theme/theme.ts` imports `design/registry.json` and converts it: each `oklch()` colour into the
   sRGB gamut as hex (React Native draws no `oklch()`), the radius (held once, in the light block) from
   rem to dp. A change to a colour or to the radius reaches the application at its next build without
-  editing it. The body and the headings are drawn in the platform's system font: each font stack of
-  the item is compared, family by family, with the one the application maps (`MAPPED_FONTS`), so a
-  font change fails `tests/theme.test.ts` until the application is changed to draw it.
+  editing it. The body and the headings are drawn in the platform's system font in
+  place of the item's DM Sans and Instrument Sans, until the screens are redrawn (#559, ADR-ARCH-092
+  decision 2): each font stack of the item is compared, family by family, with the one the application
+  replaces (`MAPPED_FONTS`), so another font fails `tests/theme.test.ts`.
 - Never write a colour or a radius in `apps/mobile`: draw `useTheme().colours.<key>` and
   `useTheme().radius`. `tests/no-hard-coded-theme-value.test.ts` fails otherwise. Sizes of the field
   rules live in `src/ui/field.ts`.

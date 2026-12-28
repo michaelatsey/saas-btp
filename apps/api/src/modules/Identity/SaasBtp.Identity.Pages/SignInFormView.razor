@@ -6,23 +6,17 @@
     }
     @if (Form.Contact is { } contact)
     {
-        <p>
-            <label for="contact">@contact.Label</label>
-            <input id="contact" name="contact" type="text" autocomplete="username" required value="@(contact.Value ?? string.Empty)">
-        </p>
+        <FieldView Id="contact" name="contact" Label="@contact.Label" autocomplete="username" value="@(contact.Value ?? string.Empty)" Error="@contact.Error" Focus="true" About="@About" />
     }
     @if (Form.Code is { } entry)
     {
-        <p>
-            <label for="code">@entry.Label</label>
-            <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
-        </p>
+        <FieldView Id="code" name="code" Label="@entry.Label" inputmode="numeric" autocomplete="one-time-code" maxlength="8" Error="@entry.Error" Focus="true" About="@About" />
     }
     @if (Form.Widget is { } widget)
     {
         <div class="cf-turnstile" data-sitekey="@widget.SiteKey" data-action="@widget.Action"></div>
     }
-    <button type="submit" class="@(Primary ? "primary" : "secondary")">@Form.Button</button>
+    <ButtonView Text="@Form.Button" Primary="@Primary" Submit="true" />
 </form>
 
 @code {
@@ -33,4 +27,8 @@
     /// <summary>Whether its button is the page's one primary action (design/field-interface-rules.md, rule 6).</summary>
     [Parameter, EditorRequired]
     public bool Primary { get; set; }
+
+    /// <summary>The ids of the page's texts above the form, or null.</summary>
+    [Parameter]
+    public string? About { get; set; }
 }

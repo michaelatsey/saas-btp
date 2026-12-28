@@ -14,6 +14,11 @@
     <ProjectReference Include="../SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
   </ItemGroup>
 
+  <!-- The fonts of the module's pages with their licences, beside the host's own files (PageAssets/PageFonts.cs, ADR-ARCH-092). -->
+  <ItemGroup>
+    <None Update="PageAssets/Fonts/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- ADR-ARCH-034 §2: the module's Adapters, which implement its ports, and its test projects, as
        they need it. -->
   <ItemGroup>

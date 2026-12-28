@@ -4,26 +4,12 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { axeDefects, ruleDefects } from "./checks";
+import { type Answer, openIdentityPage as open, ORIGIN, PAGES, WIDGET } from "./identity-host";
 import { alpha, compose, contrast, focusIndicatorRatio, interactive, settled, surfaceBehind } from "./rules";
 
-// The identity host's pages (ADR-ARCH-091), which no .NET test opens in a browser: the files of
-// ./identity-pages/ are what the host serves, written and held to it by its own suite
-// (IdentityPagesFixtureTests). They are served here at an origin of their own, each with the
-// Content-Security-Policy the host gives it, in light and dark (the two projects), on a phone and on a desktop.
-const FOLDER = new URL("./identity-pages/", import.meta.url);
-const file = (name: string) => readFileSync(fileURLToPath(new URL(name, FOLDER)), "utf8");
-const PAGES = JSON.parse(file("pages.json")) as Array<{ name: string; path: string; contentSecurityPolicy: string }>;
+// The identity host's pages (./identity-host.ts), in light and dark (the two projects), on a phone and on a desktop.
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));
 const { light, dark } = JSON.parse(readFileSync(REGISTRY, "utf8")).items[0].cssVars as Record<"light" | "dark", Record<string, string>>;
-
-const ORIGIN = "https://identity.example.test";
-const WIDGET = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-// In place of Cloudflare's widget: an empty box of its size. The real one is looked at on staging.
-const WIDGET_STAND_IN = `for (const place of document.querySelectorAll(".cf-turnstile")) {
-  const box = place.appendChild(document.createElement("div"));
-  box.style.width = "300px";
-  box.style.height = "65px";
-}`;
 
 const VIEWPORTS = [
   { name: "phone", viewport: { width: 390, height: 844 } },
@@ -34,71 +20,37 @@ type Status = "neutral" | "success" | "warning" | "destructive";
 const WORDS: Record<Status, string> = { neutral: "", success: "", warning: "Attention", destructive: "Erreur" };
 
 /** What each page offers and tells: its buttons, the primary one first, and its message, by status and text. */
-const EXPECTED: Record<string, { heading: string; buttons: string[]; message?: [Status, string] }> = {
+const EXPECTED: Record<string, { heading: string; buttons: string[]; message?: [Status, string]; field?: string }> = {
   contact: { heading: "Connexion", buttons: ["Recevoir un code"] },
-  "contact-refused": { heading: "Connexion", buttons: ["Recevoir un code"], message: ["destructive", "Ce contact n'est pas utilisable : saisissez un numéro de téléphone mobile ou une adresse e-mail."] },
+  "contact-refused": { heading: "Connexion", buttons: ["Recevoir un code"], field: "contact", message: ["destructive", "Ce contact n'est pas utilisable : saisissez un numéro de téléphone mobile ou une adresse e-mail."] },
   "contact-wait": { heading: "Connexion", buttons: ["Recevoir un code"], message: ["warning", "Trop de demandes de code. Réessayez après le 11/01/2027 à 11:00 GMT."] },
   "contact-stopped": { heading: "Connexion", buttons: ["Recevoir un code"], message: ["success", "La récupération est arrêtée. Votre compte n'a pas changé."] },
   "contact-nothing-to-stop": { heading: "Connexion", buttons: ["Recevoir un code"], message: ["neutral", "Il n'y a rien à arrêter."] },
   code: { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code"] },
-  "code-refused": { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code"], message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
+  "code-refused": { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code"], field: "code", message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
   creation: { heading: "Connexion", buttons: ["Créer le compte", "Ne pas créer"] },
   declined: { heading: "Connexion", buttons: ["Utiliser un autre contact"] },
   suspended: { heading: "Connexion", buttons: ["Arrêter la récupération", "Utiliser un autre contact"], message: ["warning", "Une récupération de ce compte est en cours, et ce contact est suspendu jusqu'à sa fin. Si vous n'en êtes pas à l'origine, vous pouvez l'arrêter maintenant."] },
   "took-effect": { heading: "Récupération déjà effectuée", buttons: ["Utiliser un autre contact"], message: ["warning", "Cette récupération a déjà pris effet. Si vous ne la reconnaissez pas, contactez l'opérateur au +2252722204000 ou à operateur@saasbtp.ci pour la contester. Si vous n'avez plus aucun contact de ce compte, demandez-lui une récupération assistée."] },
   "second-contact-offer": { heading: "Connexion", buttons: ["Ajouter", "Plus tard"], message: ["warning", "Votre compte n'a qu'un numéro de téléphone. Quiconque détient ce numéro peut se connecter à votre compte, et si vous le perdez, seule la récupération assistée par l'opérateur vous y ramènera. Ajoutez une adresse e-mail ou un second numéro. Vous pouvez aussi créer des codes de secours, qui ne dépendent d'aucun numéro."] },
   "second-contact": { heading: "Connexion", buttons: ["Recevoir un code", "Plus tard"] },
-  "second-contact-refused": { heading: "Connexion", buttons: ["Recevoir un code", "Plus tard"], message: ["destructive", "Ce contact appartient déjà à un autre compte : il n'a pas été ajouté."] },
+  "second-contact-refused": { heading: "Connexion", buttons: ["Recevoir un code", "Plus tard"], field: "contact", message: ["destructive", "Ce contact appartient déjà à un autre compte : il n'a pas été ajouté."] },
   "second-code": { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code", "Plus tard"] },
-  "second-code-refused": { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code", "Plus tard"], message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
+  "second-code-refused": { heading: "Connexion", buttons: ["Valider", "Demander un nouveau code", "Plus tard"], field: "code", message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
   "no-longer-valid": { heading: "Connexion", buttons: [], message: ["warning", "Cette demande de connexion n'est plus valable. Recommencez depuis l'application."] },
   check: { heading: "Vérification", buttons: ["Continuer"] },
   "check-refused": { heading: "Vérification", buttons: ["Continuer"], message: ["destructive", "La vérification a échoué. Réessayez."] },
   assisted: { heading: "Récupération assistée", buttons: ["Valider"] },
-  "assisted-refused": { heading: "Récupération assistée", buttons: ["Valider"], message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
+  "assisted-refused": { heading: "Récupération assistée", buttons: ["Valider"], field: "assisted-code", message: ["destructive", "Le code est incorrect. Saisissez-le à nouveau."] },
   "assisted-expired": { heading: "Récupération assistée", buttons: ["Valider"], message: ["warning", "Le code a expiré. Demandez-en un nouveau."] },
   "assisted-locked": { heading: "Récupération assistée", buttons: ["Valider"], message: ["warning", "Trop de codes incorrects. Réessayez après le 11/01/2027 à 11:00 GMT."] },
   "assisted-new-contact-refused": { heading: "Récupération assistée", buttons: [], message: ["destructive", "Ce nouveau contact ne peut pas servir à une récupération."] },
   "assisted-recorded": { heading: "Récupération assistée", buttons: [], message: ["success", "Votre demande est enregistrée. Si elle concerne un compte, elle prendra effet dans 7 jours, sauf si elle est arrêtée. Connectez-vous alors avec ce nouveau contact."] },
 };
 
-type Answer = { outcome: string; heading: string | null; text: string; acceptsFactorCode: boolean };
 const answer = (outcome: string, text: string, more: Partial<Answer> = {}): Answer => ({ outcome, heading: null, text, acceptsFactorCode: false, ...more });
 const PENDING = answer("pending", "");
 const WAIT = "Réessayez après le 11/01/2027 à 11:00 GMT.";
-
-/** Serves the page `name` as the host does; `post` answers the stop page's posts, null for a failure with no body. */
-async function open(page: Page, name: string, post: (path: string) => Promise<Answer | null> | Answer | null = () => null) {
-  const served = PAGES.find((p) => p.name === name)!;
-  const requests: string[] = [];
-  await page.addInitScript(() => {
-    const violations: string[] = [];
-    (window as unknown as { __violations: string[] }).__violations = violations;
-    document.addEventListener("securitypolicyviolation", (e) => violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
-  });
-  await page.route("**/*", async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    requests.push(request.url());
-    if (request.url() === WIDGET) return route.fulfill({ contentType: "text/javascript", body: WIDGET_STAND_IN });
-    if (url.origin !== ORIGIN) return route.abort();
-    if (request.method() === "POST") {
-      const answered = await post(url.pathname);
-      return answered ? route.fulfill({ json: answered }) : route.fulfill({ status: 500 });
-    }
-    if (url.pathname === "/pages.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: file("pages.css") });
-    if (url.pathname === "/stop/page.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: file("stop-page.js") });
-    if (url.pathname === served.path)
-      return route.fulfill({
-        contentType: "text/html; charset=utf-8",
-        headers: { "Content-Security-Policy": served.contentSecurityPolicy },
-        body: file(`${name}.html`),
-      });
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${ORIGIN}${served.path}${name === "stop" ? "#secret" : ""}`);
-  return requests;
-}
 
 /** Every rendered text at 4.5:1 against what it is drawn on, whatever its size (rule 2). */
 async function textDefects(page: Page): Promise<string[]> {
@@ -136,13 +88,37 @@ async function expectStatuses(page: Page, vars: Record<string, string>, statuses
   for (const status of statuses) {
     const drawing = page.locator(`[data-status="${status}"]`).locator("visible=true");
     await expect(drawing).toHaveText(WORDS[status]);
+    await expect(drawing).toHaveCSS("font-weight", "600");
     const colours = (target: Locator) => target.evaluate((el) => ({ colour: getComputedStyle(el).color, surface: getComputedStyle(el).backgroundColor }));
     const message = drawing.locator("..");
     await expect(message.locator("p")).not.toBeEmpty();
     expect(compose((await colours(drawing)).colour)).toBe(compose(vars[status === "neutral" ? "foreground" : status]));
+    // Under a field, without a box, in the status's own colour.
+    if (await message.evaluate((el) => el.classList.contains("error"))) {
+      expect(alpha((await colours(message)).surface)).toBe(0);
+      expect(compose((await colours(message.locator("p"))).colour)).toBe(compose(vars[status]));
+      continue;
+    }
     expect(compose((await colours(message)).surface)).toBe(compose(vars[status === "neutral" ? "muted" : `${status}-subtle`]));
     expect(compose((await colours(message.locator("p"))).colour)).toBe(compose(vars.foreground));
   }
+}
+
+/** A text as a pattern finds it. */
+const escaped = (text: string) => text.trim().replace(/\s+/g, " ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** What is wrong with a field, said under it and by it, its edge in `destructive`; every other field has none. */
+async function expectFieldError(page: Page, vars: Record<string, string>, id: string, text: string) {
+  const field = page.locator(`#${id}`);
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  // The error first, then what the page says above its field.
+  expect(await field.evaluate((el) => el.getAttribute("aria-describedby")!.split(" ")[0])).toBe(`${id}-error`);
+  await expect(field).toHaveAccessibleDescription(new RegExp(`^Erreur ${escaped(text)}`));
+  await expect(page.locator(".error").locator("visible=true").getByRole("alert")).toHaveText(text);
+  await expect(page.locator("[aria-invalid]")).toHaveCount(1);
+  expect(compose(await field.evaluate((el) => getComputedStyle(el).borderTopColor))).toBe(compose(vars.destructive));
+  const [box, error] = [(await field.boundingBox())!, (await page.locator(`#${id}-error`).boundingBox())!];
+  expect(error.y - (box.y + box.height)).toBeCloseTo(8, 0);
 }
 
 /** Every check of a page as it stands. */
@@ -188,7 +164,17 @@ for (const { name: size, viewport } of VIEWPORTS) {
         await expectButtons(page, expected.buttons);
         if (!expected.buttons.length) await expect(page.locator("form")).toHaveCount(0);
         await expectStatuses(page, { ...light, ...(scheme === "dark" ? dark : {}) }, expected.message ? [expected.message[0]] : []);
-        if (expected.message) {
+        // On arriving, the focus is on the field or, without one, on the title.
+        const fields = page.locator("input:not([type=hidden])");
+        await expect((await fields.count()) ? page.locator("input:focus") : page.getByRole("heading", { level: 1 })).toBeFocused();
+        // The focus passes over what the page says before its field: the field is described by it.
+        if (await fields.count()) {
+          const said = await page.locator("main > .message p, main > p:not(.footer)").allTextContents();
+          for (const text of said) await expect(page.locator("input:focus")).toHaveAccessibleDescription(new RegExp(escaped(text)));
+        }
+        if (expected.field) await expectFieldError(page, { ...light, ...(scheme === "dark" ? dark : {}) }, expected.field, expected.message![1]);
+        else await expect(page.locator("[aria-invalid], .error")).toHaveCount(0);
+        if (expected.message && !expected.field) {
           const text = page.locator(".message > p");
           await expect(text).toBeVisible();
           await expect(text).toHaveText(expected.message[1]);
@@ -200,19 +186,6 @@ for (const { name: size, viewport } of VIEWPORTS) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       });
     }
-
-    test(`the identity host's pages are laid out for a ${size}`, async ({ page }) => {
-      await open(page, "contact");
-      const [brand, step] = [(await page.locator(".brand").boundingBox())!, (await page.locator("main").boundingBox())!];
-      await expect(page.locator(".product")).toHaveText("Rocelis");
-      if (size === "desktop") {
-        await expect(page.getByText("Suivez vos chantiers au même endroit")).toBeVisible();
-        expect(step.x).toBeGreaterThanOrEqual(brand.x + brand.width);
-      } else {
-        await expect(page.getByText("Suivez vos chantiers au même endroit")).toBeHidden();
-        expect(step.y).toBeGreaterThanOrEqual(brand.y + brand.height);
-      }
-    });
 
     // The stop page's own script, on the answers of the host.
     const STOP = "Arrêter la récupération";
@@ -249,15 +222,21 @@ for (const { name: size, viewport } of VIEWPORTS) {
         for (const shown of [refused, outcome]) {
           await page.getByLabel("Code d'arrêt").fill("12345678");
           await page.getByRole("button", { name: STOP }).click();
-          await expect(page.locator("#stop-status")).toHaveText(shown.text);
+          const wrong = shown.outcome === "wrong_code";
+          await expect(page.locator("#stop-status")).toHaveText(wrong ? "" : shown.text);
+          if (wrong) await expectFieldError(page, { ...light, ...(scheme === "dark" ? dark : {}) }, "stop-code", shown.text);
+          else await expect(page.locator("[aria-invalid], .error:visible")).toHaveCount(0);
         }
+        // To the field, or without one to the title, or to the answer that stands in its place.
+        const arrived = !over ? "#stop-code" : outcome.outcome === "nothing_to_stop" ? "#stop-status" : "#stop-heading";
+        await expect(page.locator(arrived)).toBeFocused();
 
         const heading = page.getByRole("heading", { level: 1 });
         if (outcome.outcome === "nothing_to_stop") await expect(heading).toHaveCount(0);
         else await expect(heading).toHaveText(outcome.heading ?? STOP);
         await expect(page.locator("#stop-lead")).toBeVisible({ visible: !over });
         await expect(page.locator("#stop-forms")).toBeVisible({ visible: !over });
-        await expectStop(page, scheme, requests, outcome.outcome, outcome.text, [status], over ? [] : [STOP, SEND]);
+        await expectStop(page, scheme, requests, outcome.outcome, outcome.outcome === "wrong_code" ? "" : outcome.text, [status], over ? [] : [STOP, SEND]);
       });
     }
 
@@ -266,10 +245,29 @@ for (const { name: size, viewport } of VIEWPORTS) {
         const requests = await open(page, "stop", () => ({ ...PENDING, acceptsFactorCode: factor }));
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(STOP);
         await expect(page.locator("#stop-lead")).toBeVisible();
+        await expect(page.locator("#stop-code")).toBeFocused();
         const buttons = [STOP, SEND, ...(factor ? ["Arrêter avec un code de secours"] : [])];
         await expectStop(page, testInfo.project.name as "light" | "dark", requests, factor ? "pending-factor" : "pending", "", [], buttons);
       });
     }
+
+    test(`a wrong code of the factor is told under its own field, ${size}`, async ({ page }, testInfo) => {
+      const refused = answer("wrong_code", "Le code est incorrect. Saisissez-le à nouveau.");
+      const answers: (Answer | null)[] = [{ ...PENDING, acceptsFactorCode: true }, refused, null, refused];
+      await open(page, "stop", () => answers.shift() ?? null);
+      const vars = { ...light, ...(testInfo.project.name === "dark" ? dark : {}) };
+      await page.locator("#stop-factor-code").fill("12345678");
+      await page.getByRole("button", { name: "Arrêter avec un code de secours" }).click();
+      await expectFieldError(page, vars, "stop-factor-code", refused.text);
+      await expect(page.locator("#stop-factor-code")).toBeFocused();
+      // No answer says nothing of the code: the focus stays on it all the same, to send it again.
+      await page.getByRole("button", { name: "Arrêter avec un code de secours" }).click();
+      await expect(page.locator("#stop-status")).not.toBeEmpty();
+      await expect(page.locator("#stop-factor-code")).toBeFocused();
+      await page.locator("#stop-code").fill("12345678");
+      await page.getByRole("button", { name: STOP }).click();
+      await expectFieldError(page, vars, "stop-code", refused.text);
+    });
 
     test(`the stop page meets the rules while it opens, then without an answer, ${size}`, async ({ page }, testInfo) => {
       const scheme = testInfo.project.name as "light" | "dark";

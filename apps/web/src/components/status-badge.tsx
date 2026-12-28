@@ -1,8 +1,7 @@
-import { CircleCheck, LoaderCircle, UserRound } from "lucide-react";
+import { CircleCheck, LoaderCircle } from "lucide-react";
 
 const BADGES = {
   success: { Icon: CircleCheck, look: "border-success bg-success-subtle text-success" },
-  neutral: { Icon: UserRound, look: "border-border bg-muted text-foreground" },
   waiting: { Icon: LoaderCircle, look: "border-border bg-muted text-foreground" },
 };
 
@@ -11,8 +10,8 @@ export function StatusBadge({ status, children }: { status: keyof typeof BADGES;
   const { Icon, look } = BADGES[status];
   const waiting = status === "waiting";
   return (
-    <p className={`inline-flex w-fit items-center gap-2 rounded-lg border px-3 py-2 text-base font-semibold whitespace-nowrap ${look}`}>
-      <Icon aria-hidden="true" data-status-icon={waiting ? undefined : ""} className={waiting ? "size-6 animate-spin motion-reduce:animate-none" : "size-6"} />
+    <p className={`inline-flex w-fit items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm font-semibold whitespace-nowrap ${look}`}>
+      <Icon aria-hidden="true" data-status-icon={waiting ? undefined : ""} className={waiting ? "size-5 animate-spin motion-reduce:animate-none" : "size-5"} />
       {children}
     </p>
   );

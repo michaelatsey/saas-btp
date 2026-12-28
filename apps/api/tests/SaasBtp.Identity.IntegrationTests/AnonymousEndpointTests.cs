@@ -32,6 +32,8 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
         "/delivery-statuses/email",
         "/delivery-statuses/sms",
         "/favicon.ico",
+        "/fonts/dm-sans.woff2",
+        "/fonts/instrument-sans.woff2",
         "/health/live",
         "/health/ready",
         "/pages.css",
@@ -150,6 +152,8 @@ public sealed class AnonymousEndpointTests(ReadinessDatabase database) : IClassF
             // The pages' stylesheet and icon (ADR-ARCH-091).
             (HttpMethod.Get, "/pages.css", HttpStatusCode.OK),
             (HttpMethod.Get, "/favicon.ico", HttpStatusCode.OK),
+            (HttpMethod.Get, "/fonts/dm-sans.woff2", HttpStatusCode.OK),
+            (HttpMethod.Get, "/fonts/instrument-sans.woff2", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/live", HttpStatusCode.OK),
             (HttpMethod.Get, "/health/ready", HttpStatusCode.OK),
         ];

@@ -60,15 +60,38 @@ internal static class StopPageScript
     for (const drawing of drawn) drawing.hidden = drawing.dataset.status !== name;
   };
 
-  const show = (answer) => {
+  // What is wrong with a code is said under its field, and nowhere else (ADR-ARCH-092).
+  const refuse = (input, text) => {
+    const error = element(input.id + "-error");
+    error.hidden = !text;
+    error.querySelector("[role=alert]").textContent = text;
+    if (text) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", error.id);
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  };
+  const clear = () => {
+    refuse(code, "");
+    refuse(factorCode, "");
+  };
+
+  const show = (answer, input) => {
     const over = ["stopped", "took_effect", "nothing_to_stop"].includes(answer.outcome);
     heading.textContent = answer.heading || title;
     intro.hidden = answer.outcome === "nothing_to_stop";
     lead.hidden = over;
     forms.hidden = over;
     if (answer.outcome === "pending") factorForm.hidden = !answer.acceptsFactorCode;
-    draw(statuses[answer.outcome]);
-    status.textContent = answer.text || "";
+    const refused = answer.outcome === "wrong_code" && input;
+    draw(refused ? undefined : statuses[answer.outcome]);
+    status.textContent = refused ? "" : answer.text || "";
+    if (refused) refuse(input, answer.text);
+    // To the field that was sent, or without one to the title, or to what stands in its place.
+    if (over) (intro.hidden ? status : heading).focus();
+    else (input || code).focus();
   };
 
   // The server's answer, or null when there is none to show: no connection, or a failure answered with no body.
@@ -87,16 +110,17 @@ internal static class StopPageScript
     }
   };
 
-  const run = async (path, body) => {
+  const run = async (path, body, input) => {
     const current = opened;
     for (const button of buttons) button.disabled = true;
     draw();
+    clear();
     status.textContent = "";
     const answer = await post(path, { secret, ...body });
     if (current !== opened) return;
     for (const button of buttons) button.disabled = false;
     // Without an answer the forms stay usable: a code may have been sent all the same.
-    show(answer || { outcome: "failed", text: main.dataset.failure });
+    show(answer || { outcome: "failed", text: main.dataset.failure }, input);
   };
 
   // Until the host has said what the secret names, the page states nothing of a recovery and shows no form.
@@ -106,6 +130,7 @@ internal static class StopPageScript
     secret = location.hash.slice(1);
     code.value = "";
     factorCode.value = "";
+    clear();
     intro.hidden = true;
     forms.hidden = true;
     factorForm.hidden = true;
@@ -128,11 +153,11 @@ internal static class StopPageScript
   element("stop-send").addEventListener("click", () => run("/stop/code", {}));
   element("stop-code-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run("/stop", { code: digits(code) });
+    run("/stop", { code: digits(code) }, code);
   });
   factorForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    run("/stop", { factorCode: digits(factorCode) });
+    run("/stop", { factorCode: digits(factorCode) }, factorCode);
   });
   retry.addEventListener("click", open);
   window.addEventListener("hashchange", open);

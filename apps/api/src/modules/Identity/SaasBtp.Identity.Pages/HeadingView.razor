@@ -1,0 +1,23 @@
+@* A page's one title, under a short word that says where the person is (ADR-ARCH-092). *@
+<div class="heading">
+    <p class="step">@Step</p>
+    <h1 id="@Id" tabindex="-1" autofocus="@Focus">@Title</h1>
+</div>
+
+@code {
+    /// <summary>The word above the title.</summary>
+    [Parameter, EditorRequired]
+    public string Step { get; set; } = default!;
+
+    /// <summary>The title.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = default!;
+
+    /// <summary>The title's id, for the page's script.</summary>
+    [Parameter]
+    public string? Id { get; set; }
+
+    /// <summary>Whether the title takes the focus as the page opens: a page with no field.</summary>
+    [Parameter]
+    public bool Focus { get; set; }
+}

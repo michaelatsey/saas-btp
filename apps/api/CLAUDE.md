@@ -256,9 +256,12 @@ project in a deployment:
   one whose count cannot be written logs an Error naming the notice and the provider's message. With the `Messages`
   group unset, each of them answers 500 with no body and logs a Warning naming it.
 - The sign-in, check, stop and `/assisted` pages share one document, `PageView`, and link `GET /pages.css` and
-  `GET /favicon.ico`, anonymous constants of the module (`Features/PageAssets/`, ADR-ARCH-091); the operator console does
-  not. Never write a `style` attribute or element: their policy allows `style-src 'self'` alone. The stylesheet's
-  variables are a copy of `design/registry.json`, compared by `PageStylesheetTests`: change both. A text shown as a
+  `GET /favicon.ico`, anonymous constants of the module (`Features/PageAssets/`, ADR-ARCH-091); the stylesheet loads the
+  two fonts of `/fonts/` (ADR-ARCH-092). The operator console links none of them. Never write a `style` attribute or
+  element: their policy allows styles, images and fonts from `'self'` alone. The stylesheet's variables are a copy of `design/registry.json`, compared by `PageStylesheetTests`: change both. A browser keeps a
+  font for a week: a font that changes takes a new path (`PageFonts`). The layout is the web application's first page's,
+  words included (`design/README.md`): change both, `apps/web/e2e/hosts-alike.spec.ts` compares them. Under 64rem or with a
+  coarse pointer a control answers over 48px beyond its 36px drawing: two are 20px apart. A text shown as a
   message gets its status in `PageTexts`, and in the stop page's script for an outcome. After any change of a page, the
   stylesheet, the stop page's script or a policy, run `IdentityPagesFixtureTests` with `UPDATE_IDENTITY_PAGES=1`, commit
   `apps/web/e2e/identity-pages/`, and run the web application's screen tests, which measure those files.

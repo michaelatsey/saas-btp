@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,16 @@ describe("the image's Dockerfile", () => {
     const deadline = Number(readFileSync(PROBE, "utf8").match(/DEADLINE_MS = (\d+)/)?.[1]);
     expect(deadline).toBeGreaterThan(0);
     expect(timeout).toBeGreaterThan(deadline);
+  });
+
+  // The build output holds the fonts alone, and their licences go with every copy of them (ADR-ARCH-092). A file a
+  // COPY names and the build context lacks fails the image's build, which CI runs on every pull request.
+  it("copies the licence of each font into the final stage", () => {
+    const fonts = readdirSync(fileURLToPath(new URL("../../src/components/fonts/", import.meta.url))).filter((name) => name.endsWith(".woff2"));
+    expect(fonts).toHaveLength(2);
+    const final = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+    const copied = final.match(/^COPY (.*) apps\/web\/licences\/$/m)?.[1].split(" ");
+    expect(copied).toEqual(fonts.map((name) => `apps/web/src/components/fonts/${name.replace(".woff2", "-OFL.txt")}`));
   });
 
   it("starts every stage from one base image, pinned by digest", () => {

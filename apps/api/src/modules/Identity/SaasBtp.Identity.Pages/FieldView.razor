@@ -1,0 +1,59 @@
+@* A field, its label above it and what is wrong with it under it (ADR-ARCH-092). *@
+<div class="field">
+    <label for="@Id">@Label</label>
+    <input id="@Id" type="text" @attributes="Attributes" required autofocus="@Focus" aria-invalid="@(Error is null ? null : "true")" aria-describedby="@Description">
+    @if (Error is not null || Scripted)
+    {
+        <div class="error" id="@ErrorId" hidden="@(Error is null)">
+            <StatusView Status="destructive" Word="@ErrorWord" />
+            <p role="alert">@Error?.Text</p>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The field's id.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = default!;
+
+    /// <summary>The field's label.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = default!;
+
+    /// <summary>What is wrong with what was typed, or null.</summary>
+    [Parameter]
+    public PageMessage? Error { get; set; }
+
+    /// <summary>The word of an error the page's script shows, whose place is then there, hidden; null on a page without a script.</summary>
+    [Parameter]
+    public string? ScriptedWord { get; set; }
+
+    /// <summary>Whether the field takes the focus as the page opens.</summary>
+    [Parameter]
+    public bool Focus { get; set; }
+
+    /// <summary>
+    /// The ids of the page's texts before the field, or null: the field takes the focus as the page opens, so a screen reader
+    /// reads them with it.
+    /// </summary>
+    [Parameter]
+    public string? About { get; set; }
+
+    /// <summary>The input's other attributes.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private bool Scripted => ScriptedWord is not null;
+
+    private string ErrorId => Id + "-error";
+
+    private string? Description => (About, Error) switch
+    {
+        (null, null) => null,
+        (null, _) => ErrorId,
+        (_, null) => About,
+        _ => $"{ErrorId} {About}",
+    };
+
+    private string? ErrorWord => Error?.Word ?? ScriptedWord;
+}

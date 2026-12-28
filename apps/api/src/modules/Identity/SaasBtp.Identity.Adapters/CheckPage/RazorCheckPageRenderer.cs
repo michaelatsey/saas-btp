@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using SaasBtp.Identity.Features.CheckPage;
 using SaasBtp.Identity.Features.Contacts.RequestCode;
+using SaasBtp.Identity.Features.PageAssets;
 using SaasBtp.Identity.Features.Ports;
 using SaasBtp.Identity.Features.SignIn.Pages;
 using SaasBtp.Identity.Pages;
@@ -37,6 +38,7 @@ internal sealed class RazorCheckPageRenderer(IServiceProvider services, ILoggerF
         ArgumentNullException.ThrowIfNull(page);
         return new CheckDocument(
             PageFrames.Frame,
+            PageTexts.Identification,
             CheckPageTexts.Title,
             SignInPageTexts.WidgetScript,
             PageFrames.Message(page.CheckFailed ? CheckPageTexts.CheckFailed : null),
