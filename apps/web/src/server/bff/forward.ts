@@ -100,12 +100,12 @@ function route(request: NextRequest): { target: ForwardTarget; segments: string[
   }
 }
 
-function sessionTokens(session: Session): string[] {
+export function sessionTokens(session: Session): string[] {
   const { api, identity, refreshToken } = session.data;
   return [api?.value, identity?.value, refreshToken].filter((token): token is string => !!token);
 }
 
-function holdsToken(value: string, tokens: readonly string[]): boolean {
+export function holdsToken(value: string, tokens: readonly string[]): boolean {
   return tokens.some((token) => value.includes(token));
 }
 

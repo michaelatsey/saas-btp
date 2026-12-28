@@ -20,7 +20,8 @@ const state = (page: Page, value: string) => page.locator(`[data-sign-in-state="
 const signInButton = (page: Page) => page.getByRole("button", { name: "Se connecter" });
 const signOutButton = (page: Page) => page.getByRole("button", { name: "Se déconnecter" });
 const endOthersButton = (page: Page) => page.getByRole("button", { name: "Déconnecter mes autres appareils" });
-const status = (page: Page) => page.getByRole("status");
+/** The message shown: an element that announces one is there before it, empty. */
+const status = (page: Page) => page.getByRole("status").filter({ hasText: /\S/ });
 
 async function setStub(data: { identityAvailable?: boolean }) {
   expect((await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify(data) })).status).toBe(204);
@@ -266,16 +267,30 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
   },
 ];
 
-for (const { name, open } of screens) {
-  test(`the screen ${name} meets the rules`, async ({ page, context }, testInfo) => {
+const sizes = [
+  { size: "phone", suffix: "", viewport: { width: 390, height: 844 } },
+  { size: "desktop", suffix: "-desktop", viewport: { width: 1280, height: 800 } },
+];
+
+for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) => sizes.map((at) => ({ ...screen, ...at })))) {
+  test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize(viewport);
     await signIn(page);
     await expect(page.locator('[data-api-status="available"]')).toBeVisible();
     await open(page, context);
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}.png`, fullPage: true });
+    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    await expect(page.locator(".bg-primary")).toHaveText(["Vérifier à nouveau"]);
-    await expect(status(page).locator("[data-status-icon]")).toHaveCount(1);
+    // Signing in is the primary action of a person signed out; a person signed in has none to do here.
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(name === "signed-out-unconfirmed" ? ["Se connecter"] : []);
+    await expect(page.locator("[data-status-message]").filter({ visible: true }).locator("[data-status-icon]")).toHaveCount(1);
+    if (size === "desktop") {
+      // The message has a line of its own, under the header's name and actions.
+      const message = (await page.locator("[data-status-message]").filter({ visible: true }).boundingBox())!;
+      const product = (await page.getByRole("banner").getByText("Rocelis").boundingBox())!;
+      expect(message.y).toBeGreaterThan(product.y + product.height);
+      expect(message.x).toBe(product.x);
+    }
     expect(await ruleDefects(page)).toEqual([]);
     for (const control of await interactive(page).all()) {
       await control.focus();

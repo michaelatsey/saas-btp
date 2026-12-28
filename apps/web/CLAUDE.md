@@ -78,6 +78,9 @@ pnpm --filter @saas-btp/web run test:e2e
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
   another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
   dark to `test-results/screens/`.
+- The stub's `person` (`e2e/stub-api.mjs`, PEOPLE) is who signs in next, with the companies the API lets
+  them see; each session keeps its own. `e2e/company.spec.ts` shows the first page in each state: add there
+  a state the page gains.
 - `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
   `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
   ADR-ARCH-091).
@@ -265,6 +268,22 @@ CSRF header and forwarding are ADR-ARCH-064's.
   every boundary and focus indicator opaque (`ring-ring`, not `ring-ring/50`). The unit and screen
   tests fail otherwise. The shadcn CLI was used directly only to scaffold the kit, and by
   `theme:install`.
+
+## The layout the pages share
+
+- A page is a `PageFrame` (`src/components/page-layout.tsx`): the header with the product's name and the
+  account, the content in `PageColumns` (two columns from 64rem, one below) under one `PageTitle`, and the
+  service's state at the foot. Its form is the identity host's sign-in pages', from which a person arrives:
+  keep the two alike (ADR-ARCH-091).
+- A page for a signed-in person goes inside `AccountPage` (`src/features/access-platform/`): it gives the
+  header and every other state of the account, and renders its children for a signed-in person only.
+- A status is a `StatusBadge` (a word) or a `StatusMessage` (a sentence); trying again is a `RefreshButton`.
+  A new animation or transition stops under reduced motion (`motion-reduce:`).
+- What the API says of the person is read as `readWorkspaces` does (`src/server/data/found-company.ts`): the
+  session's token through `freshSession`, `no-store`, the answer checked, and a read that failed told apart
+  from an empty one. Return names, never a token or an identifier the screen does not use.
+- A person who has one workspace never reads « espace » or « espace de travail »: the word is for telling
+  several apart.
 
 ## Next.js
 

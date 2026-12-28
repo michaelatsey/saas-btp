@@ -1,19 +1,25 @@
-import { SignInStateCard } from "@/features/access-platform/sign-in-state";
-import { ServiceStatusCard } from "@/features/service-status/service-status-card";
-import { PRODUCT_NAME } from "@/lib/product";
+import { PageFrame } from "@/components/page-layout";
+import { AccountPage } from "@/features/access-platform/account-page";
+import { ReadAgain } from "@/features/access-platform/read-again";
+import { SessionEnded } from "@/features/access-platform/session-ended";
+import { CompanyHome } from "@/features/found-company/company-home";
+import { ServiceStatus } from "@/features/service-status/service-status";
 
 export default function Home() {
+  // The company's read may be the first to learn that the session is over: the page is then read again,
+  // once. After a refused refresh its header says so too. When the API alone refuses the token, the web
+  // application still holds the session: the header keeps the way to close it.
+  const sessionEnded = (
+    <>
+      <SessionEnded />
+      <ReadAgain />
+    </>
+  );
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-8">
-      <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold text-muted-foreground">{PRODUCT_NAME}</p>
-        <h1 className="text-3xl font-bold">Bienvenue</h1>
-        <p className="text-lg">
-          Suivez vos chantiers au même endroit : contrôles sécurité, non-conformités et actions à mener.
-        </p>
-      </header>
-      <SignInStateCard />
-      <ServiceStatusCard />
-    </main>
+    <PageFrame foot={<ServiceStatus />}>
+      <AccountPage>
+        <CompanyHome sessionEnded={sessionEnded} />
+      </AccountPage>
+    </PageFrame>
   );
 }

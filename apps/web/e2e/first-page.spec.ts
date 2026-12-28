@@ -73,8 +73,8 @@ for (const state of ["available", "unavailable"] as const) {
     const vars = scheme === "light" ? item.cssVars.light : { ...item.cssVars.light, ...item.cssVars.dark };
     const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(compose(body)).toBe(compose(vars.background));
-    // The line above the card's action is a decorative separator, not a control's edge.
-    const separator = await page.locator('[data-slot="card-footer"]').evaluate((el) => getComputedStyle(el).borderTopColor);
+    // The line above the service's state is a decorative separator, not a control's edge.
+    const separator = await page.getByRole("contentinfo").evaluate((el) => getComputedStyle(el).borderTopColor);
     expect(compose(separator)).toBe(compose(vars.divider));
 
     // A status by its colour, an icon and a French word.
@@ -82,10 +82,11 @@ for (const state of ["available", "unavailable"] as const) {
     await expect(status.locator("[data-status-icon]")).toHaveCount(1);
     await expect(status).toContainText(state === "available" ? "Disponible" : "Indisponible");
 
-    // One primary action; signing in is drawn as a secondary one.
-    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(["Vérifier à nouveau"]);
-    await expect(page.locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(["Se connecter"]);
-    await expect(page.getByRole("button")).toHaveCount(2);
+    // One primary action; reading the service again, offered when it does not answer, is a secondary one.
+    const others = state === "available" ? [] : ["Vérifier à nouveau"];
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText(["Se connecter"]);
+    await expect(page.locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(others);
+    await expect(page.getByRole("button")).toHaveCount(1 + others.length);
 
     expect(await ruleDefects(page)).toEqual([]);
 
@@ -108,7 +109,7 @@ for (const state of ["available", "unavailable"] as const) {
 test("the focus ring stands apart from the button it surrounds", async ({ page }) => {
   await setApi(true);
   await open(page, "available");
-  const button = page.getByRole("button", { name: "Vérifier à nouveau" });
+  const button = page.getByRole("button", { name: "Se connecter" });
   await page.keyboard.press("Tab");
   while (!(await button.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab");
   await settled(page);
@@ -163,10 +164,10 @@ test("the page while the API is being read meets the rules", async ({ page, base
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
 
-test("the primary action reads the API again, through the web application's server only", async ({ page, baseURL }) => {
-  await setApi(true);
-  const requests = await open(page, "available");
-  await setApi(false, SLOW_MS);
+test("the service is read again on request, through the web application's server only", async ({ page, baseURL }) => {
+  await setApi(false);
+  const requests = await open(page, "unavailable");
+  await setApi(true, SLOW_MS);
   const button = page.getByRole("button", { name: "Vérifier à nouveau" });
   await button.click();
 
@@ -177,9 +178,9 @@ test("the primary action reads the API again, through the web application's serv
   expect(ratio, detail).toBeGreaterThanOrEqual(3);
   await still.close();
 
-  await expect(page.locator('[data-api-status="unavailable"]')).toBeVisible();
-  await expect(page.locator('[data-api-status="unavailable"]')).toContainText("Indisponible");
-  await expect(button).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator('[data-api-status="available"]')).toBeVisible();
+  await expect(page.locator('[data-api-status="available"]')).toContainText("Disponible");
+  await expect(button).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
@@ -187,9 +188,9 @@ test("the primary action reads the API again, through the web application's serv
 test("a control boundary below 3:1 fails the rules", async ({ page }) => {
   await setApi(true);
   await open(page, "available");
-  // The button drawn in the card's own colour, with no border: no visible edge.
+  // The button drawn in the page's own colour, with no border: no visible edge.
   await page.addStyleTag({
-    content: '[data-slot="button"] { background-color: var(--card) !important; border-color: transparent !important; }',
+    content: '[data-slot="button"] { background-color: var(--background) !important; border-color: transparent !important; }',
   });
   const defects = await ruleDefects(page);
   expect(defects.some((d) => d.startsWith("boundary at rest below 3:1"))).toBe(true);

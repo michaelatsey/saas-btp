@@ -1,7 +1,11 @@
 // A stand-in for the API and the identity host during the screen tests: it answers the API's
 // anonymous GET /api/v1/ping, and its state is set by the tests through POST /__stub/state:
 // `available` (default true) and `delayMs` (default 0), the time it waits before answering, and
-// `identityAvailable` (default true): when false, the identity host drops every connection.
+// `identityAvailable` (default true): when false, the identity host drops every connection. `person`
+// (default "none"), one of PEOPLE, is who signs in from then on: each session keeps its own, so two
+// browsers can be two persons. `tokenSeconds` (default 600) is how long the next access tokens last;
+// under 30 s, the application refreshes them before each use. `available` and `delayMs` also hold for
+// the API's two reads, GET /api/v1/workspaces and GET /api/v1/organizations/{id}.
 // The identity host's sign-in is tests/support/fake-identity-host.mjs's: its authorization endpoint
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
@@ -20,6 +24,28 @@ const MAX_BODY_BYTES = 1024;
 let available = true;
 let identityAvailable = true;
 let delayMs = 0;
+let person = "none";
+let tokenSeconds = 600;
+
+/** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
+const PEOPLE = {
+  none: [],
+  one: [{ name: "Chantier Nord", company: "Entreprise de test" }],
+  "same-name": [{ name: "Kouassi BTP", company: "Kouassi BTP" }],
+  several: [
+    { name: "Chantier Nord", company: "Entreprise de test" },
+    { name: "Kouassi BTP", company: "Kouassi BTP" },
+    { name: "Travaux de la rive sud", company: null },
+    // As long as a name can be made, with no place to break it.
+    { name: "Réhabilitation", company: "Constructions".repeat(8) },
+  ],
+  "company-hidden": [{ name: "Chantier Nord", company: null }],
+  // Their session ends between the two reads: the API answers 401 to the second.
+  "ended-meanwhile": [{ name: "Chantier Nord", company: 401 }],
+  // Never the real API's answers: TOKEN stands for the access token the request carries.
+  "token-in-workspace": [{ name: "TOKEN", company: "Entreprise de test" }],
+  "token-in-company": [{ name: "Chantier Nord", company: "Chez TOKEN" }],
+};
 
 /** The state a request body sets, or null when it is not one the tests need. */
 function parseState(body) {
@@ -33,16 +59,38 @@ function parseState(body) {
   const nextAvailable = state.available ?? true;
   const nextDelay = state.delayMs ?? 0;
   const nextIdentity = state.identityAvailable ?? true;
+  const nextPerson = state.person ?? "none";
+  const nextSeconds = state.tokenSeconds ?? 600;
   if (typeof nextAvailable !== "boolean" || typeof nextIdentity !== "boolean") return null;
   if (!Number.isSafeInteger(nextDelay) || nextDelay < 0 || nextDelay > MAX_DELAY_MS) return null;
-  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity };
+  if (typeof nextPerson !== "string" || !Object.hasOwn(PEOPLE, nextPerson)) return null;
+  if (!Number.isSafeInteger(nextSeconds) || nextSeconds < 1 || nextSeconds > 600) return null;
+  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity, person: nextPerson, tokenSeconds: nextSeconds };
 }
 
 const identityHost = createFakeIdentityHost({
   origin: process.env.IDENTITY_ORIGIN,
   publicKey: process.env.WEB_CLIENT_PUBLIC_KEY,
   redirectUri: process.env.WEB_CLIENT_REDIRECT_URI,
+  person: () => person,
+  tokenSeconds: () => tokenSeconds,
 });
+
+/** The API's answer to one of its two reads, for the person whose token the request carries. */
+function readOfApi(path, headers) {
+  if (!available) return { status: 503 };
+  const caller = identityHost.apiCaller(headers);
+  if (caller === undefined) return { status: 401 };
+  const token = (headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  const shown = (name) => name.replace("TOKEN", token);
+  const id = (index) => `${caller}-${index}`;
+  if (path === "/api/v1/workspaces") {
+    return { status: 200, body: PEOPLE[caller].map(({ name }, index) => ({ id: id(index), name: shown(name), organizationId: id(index) })) };
+  }
+  const found = PEOPLE[caller].find((_, index) => path === `/api/v1/organizations/${id(index)}`);
+  if (found?.company === 401) return { status: 401 };
+  return found?.company ? { status: 200, body: { id: path.split("/").at(-1), name: shown(found.company), status: "declared" } } : { status: 404 };
+}
 
 async function toIdentityHost(req, res) {
   let body = "";
@@ -73,7 +121,7 @@ createServer((req, res) => {
         res.writeHead(400).end();
         return;
       }
-      ({ available, delayMs, identityAvailable } = state);
+      ({ available, delayMs, identityAvailable, person, tokenSeconds } = state);
       res.writeHead(204).end();
     });
     return;
@@ -93,6 +141,13 @@ createServer((req, res) => {
       } else {
         res.writeHead(503).end();
       }
+    }, delayMs);
+    return;
+  }
+  if (req.method === "GET" && /^\/api\/v1\/(workspaces$|organizations\/)/.test(req.url)) {
+    setTimeout(() => {
+      const { status, body } = readOfApi(req.url, new Headers(req.headers));
+      res.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body));
     }, delayMs);
     return;
   }
