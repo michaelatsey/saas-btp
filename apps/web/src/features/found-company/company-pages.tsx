@@ -41,7 +41,7 @@ function List({ workspaces, several }: { workspaces?: Workspace[]; several: bool
   );
 }
 
-/** « Accueil »: with several workspaces, all of them, none chosen for the person. */
+/** « Vue d'ensemble »: with several workspaces, all of them, none chosen for the person. */
 export function HomeContent({ path }: { path: string }) {
   const { several, workspaces } = useWorkspaces(path);
   return (

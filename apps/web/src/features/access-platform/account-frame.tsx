@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { AppSidebar } from "@/components/app-sidebar";
-import { entryAt, isFold, MENU } from "@/components/menu-entries";
+import { entryAt, isFold, MENU, shownMenu } from "@/components/menu-entries";
 import { OutsideMenuContext } from "@/components/outside-menu";
 import { PageColumns, PageFrame, PageHeader } from "@/components/page-layout";
 import { SiteHeader } from "@/components/site-header";
@@ -55,7 +55,7 @@ export function AccountFrame({ state, menuOpen, company, service, children }: Pa
         <SidebarInset role={inProduct ? undefined : "none"} data-sign-in-state={state}>
           <PageFrame foot={!inProduct && service}>
             <PageHeader
-              bar={inProduct ? <SiteHeader title={entryAt(path)?.label ?? ""} busy={actions.pending} /> : undefined}
+              bar={inProduct ? <SiteHeader title={entryAt(path)?.label ?? ""} create={path === "/" ? shownMenu().create : undefined} busy={actions.pending} /> : undefined}
               account={<SessionMenu state={state} actions={actions} />}
               message={actions.message}
               service={inProduct && service}

@@ -291,7 +291,9 @@ CSRF header and forwarding are ADR-ARCH-064's.
   person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu (`app-sidebar.tsx`), its title in the site header (`site-header.tsx`), the account,
   and every other state (signed out, session over, no company, not read): it is rendered for that person only.
 - The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. A page there is
-  a route file holding an `EntryPage` for its path. To make a capability ready, or to hide it, change its `state`;
+  a route file holding an `EntryPage` for its path. Its `create`, « Nouveau chantier », is the link the site header shows on
+  « Vue d'ensemble » only. The menu folds to its icons: an entry's `label` is then its tooltip, and what has no icon is
+  not seen, so check a change of the menu open, folded and on a phone. To make a capability ready, or to hide it, change its `state`;
   the content of a ready page is the children of its `EntryPage`.
 - A name the API gives is shown only from a read made since the person arrived on the page or came back to the tab,
   never from the page's own first answer; every state of the account is read again in the same way

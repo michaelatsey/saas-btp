@@ -12,13 +12,15 @@ pages use shadcn/ui's `dashboard-01` and its components as they ship, with our c
 
 ## Decision
 1. **The components are shadcn/ui's, as they ship**: structure, sizes, spacing, radius, transitions, the sheet on a phone,
-   folding, its cookie `sidebar_state` and its shortcut. What we change is the theme, the French words and the mark. A file
+   folding, its cookie `sidebar_state` and its shortcut. The menu folds to its icons (`collapsible="icon"`), with the company's
+   place and « Sécurité » as in `sidebar-07`. What we change is the theme, the French words and the mark. A file
    of `ui/` changed for another reason says why on the pull request.
 2. **These pages meet WCAG 2.2 AA**, and not the stricter rules of the other pages: a target is at least 24 by 24 CSS pixels at
    every width and with any pointer (SC 2.5.8), and text has its contrast (SC 1.4.3). The least text size, the 48px area, the
    8px distance and the edge at 3:1 of every control do not apply to them.
 3. **`border` and `sidebar-border` are quiet lines**, with the value of `divider`, as shadcn/ui uses them. `input` keeps 3:1 and
-   draws the edge of a control on the pages of decision 4.
+   draws the edge of a control on the pages of decision 4. **`sidebar` is not `background`**, so that the page stands out from the
+   menu as in `dashboard-01`: it has the value of `muted` in light and of `card` in dark, and `sidebar-accent` that of `border`.
 4. **Nothing else changes.** The sign-in pages, on both hosts, and the field application keep every rule. A signed-out page
    of the web application is measured by those, whatever component it uses.
 

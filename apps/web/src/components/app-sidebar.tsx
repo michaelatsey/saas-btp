@@ -1,10 +1,9 @@
 "use client";
 
-import { ChevronRight, CirclePlus, LoaderCircle, Mail } from "lucide-react";
+import { ChevronRight, LoaderCircle } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sidebar,
@@ -20,6 +19,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { PRODUCT_NAME } from "@/lib/product";
@@ -28,8 +28,9 @@ import { Mark } from "./mark";
 import { isFold, type MenuEntry, type MenuFold, shownMenu } from "./menu-entries";
 import { WHILE_INSIDE_MENU } from "./outside-menu";
 
-// The composition of shadcn/ui's `dashboard-01` (header, quick action, groups, second group at the bottom, account)
-// and, for what unfolds, of its `sidebar-07` (ADR-ARCH-093), filled from the menu's one list.
+// The composition of shadcn/ui's `dashboard-01` (header, groups, second group at the bottom, account) and, for the
+// company, what unfolds and the menu folded to its icons, of its `sidebar-07` (ADR-ARCH-093), filled from the menu's
+// one list.
 
 /** What a choice in the menu does besides its own effect: it closes the phone's menu. */
 export function useMenuChoice() {
@@ -63,9 +64,17 @@ function Entry({ entry: { path: to, label, Icon }, path }: { entry: MenuEntry; p
 
 function Fold({ fold: { label, Icon, entries }, path, unfolded, onUnfold }: { fold: MenuFold } & Pick<Parts, "path" | "unfolded" | "onUnfold">) {
   const chosen = useMenuChoice();
+  const { state, isMobile, setOpen } = useSidebar();
+  // Folded to its icons, the menu has no room for the entries: a press then opens it on them.
+  const iconsOnly = state === "collapsed" && !isMobile;
+  const change = (open: boolean) => {
+    if (iconsOnly) setOpen(true);
+    onUnfold(open);
+  };
+  const holdsCurrent = iconsOnly && entries.some(({ path: to }) => to === path);
   return (
-    <Collapsible open={unfolded} onOpenChange={onUnfold} className="group/collapsible" render={<SidebarMenuItem />}>
-      <CollapsibleTrigger render={<SidebarMenuButton tooltip={label} />}>
+    <Collapsible open={unfolded && !iconsOnly} onOpenChange={change} className="group/collapsible" render={<SidebarMenuItem />}>
+      <CollapsibleTrigger render={<SidebarMenuButton tooltip={label} isActive={holdsCurrent} aria-current={holdsCurrent ? "true" : undefined} />}>
         <Icon aria-hidden="true" />
         <span>{label}</span>
         <ChevronRight aria-hidden="true" className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
@@ -97,52 +106,31 @@ type Parts = {
 };
 
 export function AppSidebar({ path, company, account, unfolded, onUnfold }: Parts) {
-  const chosen = useMenuChoice();
-  const { create, inbox, groups, secondary } = shownMenu();
+  const { groups, secondary } = shownMenu();
   return (
-    <Sidebar collapsible="offcanvas" variant="inset" className={WHILE_INSIDE_MENU}>
+    <Sidebar collapsible="icon" variant="inset" className={WHILE_INSIDE_MENU}>
       <nav aria-label="Menu principal" data-side-menu="" className="flex min-h-0 flex-1 flex-col">
         <SidebarHeader>
           <SidebarMenu>
-            <SidebarMenuItem className="flex items-center gap-2 p-1.5">
-              <Mark />
-              {/* In the place of the company's name when there is none to show, or several. */}
-              <span className="text-base font-semibold [&:has(~[data-kept-place])]:hidden">{PRODUCT_NAME}</span>
-              {company}
+            <SidebarMenuItem>
+              {/* The team switcher of `sidebar-07`, which opens nothing while a person cannot change company: it takes no press. */}
+              <SidebarMenuButton size="lg" className="pointer-events-none" render={<div />}>
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                  <Mark plain />
+                </div>
+                {/* In the place of the company's name when there is none to show, or several. */}
+                <span className="truncate font-medium [&:has(~[data-kept-place])]:hidden">{PRODUCT_NAME}</span>
+                {company}
+              </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
           {groups.map(({ title, items }, index) => (
             <SidebarGroup key={index} role={title ? "group" : undefined} aria-label={title}>
-              {title && <SidebarGroupLabel>{title}</SidebarGroupLabel>}
-              <SidebarGroupContent className="flex flex-col gap-2">
-                {index === 0 && (
-                  <SidebarMenu>
-                    <SidebarMenuItem className="flex items-center gap-2">
-                      <SidebarMenuButton
-                        tooltip={create.label}
-                        className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
-                        render={<Link href={create.path} prefetch={false} onClick={chosen} />}
-                      >
-                        <CirclePlus aria-hidden="true" />
-                        <span>{create.label}</span>
-                      </SidebarMenuButton>
-                      {inbox && (
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="size-8 group-data-[collapsible=icon]:opacity-0"
-                          nativeButton={false}
-                          render={entryLink(inbox.path, path, chosen)}
-                        >
-                          <Mail aria-hidden="true" />
-                          <span className="sr-only">{inbox.label}</span>
-                        </Button>
-                      )}
-                    </SidebarMenuItem>
-                  </SidebarMenu>
-                )}
+              {/* Folded, shadcn/ui's label is unseen but lies over the last entry of the group above: it lets the press through. */}
+              {title && <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">{title}</SidebarGroupLabel>}
+              <SidebarGroupContent>
                 <SidebarMenu>
                   {items.map((item) =>
                     isFold(item) ? (
@@ -167,6 +155,7 @@ export function AppSidebar({ path, company, account, unfolded, onUnfold }: Parts
         </SidebarContent>
         <SidebarFooter>{account}</SidebarFooter>
       </nav>
+      <SidebarRail />
     </Sidebar>
   );
 }

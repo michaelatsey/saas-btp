@@ -37,12 +37,12 @@ describe("the one list of the menu", () => {
   it("has the groups and the entries the product offers, in their order", () => {
     const words = MENU.groups.map(({ title, items }) => [title, items.map((item) => (isFold(item) ? [item.label, item.entries.map(({ label }) => label)] : item.label))]);
     expect(words).toEqual([
-      [undefined, ["Accueil", "Mes tâches"]],
+      [undefined, ["Vue d'ensemble", "Boîte de réception", "Mes tâches"]],
       ["Opérations", ["Chantiers", ["Sécurité", ["Constats", "Actions correctives", "Audits et inspections", "Causeries sécurité"]], "Journal de chantier", "Documents"]],
       ["Pilotage", ["Tableaux de bord", "Rapports"]],
       ["Organisation", ["Membres", "Équipes"]],
     ]);
-    expect([MENU.create.label, MENU.inbox.label, MENU.secondary.map(({ label }) => label)]).toEqual(["Nouveau chantier", "Boîte de réception", ["Paramètres"]]);
+    expect([MENU.create, MENU.secondary.map(({ label }) => label)]).toEqual([{ label: "Nouveau chantier", path: "/chantiers" }, ["Paramètres"]]);
     expect(MENU.account.map(({ label }) => label)).toEqual(["Mon profil", "Compte et sécurité", "Mes entreprises", "Préférences de notification", "Langue"]);
   });
 

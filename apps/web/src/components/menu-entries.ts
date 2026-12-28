@@ -48,35 +48,30 @@ export type MenuFold = { label: string; Icon: LucideIcon; entries: MenuEntry[] }
 export type MenuGroup = { title?: string; items: (MenuEntry | MenuFold)[] };
 
 export type Menu = {
-  /** The first thing to do: a link to an entry's page, which is not an entry. */
+  /** The first thing to do, in the site header of « Vue d'ensemble »: a link to an entry's page, which is not an entry. */
   create: { label: string; path: string };
-  /** Beside it, a button with an envelope. */
-  inbox: MenuEntry;
   groups: MenuGroup[];
   /** At the bottom of the menu. */
   secondary: MenuEntry[];
   account: MenuEntry[];
 };
 
-/** The menu as drawn: its envelope may be hidden, as any entry. */
-export type ShownMenu = Omit<Menu, "inbox"> & { inbox?: MenuEntry };
-
 // The one list of the product's menu: the menu and the pages are made from it. To make a
 // capability ready, or to hide one, change its `state` here and nothing else.
 export const MENU: Menu = {
   create: { label: "Nouveau chantier", path: "/chantiers" },
-  inbox: {
-    label: "Boîte de réception",
-    path: "/boite-de-reception",
-    Icon: Mail,
-    state: "coming",
-    sentence: "Ce qui vous est adressé : une action attribuée, une correction à vérifier, un retard.",
-    lines: ["Voir ce qui attend une réponse de votre part.", "Ouvrir directement l'action ou le constat concerné.", "Garder ce que vous avez déjà traité."],
-  },
   groups: [
     {
       items: [
-        { label: "Accueil", path: "/", Icon: House, state: "ready" },
+        { label: "Vue d'ensemble", path: "/", Icon: House, state: "ready" },
+        {
+          label: "Boîte de réception",
+          path: "/boite-de-reception",
+          Icon: Mail,
+          state: "coming",
+          sentence: "Ce qui vous est adressé : une action attribuée, une correction à vérifier, un retard.",
+          lines: ["Voir ce qui attend une réponse de votre part.", "Ouvrir directement l'action ou le constat concerné.", "Garder ce que vous avez déjà traité."],
+        },
         {
           label: "Mes tâches",
           path: "/mes-taches",
@@ -258,8 +253,8 @@ export const MENU: Menu = {
 export const isFold = (item: MenuEntry | MenuFold): item is MenuFold => "entries" in item;
 
 /** Every entry of a list, hidden ones included, in the menu's order. */
-export function entriesOf(menu: ShownMenu): MenuEntry[] {
-  return [...(menu.inbox ? [menu.inbox] : []), ...menu.groups.flatMap(({ items }) => items.flatMap((item) => (isFold(item) ? item.entries : [item]))), ...menu.secondary, ...menu.account];
+export function entriesOf(menu: Menu): MenuEntry[] {
+  return [...menu.groups.flatMap(({ items }) => items.flatMap((item) => (isFold(item) ? item.entries : [item]))), ...menu.secondary, ...menu.account];
 }
 
 /** The entry of an address, or undefined when the list has none there or hides it. */
@@ -268,7 +263,7 @@ export function entryAt(path: string, menu: Menu = MENU): MenuEntry | undefined 
 }
 
 /** The menu as drawn: without what is hidden, nor what would be left empty. */
-export function shownMenu(menu: Menu = MENU): ShownMenu {
+export function shownMenu(menu: Menu = MENU): Menu {
   const shown = (entries: MenuEntry[]) => entries.filter(({ state }) => state !== "hidden");
   const groups = menu.groups
     .map(({ title, items }) => ({
@@ -278,5 +273,5 @@ export function shownMenu(menu: Menu = MENU): ShownMenu {
         .filter((item) => (isFold(item) ? item.entries.length > 0 : item.state !== "hidden")),
     }))
     .filter(({ items }) => items.length > 0);
-  return { create: menu.create, inbox: shown([menu.inbox])[0], groups, secondary: shown(menu.secondary), account: shown(menu.account) };
+  return { create: menu.create, groups, secondary: shown(menu.secondary), account: shown(menu.account) };
 }

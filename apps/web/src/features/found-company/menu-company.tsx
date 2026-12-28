@@ -9,11 +9,11 @@ export function MenuCompany({ workspace: { name, company }, number }: { workspac
   const fresh = useIsFresh(number);
   const { unreachable } = useReadAgain();
   return (
-    <KeptPlace className="min-w-0 flex-1 leading-tight" waiting={unreachable && <p className="text-sm">La connexion manque.</p>}>
+    <KeptPlace className="min-w-0 flex-1 text-left text-sm leading-tight" waiting={unreachable && <p>La connexion manque.</p>}>
       {fresh && (
         <div data-menu-company="">
-          <p className="truncate text-base font-semibold">{company ?? name}</p>
-          {company !== undefined && company !== name && <p className="truncate text-xs text-muted-foreground">{name}</p>}
+          <p className="truncate font-medium">{company ?? name}</p>
+          {company !== undefined && company !== name && <p className="truncate text-xs">{name}</p>}
         </div>
       )}
     </KeptPlace>

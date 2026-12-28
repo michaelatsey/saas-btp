@@ -47,7 +47,7 @@ const TEXT_ON_SURFACES: Record<string, string[]> = {
   destructive: ["destructive-subtle", "background", "card"],
 };
 
-// The sidebar's own focus token, on the sidebar.
+// The sidebar's own focus token, on the sidebar and on its current entry.
 const SIDEBAR_NON_TEXT = ["sidebar-ring"];
 
 /** Every requirement the rules set on a theme's colours, derived from the variables it declares. */
@@ -79,8 +79,8 @@ export function requirements(vars: Vars): Requirement[] {
     }
   }
   for (const token of SIDEBAR_NON_TEXT) {
-    if (has(token) && has("sidebar")) {
-      out.push({ foreground: token, surface: "sidebar", minimum: NON_TEXT_RATIO });
+    for (const surface of ["sidebar", "sidebar-accent"]) {
+      if (has(token) && has(surface)) out.push({ foreground: token, surface, minimum: NON_TEXT_RATIO });
     }
   }
   return out;

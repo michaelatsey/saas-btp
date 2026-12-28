@@ -38,8 +38,11 @@ export function AccountMenu({ path, actions: { pending, run } }: { path: string;
     <SidebarMenu>
       <SidebarMenuItem>
     <DropdownMenu>
-      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" aria-busy={pending} />}>
-        <AccountIcon pending={pending} />
+      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" tooltip="Votre compte" className="aria-expanded:bg-sidebar-accent" aria-busy={pending} />}>
+        {/* In the place of the avatar, whose size it has: the menu folded to its icons shows it alone. */}
+        <div className="flex aspect-square size-8 items-center justify-center">
+          <AccountIcon pending={pending} />
+        </div>
         <span className="truncate font-medium">Votre compte</span>
         <EllipsisVertical aria-hidden="true" className="ml-auto size-4" />
       </DropdownMenuTrigger>

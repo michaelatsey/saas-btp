@@ -84,10 +84,15 @@ A person who has a company works in the layout of shadcn/ui's `dashboard-01`, us
 mark (ADR-ARCH-093): `apps/web/src/components/app-sidebar.tsx`, `site-header.tsx` and `ui/sidebar.tsx`. Its sizes are
 shadcn's and are written in no other place.
 
-- **The menu** (`Sidebar`, `offcanvas`, `inset`): the company at the top; « Nouveau chantier » and the envelope of « Boîte de
-  réception »; the groups; « Paramètres » at the bottom; « Votre compte » last. « Sécurité » unfolds as in `sidebar-07`. On a
-  phone the menu is a sheet.
-- **The site header**: the button that shows the menu or puts it away, then the page's title.
+- **The menu** (`Sidebar`, `icon`, `inset`): the company at the top, as the team switcher of `sidebar-07`, without a menu while
+  a person has one company; the groups; « Paramètres » at the bottom; « Votre compte » last. « Sécurité » unfolds as in
+  `sidebar-07`. On a phone the menu is a sheet.
+- **The menu folded** shows the mark, the entries' icons, each with its tooltip, and the account's icon. « Sécurité » is shown as
+  current for the pages under it, and a press on it opens the menu and unfolds it.
+- **The colours of the menu**: `sidebar` has the value of `muted` in light and of `card` in dark, so that the page stands out from
+  the menu; `sidebar-accent`, behind the current entry, has the value of `border`. On its filled square the mark has one colour.
+- **The site header**: the button that folds the menu, or opens it on a phone, then the page's title. On « Vue d'ensemble » only,
+  « Nouveau chantier » is on the right; under 23rem its icon alone, with the same accessible name.
 - **A page**: one sentence that says what it is for, then its content. What the account's actions answered, and the
   service's state when something is wrong, are above it.
 - **A page not ready** says so: « En préparation » in the `info` pair, then two to four lines, between `divider`
