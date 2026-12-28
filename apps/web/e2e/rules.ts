@@ -118,6 +118,12 @@ export async function clippedText(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * The layout of the pages after signing in, which follows shadcn/ui's sizes and WCAG 2.2 AA (ADR-ARCH-093). Every
+ * other page keeps the field interface rules.
+ */
+export const PRODUCT = 'main[data-slot="sidebar-inset"]:not([role])';
+
 /** Where a finger is expected: a screen under 64rem wide, or a coarse pointer (rule 1). */
 const TOUCH = "(width < 64rem), (pointer: coarse)";
 
@@ -125,7 +131,7 @@ const TOUCH = "(width < 64rem), (pointer: coarse)";
  * What answers the finger, not the box drawn (rule 1): from a control's centre, how far up, down, left and
  * right a point still gives the control, or the label that gives it the focus. Where a finger is expected
  * (TOUCH) that area is at least 48x48 and 8px away from any other; with a fine pointer it is at least
- * 24x24 (WCAG 2.2 SC 2.5.8). Every rendered control is measured, brought on the screen if it is not there:
+ * 24x24 (WCAG 2.2 SC 2.5.8), as on every page after signing in (PRODUCT). Every rendered control is measured, brought on the screen if it is not there:
  * one that answers nowhere is a defect. Two are left out, which take no press of their own: a control of an `inert`
  * part, and the page behind a modal menu, measured without it (INTERACTIVE). One that is `disabled` is measured by
  * its box, since the browser gives no point to some of them. Of a control in a part that
@@ -135,9 +141,9 @@ export async function targetSizes(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
   return page.evaluate(
-    ({ selector, touch }) => {
+    ({ selector, touch, product }) => {
       const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
-      const [least, apart] = matchMedia(touch).matches ? [48, 8] : [24, 0];
+      const [least, apart] = matchMedia(touch).matches && !document.querySelector(product) ? [48, 8] : [24, 0];
       // The browser places a box to 1/64 of a pixel, and answers at a point as finely.
       const STEP = 1 / 64;
       const placed = (edge: number) => Math.round(edge / STEP) * STEP;
@@ -223,15 +229,15 @@ export async function targetSizes(page: Page): Promise<string[]> {
       }
       return out;
     },
-    { selector: INTERACTIVE, touch: TOUCH },
+    { selector: INTERACTIVE, touch: TOUCH, product: PRODUCT },
   );
 }
 
-/** A field's text below 16px on a screen under 64rem wide, where a phone's browser zooms on it; any text below 14px (rule 4). */
+/** A field's text below 16px on a screen under 64rem wide, where a phone's browser zooms on it; any text below 14px, but on a page after signing in, whose labels are shadcn/ui's (rule 4). */
 export async function textSizes(page: Page): Promise<string[]> {
   await settled(page);
   await withHelpers(page);
-  return page.evaluate(() => {
+  return page.evaluate((product) => {
     const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
     const out: string[] = [];
     const least = matchMedia("(width < 64rem)").matches ? 16 : 14;
@@ -239,13 +245,14 @@ export async function textSizes(page: Page): Promise<string[]> {
       const size = parseFloat(getComputedStyle(el).fontSize);
       if (size < least) out.push(`input text under ${least}px: ${el.outerHTML.slice(0, 80)} (${size}px)`);
     }
+    if (document.querySelector(product)) return out;
     for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
       if (!h.ownText(el) || !h.rendered(el) || h.visuallyHidden(el)) continue;
       const size = parseFloat(getComputedStyle(el).fontSize);
       if (size < 14) out.push(`text under 14px: ${el.textContent?.trim()} (${size}px)`);
     }
     return out;
-  });
+  }, PRODUCT);
 }
 
 /** Lines of more than 75 characters, as the browser broke them (rule 8). */

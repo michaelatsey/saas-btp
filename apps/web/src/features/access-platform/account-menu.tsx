@@ -1,24 +1,24 @@
 "use client";
 
-import { ChevronsUpDown } from "lucide-react";
+import { EllipsisVertical } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 
-import { useMenuChoice } from "@/components/product-menu";
+import { useMenuChoice } from "@/components/app-sidebar";
 import { shownMenu } from "@/components/menu-entries";
 import { WHILE_INSIDE_MENU } from "@/components/outside-menu";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuLinkItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 
 import { AccountIcon, type SessionActions, SessionItems } from "./session-actions";
 
@@ -29,24 +29,27 @@ const APPEARANCES = [
   ["system", "Comme l'appareil"],
 ] as const;
 
-/** The account, at the bottom of the product's menu: its pages, the appearance, and what ends a session. */
+/** The account, at the bottom of the product's menu, as `nav-user` of shadcn/ui's `dashboard-01`: its pages, the appearance, and what ends a session. */
 export function AccountMenu({ path, actions: { pending, run } }: { path: string; actions: SessionActions }) {
   const { theme, setTheme } = useTheme();
   const chosen = useMenuChoice();
+  const { isMobile } = useSidebar();
   return (
+    <SidebarMenu>
+      <SidebarMenuItem>
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="lg" className="w-full justify-start" aria-busy={pending} />}>
+      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" aria-busy={pending} />}>
         <AccountIcon pending={pending} />
-        Votre compte
-        <ChevronsUpDown aria-hidden="true" className="ml-auto" />
+        <span className="truncate font-medium">Votre compte</span>
+        <EllipsisVertical aria-hidden="true" className="ml-auto size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" className={WHILE_INSIDE_MENU}>
+      <DropdownMenuContent className={`min-w-56 ${WHILE_INSIDE_MENU}`} side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
         <DropdownMenuGroup>
           {shownMenu().account.map(({ path: to, label, Icon }) => (
-            <DropdownMenuLinkItem key={to} closeOnClick aria-current={to === path ? "page" : undefined} render={<Link href={to} prefetch={false} />} onClick={chosen}>
+            <DropdownMenuItem key={to} aria-current={to === path ? "page" : undefined} render={<Link href={to} prefetch={false} />} onClick={chosen}>
               <Icon aria-hidden="true" />
               {label}
-            </DropdownMenuLinkItem>
+            </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
@@ -76,5 +79,7 @@ export function AccountMenu({ path, actions: { pending, run } }: { path: string;
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

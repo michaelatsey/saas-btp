@@ -37,7 +37,7 @@ const HOSTS = {
       points: "aside ul",
       point: "aside li",
       pointTitle: "aside li p",
-      main: "main",
+      main: '[role="main"], main:not([role])',
       step: "[data-step]",
       title: "h1",
       primary: "main button",
@@ -65,7 +65,7 @@ const HOSTS = {
       points: ".points",
       point: ".points li",
       pointTitle: ".point",
-      main: "main",
+      main: '[role="main"], main:not([role])',
       step: ".step",
       title: "h1",
       primary: "button.primary",
@@ -164,7 +164,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
         expect(claim.look.fontSize).toBe("34px");
         expect(parseFloat(claim.look.letterSpacing) / 34).toBeCloseTo(-0.025, 3);
         // The step's content is at mid-height.
-        const { top, bottom } = await page.locator("main").evaluate((el) => ({
+        const { top, bottom } = await page.locator('[role="main"], main:not([role])').evaluate((el) => ({
           top: el.firstElementChild!.getBoundingClientRect().top - el.getBoundingClientRect().top,
           bottom: el.getBoundingClientRect().bottom - Array.from(el.children).at(-1)!.getBoundingClientRect().bottom,
         }));

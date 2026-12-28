@@ -27,6 +27,8 @@ const eslintConfig = defineConfig([
   // The link of this file goes to a Route Handler that serves once, not to a page: next/link could ask
   // for it ahead of the person, or fetch it instead of navigating (ADR-ARCH-059 decision 6).
   { files: ["src/features/access-platform/sign-in-completion.tsx"], rules: { "@next/next/no-html-link-for-pages": "off" } },
+  // As shadcn/ui ships it (ADR-ARCH-093).
+  { files: ["src/components/hooks/use-mobile.ts"], rules: { "react-hooks/set-state-in-effect": "off" } },
   // No comment in a file turns a rule off, or it would silence an import boundary (ADR-ARCH-070): an
   // exception is written here, for the files it names.
   { linterOptions: { noInlineConfig: true } },

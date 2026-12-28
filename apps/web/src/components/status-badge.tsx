@@ -3,7 +3,7 @@ import { CircleCheck, Info, LoaderCircle } from "lucide-react";
 const BADGES = {
   success: { Icon: CircleCheck, look: "border-success bg-success-subtle text-success" },
   info: { Icon: Info, look: "border-info bg-info-subtle text-info" },
-  waiting: { Icon: LoaderCircle, look: "border-border bg-muted text-foreground" },
+  waiting: { Icon: LoaderCircle, look: "border-input bg-muted text-foreground" },
 };
 
 /** A status told in a word or two, with its icon and its colour (design/field-interface-rules.md, rule 5). */

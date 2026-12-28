@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EntryPage, entryMetadata } from "../../src/components/entry-page";
 import { entriesOf, entryAt, isFold, MENU, type EntryState, shownMenu } from "../../src/components/menu-entries";
-import { SideMenu } from "../../src/components/product-menu";
+import { AppSidebar } from "../../src/components/app-sidebar";
+import { SidebarProvider } from "../../src/components/ui/sidebar";
+import { TooltipProvider } from "../../src/components/ui/tooltip";
 
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -27,18 +29,20 @@ function routes(): string[] {
 }
 
 const html = (node: ReactNode) => renderToStaticMarkup(isValidElement(node) ? node : createElement("div", null, node));
-const menu = () => html(createElement(SideMenu, { path: "/", company: null, account: null, unfolded: true, onUnfold: () => {} }));
+const menu = () =>
+  html(createElement(TooltipProvider, null, createElement(SidebarProvider, null, createElement(AppSidebar, { path: "/", company: null, account: null, unfolded: true, onUnfold: () => {} }))));
 const page = (path: string) => html(createElement(EntryPage, { path }) as ReactElement);
 
 describe("the one list of the menu", () => {
   it("has the groups and the entries the product offers, in their order", () => {
     const words = MENU.groups.map(({ title, items }) => [title, items.map((item) => (isFold(item) ? [item.label, item.entries.map(({ label }) => label)] : item.label))]);
     expect(words).toEqual([
-      [undefined, ["Accueil", "Boîte de réception", "Mes tâches"]],
+      [undefined, ["Accueil", "Mes tâches"]],
       ["Opérations", ["Chantiers", ["Sécurité", ["Constats", "Actions correctives", "Audits et inspections", "Causeries sécurité"]], "Journal de chantier", "Documents"]],
       ["Pilotage", ["Tableaux de bord", "Rapports"]],
-      ["Organisation", ["Membres", "Équipes", "Paramètres"]],
+      ["Organisation", ["Membres", "Équipes"]],
     ]);
+    expect([MENU.create.label, MENU.inbox.label, MENU.secondary.map(({ label }) => label)]).toEqual(["Nouveau chantier", "Boîte de réception", ["Paramètres"]]);
     expect(MENU.account.map(({ label }) => label)).toEqual(["Mon profil", "Compte et sécurité", "Mes entreprises", "Préférences de notification", "Langue"]);
   });
 
@@ -71,7 +75,7 @@ describe("what an entry's state alone changes", () => {
   it("ready: it stays in the menu, and its page no longer says that it is coming", () => {
     become("ready");
     expect(menu()).toContain('href="/constats"');
-    expect(page("/constats")).toContain("Constats");
+    expect(page("/constats")).toContain("Les dangers");
     expect(page("/constats")).not.toContain("En préparation");
   });
 

@@ -24,7 +24,7 @@ export const COLOUR_KEYS = [
   "primary-foreground",
   "muted",
   "muted-foreground",
-  "border",
+  "input",
   "divider",
   "ring",
   "success",

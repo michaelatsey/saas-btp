@@ -49,7 +49,7 @@ async function anotherSignsIn(context: BrowserContext, person: string) {
 /** Goes to an entry by the menu, before anyone else signs in. */
 async function visit(page: Page, path: string) {
   await openMenu(page);
-  await page.getByRole("navigation").locator(`a[href="${path}"]`).filter({ visible: true }).click();
+  await page.getByRole("navigation").locator(`a[href="${path}"]`).filter({ visible: true, hasNotText: "Nouveau chantier" }).click();
   await expect(page).toHaveURL(path);
   await page.waitForLoadState("networkidle");
 }

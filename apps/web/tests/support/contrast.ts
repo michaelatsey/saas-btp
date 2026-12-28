@@ -19,10 +19,10 @@ export type Failure = Requirement & { ratio: number };
 // The surfaces a token is drawn on.
 const SURFACES = ["background", "card", "popover"];
 
+// `border` and `sidebar-border` are quiet lines, as `divider` (ADR-ARCH-093): the edge of a control is `input`.
 // Tokens drawn as a control's boundary, a focus indicator, a status or an action's fill: 3:1
 // against every surface they are drawn on.
 const NON_TEXT_TOKENS = [
-  "border",
   "input",
   "ring",
   "primary",
@@ -47,8 +47,8 @@ const TEXT_ON_SURFACES: Record<string, string[]> = {
   destructive: ["destructive-subtle", "background", "card"],
 };
 
-// The sidebar's own boundary and focus tokens, on the sidebar.
-const SIDEBAR_NON_TEXT = ["sidebar-border", "sidebar-ring"];
+// The sidebar's own focus token, on the sidebar.
+const SIDEBAR_NON_TEXT = ["sidebar-ring"];
 
 /** Every requirement the rules set on a theme's colours, derived from the variables it declares. */
 export function requirements(vars: Vars): Requirement[] {

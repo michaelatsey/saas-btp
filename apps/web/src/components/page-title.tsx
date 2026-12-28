@@ -5,13 +5,21 @@ import { type ReactNode, useEffect, useRef } from "react";
 /**
  * The page's one title, under a short word that says where the person is when no menu does. It takes the focus when it
  * appears and nothing else has it: a screen reader then starts there, on arriving as after an action whose
- * button is gone.
+ * button is gone. `inHeader`: as the site header of shadcn/ui's `dashboard-01` draws it. `level`: `h2` for
+ * what a page says under the title that its header already has.
  */
-export function PageTitle({ step, children }: { step?: string; children: ReactNode }) {
+export function PageTitle({ step, inHeader = false, level: Level = "h1", children }: { step?: string; inHeader?: boolean; level?: "h1" | "h2"; children: ReactNode }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
   }, []);
+  if (inHeader) {
+    return (
+      <h1 ref={title} tabIndex={-1} className="truncate text-base font-medium outline-none">
+        {children}
+      </h1>
+    );
+  }
   return (
     <div className="flex flex-col gap-2">
       {step && (
@@ -19,13 +27,13 @@ export function PageTitle({ step, children }: { step?: string; children: ReactNo
           {step}
         </p>
       )}
-      <h1
+      <Level
         ref={title}
         tabIndex={-1}
         className="font-heading text-[1.75rem] leading-[1.2] font-semibold tracking-[-0.02em] wrap-anywhere outline-none lg:text-[2rem]"
       >
         {children}
-      </h1>
+      </Level>
     </div>
   );
 }

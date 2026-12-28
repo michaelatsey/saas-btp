@@ -18,7 +18,7 @@ async function Company({ sessionEnded, children }: Parts) {
     // Never that they have none (BP001-AC-26).
     return (
       <div className="flex max-w-sm flex-col gap-5">
-        <PageTitle step="Entreprise">Vos informations n&apos;ont pas pu être lues</PageTitle>
+        <PageTitle level="h2" step="Entreprise">Vos informations n&apos;ont pas pu être lues</PageTitle>
         <StatusMessage>Nous ne pouvons pas dire pour l&apos;instant si vous avez une entreprise sur Rocelis. Réessayez dans un instant.</StatusMessage>
         <RefreshButton>Réessayer</RefreshButton>
       </div>

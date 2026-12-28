@@ -1,6 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { accountButton, apiStatus, axeDefects, choose, menuButton, menuCompany, openAccount, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, apiStatus, axeDefects, choose, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
 
 // What a person finds on the first page, in the built application (issue #558, BP-001 TSK-2, BP001-AC-26):
@@ -168,22 +168,27 @@ for (const { name: size, viewport } of VIEWPORTS) {
       test(`the first page, ${screen.name}, meets the rules`, async ({ page, context }, testInfo) => {
         await screen.open(page, context);
         const check = async () => {
-          await expect(title(page)).toHaveText(screen.title);
+          await expect(screen.product ? page.getByRole("heading", { name: screen.title, exact: true }) : title(page)).toHaveText(screen.title);
           await expect(apiStatus(page)).toBeAttached();
           await page.waitForLoadState("networkidle");
           await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${size}-first-page-${screen.name}.png`, fullPage: true });
 
-          await expect(page.getByRole("banner")).toContainText("Rocelis");
+          await expect(page.getByRole("banner")).toContainText(screen.product ? "Accueil" : "Rocelis");
           for (const text of screen.texts ?? []) await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
           if (screen.product) {
             // No name stays there without one to show; a workspace named as its company is said once.
+            const menu = await openMenu(page);
             await expect(menuCompany(page).locator("p")).toHaveText(screen.product.company ?? []);
+            if (size === "phone") {
+              await page.keyboard.press("Escape");
+              await expect(menu).toHaveCount(0);
+            }
           }
           const primary = page.locator('[data-slot="button"].bg-primary');
           await expect(primary).toHaveText(screen.primary);
           if (screen.product) {
             await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(screen.others);
-            await expect(page.getByRole("button", { name: size === "phone" ? "Ouvrir le menu" : "Votre compte" })).toBeVisible();
+            await expect(page.getByRole("button", { name: size === "phone" ? "Afficher ou masquer le menu" : "Votre compte" })).toBeVisible();
             await expect(page.getByRole("main").getByRole("link")).toHaveCount(0);
           } else {
             await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);

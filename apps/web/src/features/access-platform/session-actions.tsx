@@ -176,17 +176,24 @@ export function AccountIcon({ pending, Icon = UserRound }: { pending: boolean; I
   return pending ? <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Icon aria-hidden="true" />;
 }
 
-export function SessionItems({ offers, run }: { offers: Action[]; run: SessionActions["run"] }) {
+export function SessionItems({ offers, run, className }: { offers: Action[]; run: SessionActions["run"]; className?: string }) {
   return offers.map((action) => {
     const { Icon, label } = ITEMS[action];
     return (
-      <DropdownMenuItem key={action} onClick={() => run(action)}>
+      <DropdownMenuItem key={action} className={className} onClick={() => run(action)}>
         <Icon aria-hidden="true" />
         {label}
       </DropdownMenuItem>
     );
   });
 }
+
+// The sizes of the pages without the product's menu (design/field-interface-rules.md, rules 1, 2 and 4).
+const PLAIN = {
+  menu: "flex flex-col gap-1 border border-input ring-0 touch:gap-2 motion-reduce:animate-none",
+  group: "flex flex-col gap-1 touch:gap-2",
+  item: "min-h-9 gap-2 px-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset touch:min-h-12",
+};
 
 /** The account's one button in the header of a page without the product's menu. */
 export function SessionMenu({ state, actions: { pending, run } }: { state: SignInState; actions: SessionActions }) {
@@ -199,15 +206,15 @@ export function SessionMenu({ state, actions: { pending, run } }: { state: SignI
         Votre compte
         <ChevronDown aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
+      <DropdownMenuContent align="end" className={PLAIN.menu}>
+        <DropdownMenuGroup className={PLAIN.group}>
           {connected && (
             // The page may learn it while the menu is open.
             <DropdownMenuLabel className={WHILE_NOT_ENDED}>
               <StatusBadge status="success">Connecté</StatusBadge>
             </DropdownMenuLabel>
           )}
-          <SessionItems offers={offered(state)} run={run} />
+          <SessionItems offers={offered(state)} run={run} className={PLAIN.item} />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { PRODUCT_NAME } from "@/lib/product";
 
 import { entryAt, type MenuEntry } from "./menu-entries";
-import { PageTitle } from "./page-title";
 import { StatusBadge } from "./status-badge";
 
 function shownEntry(path: string): MenuEntry {
@@ -18,12 +17,11 @@ export function entryMetadata(path: string): Metadata {
   return { title: path === "/" ? PRODUCT_NAME : `${label} - ${PRODUCT_NAME}` };
 }
 
-/** The page of an entry of the menu, made from the list (`menu-entries.ts`), and `children`, what the page does once it is ready. */
+/** The page of an entry of the menu, under the title its layout gives it, made from the list (`menu-entries.ts`), and `children`, what the page does once it is ready. */
 export function EntryPage({ path, children }: { path: string; children?: ReactNode }) {
-  const { label, sentence, state, lines, groups } = shownEntry(path);
+  const { sentence, state, lines, groups } = shownEntry(path);
   return (
     <>
-      <PageTitle>{label}</PageTitle>
       {sentence && <p className="max-w-xl">{sentence}</p>}
       {state === "coming" && (
         <>

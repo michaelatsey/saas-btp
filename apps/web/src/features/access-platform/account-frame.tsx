@@ -1,12 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 
-import { isFold, MENU } from "@/components/menu-entries";
+import { AppSidebar } from "@/components/app-sidebar";
+import { entryAt, isFold, MENU } from "@/components/menu-entries";
 import { OutsideMenuContext } from "@/components/outside-menu";
 import { PageColumns, PageFrame, PageHeader } from "@/components/page-layout";
-import { MenuBar, SideMenu } from "@/components/product-menu";
+import { SiteHeader } from "@/components/site-header";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { STATEMENT } from "@/lib/product";
 import type { SignInState } from "@/server/data/access-platform";
 
@@ -15,7 +17,10 @@ import { SessionMenu, useSessionActions } from "./session-actions";
 
 const FOLDED = MENU.groups.flatMap(({ items }) => items.filter(isFold).flatMap(({ entries }) => entries.map(({ path }) => path)));
 
-type Parts = { state: SignInState; company: ReactNode; service: ReactNode; children: ReactNode };
+/** The measures of shadcn/ui's `dashboard-01`. */
+const MEASURES = { "--sidebar-width": "calc(var(--spacing) * 72)", "--header-height": "calc(var(--spacing) * 12)" } as CSSProperties;
+
+type Parts = { state: SignInState; menuOpen: boolean; company: ReactNode; service: ReactNode; children: ReactNode };
 
 /**
  * The layout around the content, whatever the account's state: the product's, with its menu, for a signed-in
@@ -23,7 +28,7 @@ type Parts = { state: SignInState; company: ReactNode; service: ReactNode; child
  * otherwise. One component for both, so that what the account's actions answered, an open menu and the focus
  * outlive what the page learns.
  */
-export function AccountFrame({ state, company, service, children }: Parts) {
+export function AccountFrame({ state, menuOpen, company, service, children }: Parts) {
   const path = usePathname();
   const actions = useSessionActions();
   const [outside, setOutside] = useState(false);
@@ -44,20 +49,23 @@ export function AccountFrame({ state, company, service, children }: Parts) {
   const sentence = state === "unavailable" ? STATEMENT.company : STATEMENT.invitation;
   return (
     <OutsideMenuContext value={setOutside}>
-      <PageFrame foot={!inProduct && service}>
-        <div className={`flex flex-1 flex-col ${inProduct ? "lg:pl-64" : ""}`} data-sign-in-state={state}>
-          {inProduct && <SideMenu {...menu} />}
-          <PageHeader
-            bar={inProduct ? <MenuBar busy={actions.pending} {...menu} /> : undefined}
-            account={<SessionMenu state={state} actions={actions} />}
-            message={actions.message}
-            service={inProduct && service}
-          />
-          <PageColumns inProduct={inProduct} sentence={sentence}>
-            {children}
-          </PageColumns>
-        </div>
-      </PageFrame>
+      <SidebarProvider defaultOpen={menuOpen} style={MEASURES}>
+        {inProduct && <AppSidebar {...menu} />}
+        {/* The same elements in both layouts, so that what they hold keeps its state; the page's landmarks change place. */}
+        <SidebarInset role={inProduct ? undefined : "none"} data-sign-in-state={state}>
+          <PageFrame foot={!inProduct && service}>
+            <PageHeader
+              bar={inProduct ? <SiteHeader title={entryAt(path)?.label ?? ""} busy={actions.pending} /> : undefined}
+              account={<SessionMenu state={state} actions={actions} />}
+              message={actions.message}
+              service={inProduct && service}
+            />
+            <PageColumns nested inProduct={inProduct} sentence={sentence}>
+              {children}
+            </PageColumns>
+          </PageFrame>
+        </SidebarInset>
+      </SidebarProvider>
     </OutsideMenuContext>
   );
 }

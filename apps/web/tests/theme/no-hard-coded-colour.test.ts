@@ -8,8 +8,10 @@ import { hardCodedColours } from "../support/colours";
 
 const SRC = fileURLToPath(new URL("../../src", import.meta.url));
 
-// Files allowed a hard-coded colour, each with its reason. Empty: no installed component needs one.
-const EXCEPTIONS: Record<string, string> = {};
+// Files allowed a hard-coded colour, each with its reason.
+const EXCEPTIONS: Record<string, string> = {
+  "components/ui/sheet.tsx": "the shade behind the phone's menu, as shadcn/ui ships it (ADR-ARCH-093)",
+};
 
 // The installed theme's own blocks in the stylesheet: their values are the item's, checked by
 // single-source.test.ts. The rest of the stylesheet is scanned like any source.

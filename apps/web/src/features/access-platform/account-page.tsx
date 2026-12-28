@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { type ReactNode, Suspense } from "react";
 
 import { ReadFor } from "@/components/fresh-names";
@@ -23,8 +24,10 @@ async function Account({ company, service, children }: Parts) {
   const state = await readSignInState();
   // The page is read again as soon as it opens, by a request of this site's, which carries the session's cookie.
   if (state === "unknown") return <AccountPending />;
+  // The cookie in which shadcn/ui's sidebar keeps whether it is folded away.
+  const menuOpen = (await cookies()).get("sidebar_state")?.value !== "false";
   return (
-    <AccountFrame state={state} company={state === "signed-in" && company} service={service}>
+    <AccountFrame state={state} menuOpen={menuOpen} company={state === "signed-in" && company} service={service}>
       <ReadFor number={await readPageNumber()} />
       {state === "signed-in" && children}
       {state === "signed-out" && (
