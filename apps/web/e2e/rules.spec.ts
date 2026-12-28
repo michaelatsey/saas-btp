@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { ruleDefects } from "./checks";
-import { boundaryRatio, clippedText, focusIndicatorRatio, interactive, itemFocusDefects, lineLengths, targetSizes, textSizes } from "./rules";
+import { boundaryRatio, clippedText, focusIndicatorRatio, interactive, itemFocusDefects, lineLengths, statusIconRatios, targetSizes, textSizes } from "./rules";
 
 // The rules' measurements on small fixed pages, so that each one is shown to find what it must find
 // and to leave alone what it must leave alone. Run in both projects; the theme does not matter here.
@@ -325,4 +325,43 @@ test("an item's focus drawn by its background is seen, in the theme's colour, wi
   expect(await at("background: var(--accent); color: #a0a0a0")).toEqual([expect.stringContaining("text under 4.5:1")]);
   await page.locator("button").blur();
   expect(await itemFocusDefects(page.locator("button"))).toContain("not focused: Langue");
+});
+
+// A status icon: a drawing of its own colour, over the surface of the message that holds it.
+const icon = (colour: string) => `<svg data-status-icon="" width="24" height="24" style="color: ${colour}"></svg>`;
+
+// React removes a former message an instant after the new one is there: an icon can go at any point of the measurement.
+test("the status icons are measured each time on a page that adds and removes one without end", async ({ page }) => {
+  await page.setContent(`<html lang="fr"><body style="background: #ffffff"><p>${icon("#111111")}</p><p>${icon("#cccccc")}</p></body></html>`);
+  await page.evaluate(() => {
+    const [message] = Array.from(document.querySelectorAll("p"));
+    const former = message.firstElementChild!;
+    const turn = () => {
+      if (former.isConnected) former.remove();
+      else message.append(former);
+      setTimeout(turn, 1);
+    };
+    turn();
+  });
+  for (let time = 1; time <= 20; time++) {
+    expect(await ruleDefects(page), `measurement ${time}`).toEqual([expect.stringContaining("status icon below 3:1: 1.61 (rgb(204, 204, 204) on #ffffff)")]);
+  }
+});
+
+test("a status icon below 3:1 on the surface right behind it is a defect, and one from 3:1 is not", async ({ page }) => {
+  const on = (surface: string, colour: string) => `<p style="background: ${surface}">${icon(colour)}</p>`;
+  await page.setContent(`<html lang="fr"><body style="background: #000000">${on("#ffffff", "#000000")}${on("#ffffff", "#949494")}${on("transparent", "#ffffff")}</body></html>`);
+  expect(await ruleDefects(page)).toEqual([]);
+  await page.setContent(`<html lang="fr"><body style="background: #000000">${on("#ffffff", "#ffffff")}${on("#ffffff", "#969696")}${on("transparent", "#000000")}</body></html>`);
+  expect(await ruleDefects(page)).toEqual([
+    "status icon below 3:1: 1.00 (rgb(255, 255, 255) on #ffffff)",
+    "status icon below 3:1: 2.96 (rgb(150, 150, 150) on #ffffff)",
+    "status icon below 3:1: 1.00 (rgb(0, 0, 0) on #000000)",
+  ]);
+});
+
+test("a status icon is measured as it ends up, not while its transition runs", async ({ page }) => {
+  await page.setContent(`<html lang="fr"><body style="background: #ffffff"><style>svg { transition: color 600ms linear }</style>${icon("#000000")}</body></html>`);
+  await page.locator("svg").evaluate((el) => (el.style.color = "#ffffff"));
+  expect(await statusIconRatios(page)).toEqual([{ ratio: 1, detail: "rgb(255, 255, 255) on #ffffff" }]);
 });

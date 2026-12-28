@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { boundaryRatio, clippedText, drawnWithoutEdge, horizontalOverflow, iconRatio, interactive, lineLengths, PRODUCT, settled, targetSizes, textSizes } from "./rules";
+import { boundaryRatio, clippedText, drawnWithoutEdge, horizontalOverflow, interactive, lineLengths, PRODUCT, settled, statusIconRatios, targetSizes, textSizes } from "./rules";
 
 // The checks every screen's test makes, from the measurements of ./rules.ts.
 
@@ -35,8 +35,7 @@ export async function ruleDefects(page: Page): Promise<string[]> {
     if (hovered.ratio < 3 && !(await drawnWithoutEdge(control))) defects.push(`boundary on hover below 3:1: ${name} ${hovered.ratio.toFixed(2)} (${hovered.detail})`);
     await page.mouse.move(0, 0);
   }
-  for (const icon of await page.locator("[data-status-icon]").all()) {
-    const { ratio, detail } = await iconRatio(icon);
+  for (const { ratio, detail } of await statusIconRatios(page)) {
     if (ratio < 3) defects.push(`status icon below 3:1: ${ratio.toFixed(2)} (${detail})`);
   }
   return defects;
