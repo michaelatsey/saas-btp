@@ -266,3 +266,13 @@ test("a target in a part that scrolls is measured at every place it can take, an
     }
   }
 });
+
+test("a page after signing in is held to 24px, whatever the pointer, and any other page to 48px", async ({ page }) => {
+  const at = async (role: string, size: number) => {
+    await page.setContent(`<main data-slot="sidebar-inset" ${role}><button style="all: unset; display: block; font-size: 12px; width: ${size}px; height: ${size}px">A</button></main>`);
+    return [...(await targetSizes(page)), ...(await textSizes(page))];
+  };
+  expect(await at("", 24)).toEqual([]);
+  expect(await at("", 23)).toEqual(["target under 24x24: A (23.00x23.00)"]);
+  expect(await at('role="none"', 24)).toEqual(["target under 48x48: A (24.00x24.00)", "text under 14px: A (12px)"]);
+});

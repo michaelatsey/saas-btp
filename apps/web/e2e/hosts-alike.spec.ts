@@ -1,9 +1,10 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page } from "@playwright/test";
 
 import { STATEMENT } from "../src/lib/product";
 import { axeDefects, ruleDefects, state } from "./checks";
 import { openIdentityPage, ORIGIN } from "./identity-host";
 import { alpha, compose, settled, targetSizes } from "./rules";
+import { fromEdge, test } from "./test";
 
 // One design on both hosts (ADR-ARCH-092): a person who signs in goes from the web application to the
 // identity host's pages and back, and sees no change of header, column, control or colour. Each host has
@@ -302,7 +303,7 @@ test("the account's menu answers a finger over 48px, 8px apart, on a wide touch 
 });
 
 async function withTouch(browser: Browser, options: Parameters<Browser["newContext"]>[0], run: (page: Page) => Promise<void>) {
-  const context: BrowserContext = await browser.newContext({ ...options, hasTouch: true, isMobile: true, extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" } });
+  const context: BrowserContext = await browser.newContext({ ...options, hasTouch: true, isMobile: true, extraHTTPHeaders: fromEdge(test.info().testId) });
   try {
     await run(await context.newPage());
   } finally {

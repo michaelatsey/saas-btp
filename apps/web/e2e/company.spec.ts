@@ -1,7 +1,8 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
 import { accountButton, apiStatus, axeDefects, choose, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
+import { test } from "./test";
 
 // What a person finds on the first page, in the built application (issue #558, BP-001 TSK-2, BP001-AC-26):
 // their company, read by the web application's server with their own session. The stub's PEOPLE

@@ -1,8 +1,9 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page } from "@playwright/test";
 
 import { entriesOf, MENU, type MenuEntry, shownMenu } from "../src/components/menu-entries";
 import { accountButton, axeDefects, choose, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, settled, targetSizes } from "./rules";
+import { fromEdge, test } from "./test";
 
 // The product's layout and its menu (issue #574), in the built application. What each person sees on the first
 // page is company.spec.ts's; a tab returned to is tab-return.spec.ts's.
@@ -411,7 +412,7 @@ test("the appearance is chosen in the account's menu, and kept on the device wit
 });
 
 async function withTouch(browser: Browser, options: Parameters<Browser["newContext"]>[0], run: (page: Page) => Promise<void>) {
-  const context = await browser.newContext({ ...options, hasTouch: true, isMobile: true, locale: "fr-FR", extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" } });
+  const context = await browser.newContext({ ...options, hasTouch: true, isMobile: true, locale: "fr-FR", extraHTTPHeaders: fromEdge(test.info().testId) });
   try {
     await run(await context.newPage());
   } finally {

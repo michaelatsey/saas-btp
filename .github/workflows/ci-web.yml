@@ -3,8 +3,9 @@ name: CI web
 # The web application, apps/web (ADR-ARCH-059 decisions 1 and 3, ADR-ARCH-063): its lint, type
 # check and unit tests (the theme's contrast and single source among them), the check that its
 # stylesheet is what `shadcn add` installs from the theme's registry item, its production build,
-# and the screens at 390px wide in light and dark against the field interface rules, with their
-# screenshots kept as the run's artefacts. Any failing step fails the job.
+# and the screens in light and dark against the interface rules, in four parallel parts, each with its own
+# server and session database, their screenshots kept as the run's artefacts. The job web-check tells the
+# result of them all.
 on:
   pull_request:
     branches:
@@ -37,8 +38,8 @@ permissions:
   contents: read
 
 jobs:
-  web-check:
-    name: web-check
+  code:
+    name: web-code
     # A versioned label (ADR-ARCH-036).
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -78,11 +79,43 @@ jobs:
       - name: Production build
         run: pnpm --filter @saas-btp/web run build
 
+  screens:
+    name: web-screens (${{ matrix.part }}/4)
+    strategy:
+      # Each part says all that fails in it.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm version of the root package.json's packageManager field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # Vitest 5 needs Node.js 24.15 or later on the 24 line (Next.js docs, Vitest guide).
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Production build
+        run: pnpm --filter @saas-btp/web run build
+
       - name: Install Chromium for the screen tests
         run: pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
 
-      - name: Screen tests at 390px, light and dark
-        run: pnpm --filter @saas-btp/web run test:e2e
+      - name: Screen tests, light and dark
+        run: pnpm --filter @saas-btp/web exec playwright test --fully-parallel --shard=${{ matrix.part }}/4
         env:
           CI: 'true'
 
@@ -90,9 +123,25 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-screens
+          name: web-screens-${{ matrix.part }}
           path: |
             apps/web/test-results/
             apps/web/playwright-report/
           if-no-files-found: error
           retention-days: 30
+
+  # The one check a pull request waits for: a part that failed, was cancelled or was skipped fails it.
+  web-check:
+    name: web-check
+    needs: [code, screens]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part succeeded
+        env:
+          CODE: ${{ needs.code.result }}
+          SCREENS: ${{ needs.screens.result }}
+        run: |
+          echo "code: $CODE, screens: $SCREENS"
+          [ "$CODE" = success ] && [ "$SCREENS" = success ]

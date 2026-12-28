@@ -42,8 +42,6 @@ export default defineConfig({
     viewport: { width: 390, height: 844 },
     locale: "fr-FR",
     trace: "retain-on-failure",
-    // What the edge writes: the browser's address.
-    extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" },
   },
   projects: [
     { name: "light", use: { colorScheme: "light" } },

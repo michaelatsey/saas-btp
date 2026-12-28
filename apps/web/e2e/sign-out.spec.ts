@@ -1,7 +1,8 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page } from "@playwright/test";
 
 import { accountButton, apiStatus, axeDefects, busyButton, choose, menuButton, ruleDefects, state } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
+import { test } from "./test";
 
 // Signing out of the web application and ending every other session, in the built application (BP-002
 // TSK-10, contract.md §3.2), with the stub as the identity host (playwright.config.ts).
@@ -293,10 +294,11 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
         expect(message.y).toBeGreaterThan(product.y + product.height);
         expect(message.x).toBe(product.x);
       } else {
-        // At the top of the content, above the title.
+        // At the top of the content, under the site header, which has the title, and on the content's margin.
         const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
-        expect([message.y, message.x]).toEqual([40, title.x]);
-        expect(message.y + message.height).toBeLessThan(title.y);
+        const trigger = (await menuButton(page).boundingBox())!;
+        expect(message.y).toBeGreaterThan(title.y + title.height);
+        expect(message.x).toBe(trigger.x + 4);
       }
     }
     expect(await ruleDefects(page)).toEqual([]);

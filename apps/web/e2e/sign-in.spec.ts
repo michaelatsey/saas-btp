@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
 import { apiStatus, axeDefects, ruleDefects, state } from "./checks";
 import { focusIndicatorRatio, interactive } from "./rules";
+import { test } from "./test";
 
 // The web sign-in in the built application (BP-002 TSK-1, TSK-2, ADR-ARCH-059 decision 6), with the
 // stub as the identity host, on another site than the application's (playwright.config.ts).

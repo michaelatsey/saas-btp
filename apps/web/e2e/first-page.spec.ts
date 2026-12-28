@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { apiStatus, axeDefects, frozen, ruleDefects } from "./checks";
 import { alpha, clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, lineLengths, iconRatio, interactive, settled, textSizes } from "./rules";
+import { test } from "./test";
 
 const STUB = "http://127.0.0.1:4010";
 const REGISTRY = fileURLToPath(new URL("../../../design/registry.json", import.meta.url));

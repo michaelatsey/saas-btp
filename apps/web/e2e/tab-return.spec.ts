@@ -1,6 +1,7 @@
-import { type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
 import { accountButton, choose, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, state } from "./checks";
+import { fromEdge, test } from "./test";
 
 // A tab is returned to, without any navigation in it, after another person has signed in from another tab of
 // the same browser (issue #574): the names leave at once, the page is read again, and names are shown only from
@@ -656,7 +657,7 @@ test("the browser's own history restores a page that is already without the name
   // Playwright turns the back-forward cache off by a flag: here it is on.
   const browser = await chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
   try {
-    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, locale: "fr-FR", extraHTTPHeaders: { "X-Forwarded-For": "198.51.100.23" } });
+    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, locale: "fr-FR", extraHTTPHeaders: fromEdge(test.info().testId) });
     const page = await context.newPage();
     // Chromium does not keep a `no-store` page of this kind: this test alone takes that header off the document.
     await context.route(`${WEB}/`, async (route) => {
