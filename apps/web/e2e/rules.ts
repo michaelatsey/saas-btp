@@ -137,8 +137,9 @@ export async function targetSizes(page: Page): Promise<string[]> {
     ({ selector, touch }) => {
       const h = (window as unknown as { __fieldRules: Helpers }).__fieldRules;
       const [least, apart] = matchMedia(touch).matches ? [48, 8] : [24, 0];
-      // Half a pixel is a rounding of the browser's, not a size.
-      const ROUNDING = 0.5;
+      // The browser places a box to 1/64 of a pixel, and answers at a point as finely.
+      const STEP = 1 / 64;
+      const placed = (edge: number) => Math.round(edge / STEP) * STEP;
       const FAR = 2000;
       const answers = (el: HTMLElement, x: number, y: number) => {
         const hit = document.elementFromPoint(x, y);
@@ -148,11 +149,12 @@ export async function targetSizes(page: Page): Promise<string[]> {
         if (hit.closest(selector)) return false;
         return hit.closest("label")?.control === el;
       };
-      /** How many pixels in a row answer for `el`, after the one of its centre, in one direction. */
+      /** How far from its centre `el` answers in one direction, without a break: by whole pixels, then to the step. */
       const reach = (el: HTMLElement, x: number, y: number, dx: number, dy: number) => {
-        let pixels = 0;
-        while (pixels < FAR && answers(el, x + dx * (pixels + 1), y + dy * (pixels + 1))) pixels += 1;
-        return pixels;
+        let far = 0;
+        while (far < FAR && answers(el, x + dx * (far + 1), y + dy * (far + 1))) far += 1;
+        for (let part = 0.5; part >= STEP; part /= 2) if (answers(el, x + dx * (far + part), y + dy * (far + part))) far += part;
+        return far;
       };
 
       const out: string[] = [];
@@ -168,22 +170,21 @@ export async function targetSizes(page: Page): Promise<string[]> {
         if (el.matches(":disabled")) return { name, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
         el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
         const now = el.getBoundingClientRect();
-        // The browser answers by whole pixels.
         const [x, y] = [Math.floor(now.left + now.width / 2), Math.floor(now.top + now.height / 2)];
         if (!answers(el, x, y)) {
           out.push(`target that does not answer: ${name}`);
           return undefined;
         }
         const [left, right, top, bottom] = [reach(el, x, y, -1, 0), reach(el, x, y, 1, 0), reach(el, x, y, 0, -1), reach(el, x, y, 0, 1)];
-        // A drawing between two pixels touches one more: its area begins and ends as far into a pixel as it does.
-        const into = (edge: number) => Math.round((edge - Math.floor(edge)) * 100) / 100;
+        // A point stands for the pixel that begins there: the last one that answers is a step short of the right or
+        // bottom edge, and a pixel less a step before the left or top one.
         const [dx, dy] = [box.left - now.left, box.top - now.top];
         return {
           name,
-          left: x - left + into(now.left) + dx,
-          right: x + right + (into(now.right) || 1) + dx,
-          top: y - top + into(now.top) + dy,
-          bottom: y + bottom + (into(now.bottom) || 1) + dy,
+          left: placed(x - left + 1 - STEP + dx),
+          right: placed(x + right + STEP + dx),
+          top: placed(y - top + 1 - STEP + dy),
+          bottom: placed(y + bottom + STEP + dy),
         };
       });
       for (const [node, [left, top]] of scrolled) node.scrollTo({ left, top, behavior: "instant" });
@@ -191,15 +192,15 @@ export async function targetSizes(page: Page): Promise<string[]> {
       const measured = areas.filter((area) => area !== undefined);
       for (const { name, left, right, top, bottom } of measured) {
         const [width, height] = [right - left, bottom - top];
-        if (width < least - ROUNDING || height < least - ROUNDING) {
-          out.push(`target under ${least}x${least}: ${name} (${width.toFixed(1)}x${height.toFixed(1)})`);
+        if (width < least || height < least) {
+          out.push(`target under ${least}x${least}: ${name} (${width.toFixed(2)}x${height.toFixed(2)})`);
         }
       }
       for (const [i, a] of measured.entries()) {
         for (const b of measured.slice(i + 1)) {
           const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
           const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
-          if (Math.hypot(dx, dy) < apart - ROUNDING) out.push(`targets closer than ${apart}px: ${a.name} / ${b.name}`);
+          if (Math.hypot(dx, dy) < apart) out.push(`targets closer than ${apart}px: ${a.name} / ${b.name}`);
         }
       }
       return out;

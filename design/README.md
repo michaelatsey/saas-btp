@@ -55,6 +55,7 @@ each host serves the files from its own origin (ADR-ARCH-092 decision 2).
 
 - The files are in `apps/web/src/components/fonts/` and in
   `apps/api/src/modules/Identity/SaasBtp.Identity.Features/PageAssets/Fonts/`, each with its licence's text.
+  The two images hold the texts too: the web application's in `apps/web/licences/`, the identity host's beside its fonts.
   `apps/web/tests/theme/fonts.test.ts` and `PageFontsTests` hold the two copies.
 - To replace a font, change both copies, and give the identity host's file a new path (`PageFonts`,
   `PageStylesheet`): a browser keeps the former one for a week.
@@ -67,7 +68,8 @@ The web application's pages and the identity host's have one layout, in the same
 
 - **Header**: 64px high, a `divider` line under it, the three-bar mark (the third bar in `brand`) and the
   product's name in the heading font, aligned with the content.
-- **Content**: at most 1024px wide, centred, with 40px margins from 64rem and 20px below.
+- **Content**: a box of 1024px at most, centred, its side margins included: 40px from 64rem, so 944px of
+  content at most, and 20px below. The header's content follows the same box.
 - **From 64rem**: the statement, then the step, 384px wide, 64px apart, a `divider` line on the statement's
   right edge; the step is centred in height. **Below 64rem**: the step alone, at the top.
 - **Type**: the page's title 32px, 28px below 64rem, semibold, spaced -0.02em; the statement's 34px, -0.025em.

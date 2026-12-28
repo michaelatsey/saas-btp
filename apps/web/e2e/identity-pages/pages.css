@@ -157,15 +157,10 @@ ul {
   padding: 0;
 }
 
-/* The header, then the content: at most 1024px, centred, on the same margins. */
+/* The header, then the content: one box of 1024px at most, its side margins included, centred. */
 .header {
   height: 4rem;
   border-bottom: 1px solid var(--divider);
-}
-
-.header,
-.page {
-  padding: 0 1.25rem;
 }
 
 .content,
@@ -173,6 +168,7 @@ ul {
   width: 100%;
   max-width: 64rem;
   margin: 0 auto;
+  padding: 0 1.25rem;
 }
 
 .content {
@@ -462,8 +458,8 @@ button:focus-visible {
 
 /* From 64rem, two columns: the statement, a fine line on its right edge, then the step at mid-height. */
 @media (width >= 64rem) {
-  .header,
-  .page {
+  .content,
+  .columns {
     padding: 0 2.5rem;
   }
 

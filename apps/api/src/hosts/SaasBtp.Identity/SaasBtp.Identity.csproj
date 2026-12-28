@@ -45,4 +45,14 @@
     <ProjectReference Include="../../modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
   </ItemGroup>
 
+  <!-- The host reads its pages' fonts at its start: published without one, it does not start. Their
+       licences go with every copy of them (ADR-ARCH-092). The image is made by this publish. -->
+  <Target Name="CheckPublishedPageFonts" AfterTargets="Publish">
+    <ItemGroup>
+      <PublishedPageFont Include="dm-sans.woff2;dm-sans-OFL.txt;instrument-sans.woff2;instrument-sans-OFL.txt" />
+      <MissingPageFont Include="@(PublishedPageFont)" Condition="!Exists('$(PublishDir)PageAssets/Fonts/%(Identity)')" />
+    </ItemGroup>
+    <Error Condition="'@(MissingPageFont)' != ''" Text="The published identity host lacks PageAssets/Fonts/: @(MissingPageFont, ', ')." />
+  </Target>
+
 </Project>

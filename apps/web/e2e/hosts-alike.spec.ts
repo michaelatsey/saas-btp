@@ -26,6 +26,7 @@ const HOSTS = {
   web: {
     parts: {
       header: "header > div",
+      bar: "header > div:first-child > div",
       mark: "[data-mark]",
       product: "[data-product]",
       columns: "[data-columns]",
@@ -53,6 +54,7 @@ const HOSTS = {
   identity: {
     parts: {
       header: ".header",
+      bar: ".header .content",
       mark: ".mark",
       product: ".product",
       columns: ".columns",
@@ -136,13 +138,12 @@ for (const { name: size, viewport } of VIEWPORTS) {
       test(`the layout is the design's, ${host}, ${size}`, async ({ page }) => {
         await HOSTS[host].open(page);
         const part = (name: Part) => drawn(page, host, name);
-        const [header, product, columns, main, title, mark] = [await part("header"), await part("product"), await part("columns"), await part("main"), await part("title"), await part("mark")];
+        const [header, product, main, title, mark] = [await part("header"), await part("product"), await part("main"), await part("title"), await part("mark")];
         const desktop = size === "desktop";
         expect(header.height).toBe(64);
         expect(header.look.borderBottomWidth).toBe("1px");
-        expect(mark.x).toBe(columns.x);
-        expect(columns.width).toBe(desktop ? 1024 : viewport.width - 40);
-        expect(columns.x).toBe(desktop ? (viewport.width - 1024) / 2 : 20);
+        const left = desktop ? (viewport.width - 944) / 2 : 20;
+        expect(mark.x).toBe(left);
         expect(main.width).toBe(desktop ? 384 : 350);
         expect([title.look.fontSize, title.look.fontWeight]).toEqual([desktop ? "32px" : "28px", "600"]);
         expect(parseFloat(title.look.letterSpacing) / parseFloat(title.look.fontSize)).toBeCloseTo(-0.02, 3);
@@ -155,10 +156,11 @@ for (const { name: size, viewport } of VIEWPORTS) {
           await expect(statement).toBeHidden();
           return;
         }
-        const [left, claim] = [await part("statement"), await part("claim")];
-        expect(main.x - (left.x + left.width)).toBe(64);
-        expect(left.look.borderRightWidth).toBe("1px");
-        expect(left.height).toBe(columns.height);
+        const [aside, claim, columns] = [await part("statement"), await part("claim"), await part("columns")];
+        expect([aside.x, main.x + main.width]).toEqual([left, left + 944]);
+        expect(main.x - (aside.x + aside.width)).toBe(64);
+        expect(aside.look.borderRightWidth).toBe("1px");
+        expect(aside.height).toBe(columns.height);
         expect(claim.look.fontSize).toBe("34px");
         expect(parseFloat(claim.look.letterSpacing) / 34).toBeCloseTo(-0.025, 3);
         // The step's content is at mid-height.
@@ -171,6 +173,23 @@ for (const { name: size, viewport } of VIEWPORTS) {
         const words = [STATEMENT.title, STATEMENT.invitation, ...STATEMENT.points.flatMap((point) => [point.title, point.text])];
         for (const text of words) await expect(statement.getByText(text, { exact: true })).toBeVisible();
       });
+    }
+  });
+}
+
+// The box of 1024px holds its margins: 40px from 64rem, 20px below.
+for (const [width, content] of [[390, 350], [1023, 983], [1024, 944], [1280, 944], [1920, 944]]) {
+  test(`the header and the columns hold ${content}px of content on a page ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const host of ["web", "identity"] as const) {
+      await HOSTS[host].open(page);
+      for (const part of ["bar", "columns"] as const) {
+        const inner = await page.locator(HOSTS[host].parts[part]).evaluate((el) => {
+          const [s, box] = [getComputedStyle(el), el.getBoundingClientRect()];
+          return { left: box.left + parseFloat(s.paddingLeft), width: box.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) };
+        });
+        expect(inner, `${host} ${part}`).toEqual({ left: (width - content) / 2, width: content });
+      }
     }
   });
 }

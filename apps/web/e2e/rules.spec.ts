@@ -62,9 +62,10 @@ test("an area extended to 48px answers, whatever the size drawn", async ({ page 
 
 test("a drawing of 36px with no more area fails, and so does an area another element covers", async ({ page }) => {
   await page.setContent(`${control("")}<button>Valider</button>`);
-  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.0x36.0)"]);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.00x36.00)"]);
   await page.setContent(`${control("p { position: absolute; top: 134px; left: 0; width: 400px; height: 20px; margin: 0 }", "48px")}<button>Valider</button><p></p>`);
-  expect(await targetSizes(page)).toEqual([expect.stringMatching(/^target under 48x48: Valider \(200\.0x4[0-3]/)]);
+  // 40px are left of it, and the pixel that touches the cover answers for the cover.
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.00x39.02)"]);
 });
 
 test("two areas closer than 8px fail, although their drawings are further apart", async ({ page }) => {
@@ -80,9 +81,34 @@ test("two areas closer than 8px fail, although their drawings are further apart"
   }
 });
 
+// The limits as they are, on a whole pixel and between two.
+for (const top of [100, 100.3, 100.59375]) {
+  const at = (html: string) => html.replace("padding: 100px", `padding: ${top}px`);
+
+  test(`48px passes and just under fails, in height and in width, ${top}px down the page`, async ({ page }) => {
+    for (const [size, passes] of [[48, true], [47.96875, false], [47.75, false], [47.5, false]] as const) {
+      await page.setContent(at(`${control("", `${size}px`)}<button>Valider</button>`));
+      expect(await targetSizes(page), `${size}px high`).toEqual(passes ? [] : [`target under 48x48: Valider (200.00x${size.toFixed(2)})`]);
+      await page.setContent(at(`${control(`button { width: ${size}px }`, "48px")}<button>Valider</button>`));
+      expect(await targetSizes(page), `${size}px wide`).toEqual(passes ? [] : [`target under 48x48: Valider (${size.toFixed(2)}x48.00)`]);
+    }
+  });
+
+  test(`8px apart passes and just under fails, one above or beside the other, ${top}px down the page`, async ({ page }) => {
+    for (const [gap, passes] of [[8, true], [7.96875, false], [7.75, false], [7.5, false]] as const) {
+      const defects = passes ? [] : ["targets closer than 8px: Valider / Plus tard"];
+      // Each area extends 6px above and below its drawing.
+      await page.setContent(at(`${control(`button + button { margin-top: ${gap + 12}px }`, "48px")}<button>Valider</button><button>Plus tard</button>`));
+      expect(await targetSizes(page), `${gap}px above`).toEqual(defects);
+      await page.setContent(at(`${control(`body { display: flex } button { width: 100px } button + button { margin-left: ${gap}px }`, "48px")}<button>Valider</button><button>Plus tard</button>`));
+      expect(await targetSizes(page), `${gap}px beside`).toEqual(defects);
+    }
+  });
+}
+
 test("a control below the first screen is measured too, and the page is left where it was", async ({ page }) => {
   await page.setContent(`${control("div { height: 3000px } button + button { margin-top: 10px }")}<div></div><button>Valider</button><button>Plus tard</button>`);
-  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.0x36.0)", "target under 48x48: Plus tard (200.0x36.0)"]);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.00x36.00)", "target under 48x48: Plus tard (200.00x36.00)"]);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.setContent(`${control("div { height: 3000px } button + button { margin-top: 18px }", "48px")}<div></div><button>Valider</button><button>Plus tard</button>`);
   expect(await targetSizes(page)).toEqual(["targets closer than 8px: Valider / Plus tard"]);
@@ -96,16 +122,16 @@ test("a control that answers nowhere is a defect, unless its part is inert or it
   expect(await targetSizes(page)).toEqual([]);
   // A disabled one is measured by its box.
   await page.setContent(`${control("button { height: 48px } button + button { height: 36px; margin-top: 20px }")}<button disabled>Valider</button><button disabled>Plus tard</button>`);
-  expect(await targetSizes(page)).toEqual(["target under 48x48: Plus tard (200.0x36.0)"]);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Plus tard (200.00x36.00)"]);
 });
 
 test("a control hidden from a screen reader alone is still measured, since it still takes a press", async ({ page }) => {
   await page.setContent(`${control("")}<div aria-hidden="true"><button>Valider</button></div>`);
-  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.0x36.0)"]);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.00x36.00)"]);
 });
 
 test("the page is left out behind a modal menu only", async ({ page }) => {
-  const [behind, item, trigger] = ["Valider", "Plus tard", "Compte"].map((name) => `target under 48x48: ${name} (200.0x36.0)`);
+  const [behind, item, trigger] = ["Valider", "Plus tard", "Compte"].map((name) => `target under 48x48: ${name} (200.00x36.00)`);
   const screen = (expanded: boolean, rest: string) =>
     `${control("button { display: block; margin-top: 20px } [data-base-ui-inert] { position: fixed; inset: 0 } [role=menu], [aria-haspopup] { position: relative; z-index: 1 }")}<button>Valider</button><button aria-haspopup="menu" aria-expanded="${expanded}">Compte</button>${rest}`;
   const menu = (hidden = "") => `<div role="menu" ${hidden}><button role="menuitem">Plus tard</button></div>`;
@@ -145,13 +171,13 @@ async function wide(browser: Browser, hasTouch: boolean, run: (page: Page) => Pr
 test("from 64rem, 48px is for a finger and 24px for a mouse", async ({ browser }) => {
   await wide(browser, true, async (page) => {
     await page.setContent(`${control("")}<button>Valider</button>`);
-    expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.0x36.0)"]);
+    expect(await targetSizes(page)).toEqual(["target under 48x48: Valider (200.00x36.00)"]);
   });
   await wide(browser, false, async (page) => {
     await page.setContent(`${control("")}<button>Valider</button>`);
     expect(await targetSizes(page)).toEqual([]);
     await page.setContent(`${control("button { height: 20px }", "20px")}<button>Valider</button>`);
-    expect(await targetSizes(page)).toEqual(["target under 24x24: Valider (200.0x20.0)"]);
+    expect(await targetSizes(page)).toEqual(["target under 24x24: Valider (200.00x20.00)"]);
   });
 });
 

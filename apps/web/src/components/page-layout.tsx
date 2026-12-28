@@ -6,9 +6,8 @@ import { PRODUCT_NAME, STATEMENT } from "@/lib/product";
 // two columns from 64rem, the statement and the step, and the step alone below. A change here is a change
 // of `PageView` and `PageStylesheet` too: e2e/hosts-alike.spec.ts measures both.
 
-/** What is centred on the page, at most 1024px wide, between the page's margins. */
-const CONTENT = "mx-auto w-full max-w-5xl";
-const MARGINS = "px-5 lg:px-10";
+/** What is centred on the page: a box of 1024px at most, its side margins included, so 944px of content from 64rem. */
+const CONTENT = "mx-auto w-full max-w-5xl px-5 lg:px-10";
 
 /** The whole page: its content, then its foot. */
 export function PageFrame({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
@@ -16,7 +15,7 @@ export function PageFrame({ children, foot }: { children: ReactNode; foot?: Reac
     <div className="flex flex-1 flex-col">
       {children}
       {foot && (
-        <footer className={`${MARGINS} has-data-status-message:border-t has-data-status-message:border-divider has-data-status-message:py-5`}>
+        <footer className="has-data-status-message:border-t has-data-status-message:border-divider has-data-status-message:py-5">
           <div className={CONTENT}>{foot}</div>
         </footer>
       )}
@@ -39,7 +38,7 @@ function Mark() {
 export function PageHeader({ account, message }: { account?: ReactNode; message?: ReactNode }) {
   return (
     <header>
-      <div className={`h-16 border-b border-divider ${MARGINS}`}>
+      <div className="h-16 border-b border-divider">
         <div className={`flex h-full items-center justify-between gap-4 ${CONTENT}`}>
           <p data-product="" className="flex items-center gap-2.5 font-heading text-lg leading-none font-semibold">
             <Mark />
@@ -48,7 +47,7 @@ export function PageHeader({ account, message }: { account?: ReactNode; message?
           {account}
         </div>
       </div>
-      <div className={`${MARGINS} has-data-status-message:pt-5`}>
+      <div className="has-data-status-message:pt-5">
         <div className={CONTENT}>
           <div className="max-w-xl">{message}</div>
         </div>
@@ -60,7 +59,7 @@ export function PageHeader({ account, message }: { account?: ReactNode; message?
 /** The statement, with `sentence` under its title, and the step. */
 export function PageColumns({ sentence, children }: { sentence?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`flex flex-1 flex-col ${MARGINS}`}>
+    <div className="flex flex-1 flex-col">
       <div data-columns="" className={`flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-16 ${CONTENT}`}>
         <aside className="hidden border-r border-divider py-16 pr-16 lg:flex lg:flex-col lg:justify-between lg:gap-16">
           <div className="flex flex-col gap-4">
