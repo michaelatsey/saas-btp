@@ -4,17 +4,19 @@ namespace SaasBtp.Identity.Pages;
 /// One sign-in page (#318), as <see cref="SignInPageView"/> renders it: every text already chosen and
 /// filled by the module, so that the components hold the markup only.
 /// </summary>
-/// <param name="Title">The document's title.</param>
+/// <param name="Frame">What surrounds the page.</param>
+/// <param name="Title">The document's title and the page's heading.</param>
 /// <param name="WidgetScript">The address of Cloudflare's widget script, on the page that shows the widget only.</param>
 /// <param name="Alert">A notice, shown first as an alert.</param>
 /// <param name="Lead">A paragraph shown before the forms.</param>
 /// <param name="Forms">The page's forms, in order.</param>
 /// <param name="Footer">The paragraph that ends every page.</param>
 public sealed record SignInDocument(
+    PageFrame Frame,
     string Title,
     string? WidgetScript,
-    string? Alert,
-    string? Lead,
+    PageMessage? Alert,
+    PageMessage? Lead,
     IReadOnlyList<SignInForm> Forms,
     string Footer);
 

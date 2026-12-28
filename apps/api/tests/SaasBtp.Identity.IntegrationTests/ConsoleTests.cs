@@ -11,6 +11,10 @@ namespace SaasBtp.Identity.IntegrationTests;
 /// </summary>
 public sealed class ConsoleTests(ReadinessDatabase database) : IClassFixture<ReadinessDatabase>
 {
+    /// <summary>Exactly the policy of ADR-ARCH-074 decision 7: the pages' stylesheet is not the console's (ADR-ARCH-091).</summary>
+    private const string ConsolePolicy =
+        "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
     private static readonly TimeSpan Inactivity = TimeSpan.FromMinutes(30);
 
     private static string NewName() => $"Awa Koné {Guid.NewGuid():N}";
@@ -36,7 +40,7 @@ public sealed class ConsoleTests(ReadinessDatabase database) : IClassFixture<Rea
         Assert.Contains("data-action=\"enrol\"", page.Body, StringComparison.Ordinal);
         Assert.Contains("<script src=\"/console/passkey.js\" defer></script>", page.Body, StringComparison.Ordinal);
         Assert.Equal("no-store", page.Headers.CacheControl?.ToString());
-        Assert.Contains("script-src 'self'", page.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+        Assert.Equal(ConsolePolicy, page.Headers.GetValues("Content-Security-Policy").Single());
 
         Assert.Equal(HttpStatusCode.NoContent, (await browser.EnrolAsync(authenticator, secret)).Status);
         // The passkey's row in the store of schema version 3, its data one JSON object; the secret used.
@@ -56,6 +60,7 @@ public sealed class ConsoleTests(ReadinessDatabase database) : IClassFixture<Rea
         Assert.Equal(HttpStatusCode.OK, shell.Status);
         Assert.Contains("Connecté : " + name, System.Net.WebUtility.HtmlDecode(shell.Body), StringComparison.Ordinal);
         Assert.Contains("data-action=\"sign-out\"", shell.Body, StringComparison.Ordinal);
+        Assert.Equal(ConsolePolicy, shell.Headers.GetValues("Content-Security-Policy").Single());
         Assert.DoesNotContain(person.Host.Logs.Entries, entry => entry.Texts.Any(text => text.Contains(secret, StringComparison.Ordinal)));
         Assert.Contains(secret, link, StringComparison.Ordinal);
     }
@@ -353,7 +358,7 @@ public sealed class ConsoleTests(ReadinessDatabase database) : IClassFixture<Rea
         {
             answer.AssertRefused();
             Assert.Equal("no-store", answer.Headers.CacheControl?.ToString());
-            Assert.Contains("script-src 'self'", answer.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+            Assert.Equal(ConsolePolicy, answer.Headers.GetValues("Content-Security-Policy").Single());
             Assert.Equal("no-referrer", answer.Headers.GetValues("Referrer-Policy").Single());
             Assert.Equal("nosniff", answer.Headers.GetValues("X-Content-Type-Options").Single());
         }

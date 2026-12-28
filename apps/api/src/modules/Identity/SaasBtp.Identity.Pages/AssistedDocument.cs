@@ -4,10 +4,11 @@ namespace SaasBtp.Identity.Pages;
 /// The page on which an assisted recovery's requester proves the new contact (contract.md §3.4; #286): its answer, if a code
 /// was entered, then its form, unless the answer ends the request.
 /// </summary>
+/// <param name="Frame">What surrounds the page.</param>
 /// <param name="Title">The document's title and the page's heading.</param>
 /// <param name="Answer">What the code came to, or null when the page is opened.</param>
 /// <param name="Form">The form, or null when there is nothing more to enter.</param>
-public sealed record AssistedDocument(string Title, string? Answer, AssistedForm? Form);
+public sealed record AssistedDocument(PageFrame Frame, string Title, PageMessage? Answer, AssistedForm? Form);
 
 /// <summary>The form of the requester's page.</summary>
 /// <param name="Action">The path it posts to.</param>

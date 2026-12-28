@@ -1,35 +1,32 @@
 @* A sign-in page (#318) as one static HTML document: no interactive render mode, no Blazor script, no script
    of its own, only Cloudflare's widget where the page names it. Every value is written as text or as an
    attribute, which Razor encodes; none as raw markup. *@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@Document.Title</title>
-    @if (Document.WidgetScript is { } script)
-    {
-        <script src="@script" async defer></script>
-    }
-</head>
-<body>
+<PageView Title="@Document.Title" Frame="@Document.Frame">
+    <HeadScript>
+        @if (Document.WidgetScript is { } script)
+        {
+            <script src="@script" async defer></script>
+        }
+    </HeadScript>
+    <ChildContent>
 <main>
+    <h1>@Document.Title</h1>
     @if (Document.Alert is { } alert)
     {
-        <p role="alert">@alert</p>
+        <MessageView Message="@alert" Role="alert" />
     }
     @if (Document.Lead is { } lead)
     {
-        <p>@lead</p>
+        <MessageView Message="@lead" />
     }
-    @foreach (var form in Document.Forms)
+    @for (var index = 0; index < Document.Forms.Count; index++)
     {
-        <SignInFormView Form="@form" />
+        <SignInFormView Form="@Document.Forms[index]" Primary="@(index == 0)" />
     }
-    <p>@Document.Footer</p>
+    <p class="footer">@Document.Footer</p>
 </main>
-</body>
-</html>
+    </ChildContent>
+</PageView>
 
 @code {
     /// <summary>The page.</summary>

@@ -1,18 +1,11 @@
 @* The assisted requester's page (contract.md §3.4) as one static HTML document: an HTML form, no script of any kind. Every
    value is written as text or as an attribute, which Razor encodes; none as raw markup. *@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@Document.Title</title>
-</head>
-<body>
+<PageView Title="@Document.Title" Frame="@Document.Frame">
 <main>
     <h1>@Document.Title</h1>
-    @if (Document.Answer is not null)
+    @if (Document.Answer is { } answer)
     {
-        <p role="status">@Document.Answer</p>
+        <MessageView Message="@answer" Role="status" />
     }
     @if (Document.Form is { } form)
     {
@@ -26,12 +19,11 @@
                 <label for="assisted-code">@form.CodeLabel</label>
                 <input id="assisted-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required>
             </p>
-            <p><button type="submit">@form.Button</button></p>
+            <p><button type="submit" class="primary">@form.Button</button></p>
         </form>
     }
 </main>
-</body>
-</html>
+</PageView>
 
 @code {
     /// <summary>The page.</summary>

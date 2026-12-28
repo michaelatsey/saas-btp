@@ -36,9 +36,10 @@ internal sealed class RazorCheckPageRenderer(IServiceProvider services, ILoggerF
     {
         ArgumentNullException.ThrowIfNull(page);
         return new CheckDocument(
+            PageFrames.Frame,
             CheckPageTexts.Title,
             SignInPageTexts.WidgetScript,
-            page.CheckFailed ? CheckPageTexts.CheckFailed : null,
+            PageFrames.Message(page.CheckFailed ? CheckPageTexts.CheckFailed : null),
             CheckPageTexts.Lead,
             new SignInForm(
                 action,

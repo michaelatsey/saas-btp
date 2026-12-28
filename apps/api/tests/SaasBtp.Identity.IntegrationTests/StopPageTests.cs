@@ -507,8 +507,10 @@ public sealed partial class StopPageTests(ReadinessDatabase database) : IClassFi
             Assert.True(answer.Headers.CacheControl!.NoStore);
             Assert.Equal("no-referrer", answer.Headers.GetValues("Referrer-Policy").Single());
             Assert.Equal("nosniff", answer.Headers.GetValues("X-Content-Type-Options").Single());
+            // The page alone loads a stylesheet and an icon (ADR-ARCH-091): its script and its posts keep the console's policy.
             Assert.Equal(
-                "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+                + (answer == page ? "; style-src 'self'; img-src 'self'" : ""),
                 answer.Headers.GetValues("Content-Security-Policy").Single());
         }
     }

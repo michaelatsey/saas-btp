@@ -255,6 +255,13 @@ project in a deployment:
   a contact's lock nor the client address's limits apply to it. An accepted stop code counts in the day's SMS notices;
   one whose count cannot be written logs an Error naming the notice and the provider's message. With the `Messages`
   group unset, each of them answers 500 with no body and logs a Warning naming it.
+- The sign-in, check, stop and `/assisted` pages share one document, `PageView`, and link `GET /pages.css` and
+  `GET /favicon.ico`, anonymous constants of the module (`Features/PageAssets/`, ADR-ARCH-091); the operator console does
+  not. Never write a `style` attribute or element: their policy allows `style-src 'self'` alone. The stylesheet's
+  variables are a copy of `design/registry.json`, compared by `PageStylesheetTests`: change both. A text shown as a
+  message gets its status in `PageTexts`, and in the stop page's script for an outcome. After any change of a page, the
+  stylesheet, the stop page's script or a policy, run `IdentityPagesFixtureTests` with `UPDATE_IDENTITY_PAGES=1`, commit
+  `apps/web/e2e/identity-pages/`, and run the web application's screen tests, which measure those files.
 - The maintainer creates an operator account with the host's own binary, which serves nothing then:
   `dotnet run --project apps/api/src/hosts/SaasBtp.Identity -- create-operator "<display name>"` locally, or
   `docker exec <container> dotnet SaasBtp.Identity.dll create-operator "<display name>"` in a running

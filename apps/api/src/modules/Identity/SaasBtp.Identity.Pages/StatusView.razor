@@ -1,0 +1,39 @@
+@* The icon of a status, and its word when the text beside it does not say it (design/field-interface-rules.md, rule 5). *@
+<span class="status" data-status="@Status" hidden="@Hidden">
+    <svg data-status-icon viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        @switch (Status)
+        {
+            case "success":
+                <circle cx="12" cy="12" r="10" />
+                <path d="M8 12.5l3 3 5-6" />
+                break;
+            case "warning":
+                <path d="M12 3L2 21h20z" />
+                <path d="M12 10v5M12 18v.01" />
+                break;
+            case "destructive":
+                <circle cx="12" cy="12" r="10" />
+                <path d="M9 9l6 6M15 9l-6 6" />
+                break;
+            default:
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 11v6M12 7v.01" />
+                break;
+        }
+    </svg>
+    @Word
+</span>
+
+@code {
+    /// <summary>The status.</summary>
+    [Parameter, EditorRequired]
+    public string Status { get; set; } = default!;
+
+    /// <summary>Its word, or null.</summary>
+    [Parameter]
+    public string? Word { get; set; }
+
+    /// <summary>Whether it waits for the page's script to show it.</summary>
+    [Parameter]
+    public bool Hidden { get; set; }
+}

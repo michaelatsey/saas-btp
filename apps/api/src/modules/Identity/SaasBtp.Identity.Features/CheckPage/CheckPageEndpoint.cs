@@ -18,7 +18,7 @@ namespace SaasBtp.Identity.Features.CheckPage;
 /// <remarks>
 /// <para>
 /// A pair configured: the page, 200 <c>text/html</c>, with the sign-in pages' content security policy, which lets
-/// in Cloudflare's widget only; once posted with a token, 303 to the return URI with the token in its fragment,
+/// in Cloudflare's widget and the host's own stylesheet and icon only; once posted with a token, 303 to the return URI with the token in its fragment,
 /// which a browser never sends in a request. A pair not configured: 400 with no body and no <c>Location</c>
 /// (ADR-ARCH-040). A setting missing or invalid, or any failure, a store that cannot be read included: 500 with no
 /// body, the response cleared first. Every answer carries <c>Cache-Control: no-store</c>, <c>Referrer-Policy: no-referrer</c> and no cookie.
@@ -36,8 +36,9 @@ internal static partial class CheckPageEndpoint
     /// <summary>The widget's response field, Cloudflare's default (Turnstile, client-side rendering).</summary>
     public const string TokenField = "cf-turnstile-response";
 
-    private const string ContentSecurityPolicy =
-        $"script-src {SignInPageTexts.WidgetOrigin}; frame-src {SignInPageTexts.WidgetOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    internal const string ContentSecurityPolicy =
+        $"script-src {SignInPageTexts.WidgetOrigin}; frame-src {SignInPageTexts.WidgetOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        + HardenedEndpoint.PageAssetsPolicy;
 
     public static IEndpointRouteBuilder MapCheck(this IEndpointRouteBuilder endpoints)
     {

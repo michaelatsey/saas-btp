@@ -78,6 +78,9 @@ pnpm --filter @saas-btp/web run test:e2e
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
   another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
   dark to `test-results/screens/`.
+- `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
+  `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
+  ADR-ARCH-091).
 - Chromium needs system libraries; `--with-deps` installs them with `sudo`. Without `sudo`, run the
   screen tests in Playwright's image, at the version of `@playwright/test`. The stub and `next start`
   run inside the container, so it needs no host network:
@@ -253,6 +256,8 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - The theme's values live in `design/registry.json` only. To change one, edit the item, then run
   `pnpm --filter @saas-btp/web run theme:install` and commit both; never edit the values in
   `src/app/globals.css` by hand (`design/README.md`).
+  The identity host's stylesheet holds a copy of the values, which its tests compare with the item:
+  change it too (`apps/api/CLAUDE.md`, ADR-ARCH-091).
 - Use the theme's tokens (`bg-primary`, `text-success-foreground`, ...), never a Tailwind palette
   colour or a literal colour value.
 - Add a shadcn/ui component through the shadcn MCP server (`.mcp.json`), not by hand. Then bring it to

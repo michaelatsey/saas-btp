@@ -96,7 +96,7 @@ internal static partial class AssistedPageEndpoint
             result = Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
 
-        HardenedEndpoint.Harden(context.Response);
+        HardenedEndpoint.HardenPage(context.Response);
         await result.ExecuteAsync(context).ConfigureAwait(false);
     }
 

@@ -2,30 +2,32 @@
    script, no inline script. Everything but the opening text is hidden until the page's one script, from the host's own
    origin, has asked the host what the link's secret names: without the script, that text tells what to do. The fields have no name, so that a form the script did not
    take sends nothing. Every value is written as text or as an attribute, which Razor encodes. *@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@Document.Title</title>
-    <script src="@Document.Script" defer></script>
-</head>
-<body>
+<PageView Title="@Document.Title" Frame="@Document.Frame">
+    <HeadScript>
+        <script src="@Document.Script" defer></script>
+    </HeadScript>
+    <ChildContent>
 <main id="stop-page" data-failure="@Document.Failure">
     <div id="stop-intro" hidden>
         <h1 id="stop-heading">@Document.Title</h1>
         <p id="stop-lead">@Document.Lead</p>
     </div>
-    <p id="stop-status" role="status">@Document.Opening</p>
-    <p id="stop-retry" hidden><button type="button">@Document.Retry</button></p>
+    <div id="stop-message" class="message @Document.Opening.Status">
+        @foreach (var status in Document.Statuses)
+        {
+            <StatusView Status="@status.Key" Word="@status.Value" Hidden="@(status.Key != Document.Opening.Status)" />
+        }
+        <p id="stop-status" role="status">@Document.Opening.Text</p>
+    </div>
+    <p id="stop-retry" hidden><button type="button" class="primary">@Document.Retry</button></p>
     <div id="stop-forms" hidden>
-        <p><button type="button" id="stop-send">@Document.SendCode</button></p>
+        <p><button type="button" id="stop-send" class="secondary">@Document.SendCode</button></p>
         <form id="stop-code-form">
             <p>
                 <label for="stop-code">@Document.CodeLabel</label>
                 <input id="stop-code" type="text" inputmode="numeric" autocomplete="one-time-code" required>
             </p>
-            <p><button type="submit">@Document.Stop</button></p>
+            <p><button type="submit" class="primary">@Document.Stop</button></p>
         </form>
         <form id="stop-factor-form" hidden>
             <p>@Document.FactorLead</p>
@@ -33,12 +35,12 @@
                 <label for="stop-factor-code">@Document.FactorLabel</label>
                 <input id="stop-factor-code" type="text" inputmode="numeric" autocomplete="off" required>
             </p>
-            <p><button type="submit">@Document.StopWithFactor</button></p>
+            <p><button type="submit" class="secondary">@Document.StopWithFactor</button></p>
         </form>
     </div>
 </main>
-</body>
-</html>
+    </ChildContent>
+</PageView>
 
 @code {
     /// <summary>The page.</summary>

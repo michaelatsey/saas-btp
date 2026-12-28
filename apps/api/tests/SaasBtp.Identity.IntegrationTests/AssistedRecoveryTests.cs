@@ -564,6 +564,9 @@ public sealed partial class AssistedRecoveryTests(ReadinessDatabase database) : 
         Assert.DoesNotContain("<script", opened.Body, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Cache-Control: no-store", opened.Snapshot, StringComparison.Ordinal);
         Assert.DoesNotContain("Set-Cookie", opened.Snapshot, StringComparison.Ordinal);
+        Assert.Contains(
+            "Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; style-src 'self'; img-src 'self'",
+            opened.Snapshot, StringComparison.Ordinal);
         foreach (var (contact, entered) in new[] { ("not a contact", code), (p2, "12"), (p2, Other(code)) })
         {
             Assert.Contains(
