@@ -41,7 +41,12 @@ async function backgroundsUnder(target: Locator): Promise<string[]> {
 
 /** The opaque surface an element is drawn on. */
 export async function surfaceBehind(target: Locator): Promise<string> {
-  const layers = (await backgroundsUnder(target)).filter((c) => alpha(c) > 0);
+  return surfaceOf(await backgroundsUnder(target));
+}
+
+/** The opaque surface that backgrounds make, one over the other (bottom first). */
+function surfaceOf(backgrounds: string[]): string {
+  const layers = backgrounds.filter((c) => alpha(c) > 0);
   // The canvas under everything is white when nothing paints it.
   return compose(layers.length ? layers[layers.length - 1] : "#ffffff", ["#ffffff", ...layers.slice(0, -1)]);
 }
@@ -441,10 +446,31 @@ export async function itemFocusDefects(item: Locator): Promise<string[]> {
   return out;
 }
 
-/** A status icon's colour against the surface right behind it. */
+/** An icon's colour against the surface right behind it, from the backgrounds under the icon. */
+function ratioOn(colour: string, backgrounds: string[]): { ratio: number; detail: string } {
+  const surface = surfaceOf(backgrounds);
+  return { ratio: contrast(compose(colour, [surface]), surface), detail: `${colour} on ${surface}` };
+}
+
+/** One icon's colour against the surface right behind it, on a page that does not change meanwhile (`frozen`). */
 export async function iconRatio(icon: Locator): Promise<{ ratio: number; detail: string }> {
   await settled(icon.page());
-  const surface = await surfaceBehind(icon);
-  const colour = await icon.evaluate((el) => getComputedStyle(el).color);
-  return { ratio: contrast(compose(colour, [surface]), surface), detail: `${colour} on ${surface}` };
+  const backgrounds = await backgroundsUnder(icon);
+  return ratioOn(await icon.evaluate((el) => getComputedStyle(el).color), backgrounds);
+}
+
+/**
+ * The same for every status icon of the page, found and read in one task of the page: React keeps a former message
+ * beside the new one for an instant, so an icon may be gone by the next call.
+ */
+export async function statusIconRatios(page: Page): Promise<Array<{ ratio: number; detail: string }>> {
+  await settled(page);
+  const icons = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-status-icon]"), (el) => {
+      const backgrounds: string[] = [];
+      for (let node = el.parentElement; node; node = node.parentElement) backgrounds.unshift(getComputedStyle(node).backgroundColor);
+      return { colour: getComputedStyle(el).color, backgrounds };
+    }),
+  );
+  return icons.map(({ colour, backgrounds }) => ratioOn(colour, backgrounds));
 }
