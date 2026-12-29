@@ -5,6 +5,7 @@ import {
   CircleCheckBig,
   ClipboardCheck,
   FileChartColumn,
+  Eye,
   FileText,
   HardHat,
   House,
@@ -48,6 +49,8 @@ export type MenuGroup = { title?: string; items: (MenuEntry | MenuFold)[] };
 export type Menu = {
   /** The first thing to do, in the site header of « Vue d'ensemble »: a link to an entry's page, which is not an entry. */
   create: { label: string; path: string };
+  /** The example company, offered while the person has no site: an address of its own, which is not an entry. */
+  example: { label: string; path: string; Icon: LucideIcon };
   groups: MenuGroup[];
   /** In the menu that the company's place opens. */
   company: MenuEntry[];
@@ -59,6 +62,7 @@ export type Menu = {
 // capability ready, or to hide one, change its `state` here and nothing else.
 export const MENU: Menu = {
   create: { label: "Nouveau chantier", path: "/chantiers" },
+  example: { label: "Voir un exemple", path: "/exemple/kouassi-btp", Icon: Eye },
   groups: [
     {
       items: [
@@ -267,5 +271,5 @@ export function shownMenu(menu: Menu = MENU): Menu {
         .filter((item) => (isFold(item) ? item.entries.length > 0 : item.state !== "hidden")),
     }))
     .filter(({ items }) => items.length > 0);
-  return { create: menu.create, groups, company: shown(menu.company), account: shown(menu.account) };
+  return { create: menu.create, example: menu.example, groups, company: shown(menu.company), account: shown(menu.account) };
 }

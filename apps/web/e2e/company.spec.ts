@@ -18,6 +18,8 @@ const ENDED = "Votre session est terminée. Connectez-vous à nouveau.";
 const HOME = "Vue d'ensemble";
 /** The first thing to do, in the site header of that page. */
 const CREATE = "Nouveau chantier";
+/** On « Vue d'ensemble » alone, while the company has no site. */
+const EXAMPLE = "Voir un exemple";
 const NEXT = ["Aucun chantier pour le moment.", "Vos chantiers et vos contrôles sécurité s'afficheront ici."];
 const INVITATION = "Créez votre entreprise pour centraliser les contrôles, les non-conformités et les actions à mener, chantier par chantier.";
 const OWN = "Vos contrôles, vos non-conformités et vos actions à mener, chantier par chantier.";
@@ -189,12 +191,13 @@ for (const { name: size, viewport } of VIEWPORTS) {
             await expect(page.locator("[data-side-menu]").getByText("Rocelis", { exact: true })).toBeVisible();
             await closeMenu(page);
           }
+          const example = screen.product && screen.title === HOME ? [EXAMPLE] : [];
           const primary = page.locator('[data-slot="button"].bg-primary');
           await expect(primary).toHaveText([...(screen.product ? [CREATE] : []), ...screen.primary]);
           if (screen.product) {
-            await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(screen.others);
+            await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText([...example, ...screen.others]);
             await expect(size === "phone" ? menuButton(page) : accountButton(page)).toBeVisible();
-            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE]);
+            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE, ...example]);
           } else {
             await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
             await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);

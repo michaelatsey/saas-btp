@@ -62,8 +62,8 @@ export const apiStatus = (page: Page, value?: string) =>
 /** The company's name in the menu: on a phone, once the menu is open. */
 export const menuCompany = (page: Page) => page.locator("[data-side-menu] [data-menu-company]");
 
-/** The company's place in the menu, which opens « Mes entreprises », and the initials in its square. */
-export const companyButton = (page: Page) => page.locator(`[data-side-menu] [data-company-place]${IN_PLACE}`);
+/** The company's place in the menu a person sees, which opens « Mes entreprises », and the initials in its square. */
+export const companyButton = (page: Page) => page.locator(`[data-side-menu] [data-company-place]${IN_PLACE}`).filter({ visible: true });
 export const companyInitials = (page: Page) => page.locator("[data-side-menu] [data-company-initials]");
 
 /** Opens the product's menu on a phone, where it is closed; gives the menu a person sees. */

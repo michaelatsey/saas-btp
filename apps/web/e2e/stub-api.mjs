@@ -10,6 +10,7 @@
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
 // browser's address each one proved.
+// GET /__stub/api-requests says how many requests the API received, whatever they asked and however it answered.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
 
@@ -26,11 +27,13 @@ let identityAvailable = true;
 let delayMs = 0;
 let person = "none";
 let tokenSeconds = 600;
+let apiRequests = 0;
 
 /** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
 const PEOPLE = {
   none: [],
   one: [{ name: "Chantier Nord", company: "Entreprise de test" }],
+  port: [{ name: "Société du Port", company: "Société du Port" }],
   "same-name": [{ name: "Kouassi BTP", company: "Kouassi BTP" }],
   several: [
     { name: "Chantier Nord", company: "Entreprise de test" },
@@ -103,6 +106,7 @@ async function toIdentityHost(req, res) {
 }
 
 createServer((req, res) => {
+  if (req.url.startsWith("/api/")) apiRequests += 1;
   if (req.method === "POST" && req.url === "/__stub/end-sessions") {
     identityHost.endSessions();
     res.writeHead(204).end();
@@ -131,6 +135,10 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && req.url === "/__stub/person-requests") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(identityHost.personRequests));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/__stub/api-requests") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(apiRequests));
     return;
   }
   // A page's data whose connection is lost on the way.

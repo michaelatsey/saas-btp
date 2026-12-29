@@ -13,7 +13,7 @@ import { AccountFrame } from "./account-frame";
 import { SessionEnded } from "./session-ended";
 import { SignInButton } from "./sign-in-button";
 
-type Parts = { company: ReactNode; service: ReactNode; children: ReactNode };
+type Parts = { company: ReactNode; service?: ReactNode; children: ReactNode };
 
 /**
  * The layout with the person's account, and what the page is for them: `children`, `company` in the menu,
@@ -53,7 +53,7 @@ async function Account({ company, service, children }: Parts) {
 }
 
 /** Before anything is known of the person: neither the menu nor the statement, which are not for everyone. */
-function AccountPending() {
+export function AccountPending() {
   return (
     <PageFrame>
       <PageHeader />
