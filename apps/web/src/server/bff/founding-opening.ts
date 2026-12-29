@@ -68,6 +68,10 @@ async function apiFor(request: NextRequest, author: string, deps: OpeningDepende
       console.error(`Founding: ${method} ${segments[0]} not answered: ${why}.`);
       return { status: 502 };
     };
+    const refused = (): ApiAnswer => {
+      console.error(`Founding: ${method} ${segments[0]} answered, but the answer was refused.`);
+      return { status: 502 };
+    };
     const url = destination("api", segments, "", deps.clients);
     if (!url) return failed("the API's address is not usable");
     try {
@@ -81,10 +85,12 @@ async function apiFor(request: NextRequest, author: string, deps: OpeningDepende
       });
       // Refused as the generic forward refuses it: what is not JSON, or holds a secret, is a 502.
       const relayed = await relay(upstream, secrets);
-      if (relayed.status === 200) return { status: 200, body: await relayed.json() };
+      if (relayed.status === 200 && relayed.body !== null) return { status: 200, body: await relayed.json() };
       if (relayed.status === 401) return { status: 401 };
       // The API's own 404 has no body (contract.md §2): one that has says nothing of the company.
       if (relayed.status === 404 && relayed.body === null) return { status: 404 };
+      // Left with one of these, the API did answer, and the checks above refused it. Any other status is its own failure.
+      if (upstream.ok || upstream.status === 401 || upstream.status === 404) return refused();
       return failed(`status ${upstream.status}`);
     } catch {
       return failed(signal.aborted ? "no answer in time" : "no answer that can be read");
@@ -148,22 +154,24 @@ export async function openFounding(request: NextRequest, deps: OpeningDependenci
   const api = await apiFor(request, asked.author, deps);
   if (api instanceof Response) return api;
 
-  const followed = new Set<string>();
+  // Every company of the answers received, the references followed included.
+  const seen = new Set<string>();
   let { follows } = asked;
   for (;;) {
     const answered = await api.ask("POST", ["founding-references"], { proposedId: uuidV7(), ...(follows !== undefined && { follows }) });
     if (answered.status !== 200) return answer(answered.status === 401 ? 401 : 502);
     const outstanding = readOutstanding(answered.body);
-    // A reference followed here has its company: whatever is said of it now, it is not the next one.
-    if (!outstanding || followed.has(outstanding.id)) {
+    // Compared with the earlier answers only: in its own, a reference may have its company.
+    if (!outstanding || seen.has(outstanding.id)) {
       console.error("Founding: the reference given is not the contract's answer.");
       return answer(502);
     }
     const { id, organization, previousOrganizations } = outstanding;
-    const organizations = [...(organization ? [organization] : []), ...previousOrganizations].filter((company) => !asked.shown.has(company.id));
+    const companies = [...(organization ? [organization] : []), ...previousOrganizations];
+    for (const company of companies) seen.add(company.id);
+    const organizations = companies.filter((company) => !asked.shown.has(company.id));
     if (organizations.length > 0) return api.give({ organizations });
     if (!organization) return api.give({ reference: id, author: api.account.author });
-    followed.add(id);
     follows = id;
   }
 }

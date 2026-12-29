@@ -1073,6 +1073,41 @@ describe("BP001_AC_25: the opening of a founding", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it.each([
+    ["unused", null],
+    ["with its company", company(REFERENCE, "Kouassi BTP")],
+  ])("gives no reference when the second call answers an earlier company of the first, %s", async (_, organization) => {
+    const web = container();
+    const session = await signedIn(web.store);
+    const first = { id: OTHER, organization: company(OTHER, "Yao Bâtiment"), previousOrganizations: [company(REFERENCE, "Kouassi BTP")] };
+    // A third call would be given a reference: the second answer must end the opening.
+    api = ({ body }) => Response.json(body.follows === undefined ? first : body.follows === OTHER ? { ...valid, id: REFERENCE, organization } : { ...valid, id: THIRD });
+    await expectNoAnswer(await web.open(session, { shown: [REFERENCE, OTHER] }), 502);
+    expect(sent.map((call) => call.body.follows)).toEqual([undefined, OTHER]);
+    expect(logged()).toBe("Founding: the reference given is not the contract's answer.");
+  });
+
+  it("logs an answer that is refused as refused, and a failure of the API by its status", async () => {
+    const web = container();
+    const session = await signedIn(web.store);
+    const html = (status: number) => () => new Response("<p>", { status, headers: { "content-type": "text/html" } });
+    const refused = "Founding: POST founding-references answered, but the answer was refused.";
+    const cases: [(call: Sent) => Response, string][] = [
+      [html(200), refused],
+      [({ token }) => Response.json({ ...valid, previousOrganizations: [company(THIRD, token)] }), refused],
+      [() => new Response(null), refused],
+      [json(valid, 201), refused],
+      [html(401), refused],
+      [json({ title: "Not Found" }, 404), refused],
+      [html(500), "Founding: POST founding-references not answered: status 500."],
+    ];
+    for (const [given] of cases) {
+      api = given;
+      await expectNoAnswer(await web.open(session), 502);
+    }
+    expect(logged().split("\n")).toEqual(cases.map(([, line]) => line));
+  });
+
   it("is a 401 when the API refuses the token, or the session is over", async () => {
     const web = container();
     const session = await signedIn(web.store);
