@@ -40,10 +40,11 @@ describe("the one list of the menu", () => {
       [undefined, ["Vue d'ensemble", "Boîte de réception", "Mes tâches"]],
       ["Opérations", ["Chantiers", ["Sécurité", ["Constats", "Actions correctives", "Audits et inspections", "Causeries sécurité"]], "Journal de chantier", "Documents"]],
       ["Pilotage", ["Tableaux de bord", "Rapports"]],
-      ["Organisation", ["Membres", "Équipes"]],
+      ["Organisation", ["Informations", "Membres et équipes", "Rôles", "Réglages"]],
     ]);
-    expect([MENU.create, MENU.secondary.map(({ label }) => label)]).toEqual([{ label: "Nouveau chantier", path: "/chantiers" }, ["Paramètres"]]);
-    expect(MENU.account.map(({ label }) => label)).toEqual(["Mon profil", "Compte et sécurité", "Mes entreprises", "Préférences de notification", "Langue"]);
+    expect(MENU.create).toEqual({ label: "Nouveau chantier", path: "/chantiers" });
+    expect(MENU.company.map(({ label }) => label)).toEqual(["Mes entreprises"]);
+    expect(MENU.account.map(({ label }) => label)).toEqual(["Mon profil", "Compte et sécurité", "Préférences"]);
   });
 
   it("gives each entry one address, which has its route file, and each route file its entry", () => {
@@ -53,10 +54,10 @@ describe("the one list of the menu", () => {
   });
 
   it("says of each entry that is coming what it is for, and what the person will do there", () => {
-    for (const { label, state, sentence, lines, groups } of entries.filter((entry) => entry.state !== "ready")) {
+    for (const { label, state, sentence, lines } of entries.filter((entry) => entry.state !== "ready")) {
       expect(sentence, label).toMatch(/\.$/);
-      expect((groups ?? lines ?? []).length, `${label} (${state})`).toBeGreaterThanOrEqual(2);
-      expect((groups ?? lines ?? []).length, label).toBeLessThanOrEqual(4);
+      expect((lines ?? []).length, `${label} (${state})`).toBeGreaterThanOrEqual(2);
+      expect((lines ?? []).length, label).toBeLessThanOrEqual(4);
     }
   });
 });

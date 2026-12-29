@@ -1,5 +1,4 @@
 import {
-  Bell,
   BookOpen,
   Building2,
   ChartColumn,
@@ -9,18 +8,19 @@ import {
   FileText,
   HardHat,
   House,
+  Info,
   Mail,
   KeyRound,
-  Languages,
   ListTodo,
   type LucideIcon,
   MessagesSquare,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   TriangleAlert,
+  UserCog,
   UserRound,
   Users,
-  UsersRound,
 } from "lucide-react";
 
 /**
@@ -38,8 +38,6 @@ export type MenuEntry = {
   sentence?: string;
   /** What the person will do there, while it is coming. */
   lines?: string[];
-  /** The same, in titled groups. */
-  groups?: { title: string; lines: string[] }[];
 };
 
 /** Entries that unfold under a word, without leaving the page. */
@@ -51,8 +49,9 @@ export type Menu = {
   /** The first thing to do, in the site header of « Vue d'ensemble »: a link to an entry's page, which is not an entry. */
   create: { label: string; path: string };
   groups: MenuGroup[];
-  /** At the bottom of the menu. */
-  secondary: MenuEntry[];
+  /** In the menu that the company's place opens. */
+  company: MenuEntry[];
+  /** In the menu of « Votre compte », which speaks of the person only. */
   account: MenuEntry[];
 };
 
@@ -174,37 +173,47 @@ export const MENU: Menu = {
       title: "Organisation",
       items: [
         {
-          label: "Membres",
+          label: "Informations",
+          path: "/informations",
+          Icon: Info,
+          state: "coming",
+          sentence: "La fiche de l'entreprise, reprise sur les rapports.",
+          lines: ["Corriger le nom, l'adresse et le téléphone.", "Ajouter le logo."],
+        },
+        {
+          label: "Membres et équipes",
           path: "/membres",
           Icon: Users,
           state: "coming",
           sentence: "Les personnes de l'entreprise et ce à quoi elles ont accès.",
-          lines: ["Inviter une personne.", "Choisir ce qu'elle peut voir et faire.", "Retirer l'accès de quelqu'un qui part."],
+          lines: ["Inviter une personne.", "Réunir des personnes dans une équipe.", "Retirer l'accès de quelqu'un qui part."],
         },
         {
-          label: "Équipes",
-          path: "/equipes",
-          Icon: UsersRound,
+          label: "Rôles",
+          path: "/roles",
+          Icon: UserCog,
           state: "coming",
-          sentence: "Les équipes et les chantiers où elles interviennent.",
-          lines: ["Réunir des personnes dans une équipe.", "Affecter une équipe à un chantier.", "Voir qui intervient où."],
+          sentence: "Ce que chacun peut faire dans l'entreprise.",
+          lines: ["Choisir ce qu'un rôle permet.", "Donner un rôle, pour l'entreprise ou pour un chantier."],
+        },
+        {
+          label: "Réglages",
+          path: "/reglages",
+          Icon: Settings,
+          state: "coming",
+          sentence: "Ce qui vaut pour toute l'entreprise.",
+          lines: ["Tenir les listes de contrôle.", "Lire le journal d'activité.", "Gérer l'abonnement et les factures."],
         },
       ],
     },
   ],
-  secondary: [
+  company: [
     {
-      label: "Paramètres",
-      path: "/parametres",
-      Icon: Settings,
-      state: "coming",
-      sentence: "Les réglages de l'entreprise, en quatre groupes.",
-      groups: [
-        { title: "Entreprise", lines: ["Informations générales", "Rôles et permissions", "Journal d'activité"] },
-        { title: "Configuration métier", lines: ["Modèles et listes de contrôle", "Préférences"] },
-        { title: "Abonnement", lines: ["Abonnement et facturation"] },
-        { title: "Intégrations", lines: ["Applications connectées", "API et webhooks"] },
-      ],
+      label: "Mes entreprises",
+      path: "/mes-entreprises",
+      Icon: Building2,
+      state: "ready",
+      sentence: "Les entreprises où vous pouvez entrer.",
     },
   ],
   account: [
@@ -225,27 +234,12 @@ export const MENU: Menu = {
       lines: ["Ajouter ou retirer une adresse e-mail ou un numéro.", "Voir les appareils où vous êtes connecté."],
     },
     {
-      label: "Mes entreprises",
-      path: "/mes-entreprises",
-      Icon: Building2,
-      state: "ready",
-      sentence: "Les entreprises où vous pouvez entrer.",
-    },
-    {
-      label: "Préférences de notification",
-      path: "/preferences-de-notification",
-      Icon: Bell,
+      label: "Préférences",
+      path: "/preferences",
+      Icon: SlidersHorizontal,
       state: "coming",
-      sentence: "Ce dont vous voulez être prévenu, et comment.",
-      lines: ["Choisir ce qui mérite de vous prévenir.", "Choisir entre un message et un e-mail."],
-    },
-    {
-      label: "Langue",
-      path: "/langue",
-      Icon: Languages,
-      state: "coming",
-      sentence: "La langue de Rocelis. Aujourd'hui, le français.",
-      lines: ["Choisir la langue des écrans.", "Choisir la langue des messages que vous recevez."],
+      sentence: "Vos réglages, dans toutes vos entreprises.",
+      lines: ["Choisir la langue.", "Choisir ce dont vous voulez être prévenu."],
     },
   ],
 };
@@ -254,7 +248,7 @@ export const isFold = (item: MenuEntry | MenuFold): item is MenuFold => "entries
 
 /** Every entry of a list, hidden ones included, in the menu's order. */
 export function entriesOf(menu: Menu): MenuEntry[] {
-  return [...menu.groups.flatMap(({ items }) => items.flatMap((item) => (isFold(item) ? item.entries : [item]))), ...menu.secondary, ...menu.account];
+  return [...menu.groups.flatMap(({ items }) => items.flatMap((item) => (isFold(item) ? item.entries : [item]))), ...menu.company, ...menu.account];
 }
 
 /** The entry of an address, or undefined when the list has none there or hides it. */
@@ -273,5 +267,5 @@ export function shownMenu(menu: Menu = MENU): Menu {
         .filter((item) => (isFold(item) ? item.entries.length > 0 : item.state !== "hidden")),
     }))
     .filter(({ items }) => items.length > 0);
-  return { create: menu.create, groups, secondary: shown(menu.secondary), account: shown(menu.account) };
+  return { create: menu.create, groups, company: shown(menu.company), account: shown(menu.account) };
 }

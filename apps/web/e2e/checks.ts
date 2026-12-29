@@ -62,6 +62,10 @@ export const apiStatus = (page: Page, value?: string) =>
 /** The company's name in the menu: on a phone, once the menu is open. */
 export const menuCompany = (page: Page) => page.locator("[data-side-menu] [data-menu-company]");
 
+/** The company's place in the menu, which opens « Mes entreprises », and the initials in its square. */
+export const companyButton = (page: Page) => page.locator(`[data-side-menu] [data-company-place]${IN_PLACE}`);
+export const companyInitials = (page: Page) => page.locator("[data-side-menu] [data-company-initials]");
+
 /** Opens the product's menu on a phone, where it is closed; gives the menu a person sees. */
 export async function openMenu(page: Page) {
   const nav = page.getByRole("navigation", { name: "Menu principal" });
@@ -107,6 +111,20 @@ export async function openAccount(page: Page) {
   return menu;
 }
 
+/** Opens the menu of the company's place, once the page answers. */
+export async function openCompany(page: Page) {
+  const menu = page.locator('[role="menu"][data-open]');
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      if (!(await companyButton(page).isVisible())) await openMenu(page);
+      await companyButton(page).click({ timeout: 500 });
+    }
+    await expect(menu).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await settled(page);
+  return menu;
+}
+
 /** Chooses an action of the account's menu. */
 export async function choose(page: Page, action: "Se déconnecter" | "Déconnecter mes autres appareils") {
   await (await openAccount(page)).getByRole("menuitem", { name: action, exact: true }).click();
@@ -114,10 +132,18 @@ export async function choose(page: Page, action: "Se déconnecter" | "Déconnect
 
 /**
  * Where a name is in the document, the pages Next.js keeps hidden included: every text and attribute, but its own
- * inline data. Run in the page: `page.evaluate(namesHeld, names)`.
+ * inline data, and the square of the company's place when it holds the initials of one. Run in the page, so it uses nothing
+ * from outside: `page.evaluate(namesHeld, names)`.
  */
 export function namesHeld(names: string[]): string[] {
   const found: string[] = [];
+  for (const square of Array.from(document.querySelectorAll("[data-company-initials]"))) {
+    for (const name of names) {
+      const words = name.split(" ");
+      const initials = `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+      if (square.textContent === initials) found.push(`initials: ${initials}`);
+    }
+  }
   for (const element of Array.from(document.querySelectorAll("*:not(script)"))) {
     const texts = Array.from(element.childNodes)
       .filter((node) => node.nodeType === Node.TEXT_NODE)

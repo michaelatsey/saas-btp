@@ -19,7 +19,7 @@ export function entryMetadata(path: string): Metadata {
 
 /** The page of an entry of the menu, under the title its layout gives it, made from the list (`menu-entries.ts`), and `children`, what the page does once it is ready. */
 export function EntryPage({ path, children }: { path: string; children?: ReactNode }) {
-  const { sentence, state, lines, groups } = shownEntry(path);
+  const { sentence, state, lines } = shownEntry(path);
   return (
     <>
       {sentence && <p className="max-w-xl">{sentence}</p>}
@@ -27,16 +27,6 @@ export function EntryPage({ path, children }: { path: string; children?: ReactNo
         <>
           <StatusBadge status="info">En préparation</StatusBadge>
           {lines && <Lines lines={lines} />}
-          {groups && (
-            <div className="grid gap-8 lg:grid-cols-2">
-              {groups.map((group) => (
-                <section key={group.title} aria-label={group.title} className="flex flex-col gap-3">
-                  <h2 className="font-heading text-lg font-semibold">{group.title}</h2>
-                  <Lines lines={group.lines} />
-                </section>
-              ))}
-            </div>
-          )}
         </>
       )}
       {children}

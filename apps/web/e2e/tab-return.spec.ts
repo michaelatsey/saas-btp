@@ -1,6 +1,6 @@
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
-import { accountButton, choose, expectCompany, gate, menuCompany, namesHeld, openAccount, openMenu, state } from "./checks";
+import { accountButton, choose, companyButton, companyInitials, expectCompany, gate, menuCompany, namesHeld, openAccount, openCompany, openMenu, state } from "./checks";
 import { fromEdge, test } from "./test";
 
 // A tab is returned to, without any navigation in it, after another person has signed in from another tab of
@@ -55,7 +55,7 @@ async function visit(page: Page, path: string) {
   await page.waitForLoadState("networkidle");
 }
 async function visitCompanies(page: Page) {
-  await (await openAccount(page)).getByRole("menuitem", { name: "Mes entreprises" }).click();
+  await (await openCompany(page)).getByRole("menuitem", { name: "Mes entreprises" }).click();
   await expect(page).toHaveURL("/mes-entreprises");
   await page.waitForLoadState("networkidle");
 }
@@ -168,6 +168,8 @@ for (const { size, viewport } of VIEWPORTS) {
           await mark(page);
           await anotherSignsIn(context, "same-name");
           expect(await held(page)).not.toEqual([]);
+          // The initials are found too, which the checks below then find gone.
+          if (!inPage) expect(await held(page)).toContain("initials: ET");
 
           const { open: release, opened } = gate();
           const reads = await readsOf(page, () => opened.then(() => "real" as const));
@@ -180,6 +182,7 @@ for (const { size, viewport } of VIEWPORTS) {
           if (name === "Mes entreprises") await expect(page.getByRole("main").getByRole("listitem")).toHaveText([SECOND]);
           if (inPage) await openMenu(page);
           await expect(menuCompany(page)).toHaveText(SECOND);
+          await expect(companyInitials(page)).toHaveText("KB");
           expect(await held(page)).toEqual([]);
           expect(await same(page)).toBe(true);
           // Nothing but the page itself was asked.
@@ -216,16 +219,41 @@ for (const { size, viewport } of VIEWPORTS) {
       await expect(item).toBeFocused();
     });
 
-    for (const [person, shown] of [
-      ["several", async (page: Page) => { await expect(page.locator("main li")).toHaveCount(4); await expect(menuCompany(page)).toHaveCount(0); }],
+    test("the company's menu stays open, the focus on its item, and holds neither name nor initials", async ({ page, context }) => {
+      await signIn(page, "one");
+      await expectCompany(page, FIRST[0]);
+      await anotherSignsIn(context, "same-name");
+      const menu = await openCompany(page);
+      await page.keyboard.press("Home");
+      const item = menu.getByRole("menuitem");
+      await expect(item).toBeFocused();
+      expect(await held(page)).toContain("initials: ET");
+      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprises");
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      expect(await comeBack(page, "focus")).toEqual([]);
+      await watchNames(page);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      expect(await held(page, [...FIRST, SECOND])).toEqual([]);
+      await expect(item).toBeFocused();
+      release();
+      await expect(menuCompany(page)).toHaveText(SECOND);
+      await expect(companyInitials(page)).toHaveText("KB");
+      await expect(menu).toHaveText("Mes entreprises");
+      await expect(item).toBeFocused();
+      await noneSeen(page);
+    });
+
+    for (const [opener, open] of [["account", openAccount], ["company", openCompany]] as const) for (const [person, shown] of [
+      ["several", async (page: Page) => { await expect(page.locator("main li")).toHaveCount(4); await expect(menuCompany(page).or(companyInitials(page))).toHaveCount(0); await expect(companyButton(page)).toHaveText("Mes entreprises"); }],
       ["none", async (page: Page) => { await expect(title(page)).toHaveText("Vous n'avez pas encore d'entreprise sur Rocelis."); expect(await held(page)).toEqual([]); }],
       ["ended-meanwhile", async (page: Page) => { await expect(title(page)).toHaveText("Connexion"); expect(await held(page)).toEqual([]); }],
       ["one", async (page: Page) => { await expect(menuCompany(page)).toContainText(FIRST[0]); }],
     ] as [string, (page: Page) => Promise<void>][]) {
-      test(`the new read decides what is shown: ${person}`, async ({ page, context }) => {
+      test(`the new read decides what is shown, the ${opener}'s menu open: ${person}`, async ({ page, context }) => {
         await signIn(page, "one");
         await anotherSignsIn(context, person);
-        const menu = await openAccount(page);
+        const menu = await open(page);
         expect(await comeBack(page, "focus")).toEqual([]);
         await shown(page);
         if (person === "none" || person === "ended-meanwhile") {
@@ -265,7 +293,7 @@ for (const kind of ["refused", "gateway", "forbidden", "cut", "all-gateway"] as 
     const scroller = page.locator('[data-side-menu] [data-slot="sidebar-content"]');
     await scroller.evaluate((element) => element.scrollTo(0, 60));
     const menu = await openAccount(page);
-    const item = menu.getByRole("menuitem", { name: "Langue" });
+    const item = menu.getByRole("menuitem", { name: "Préférences" });
     await item.focus();
 
     let failing = true;
@@ -326,7 +354,7 @@ for (const first of ["refused", "held"] as const) {
     const scroller = page.locator('[data-side-menu] [data-slot="sidebar-content"]');
     await scroller.evaluate((element) => element.scrollTo(0, 60));
     const menu = await openAccount(page);
-    const item = menu.getByRole("menuitem", { name: "Langue" });
+    const item = menu.getByRole("menuitem", { name: "Préférences" });
     await item.focus();
 
     let replaced = 0;
@@ -685,7 +713,7 @@ test("the browser's own history restores a page that is already without the name
       [FIRST, namesHeld.toString()] as const,
     );
     const menu = await openAccount(page);
-    const item = menu.getByRole("menuitem", { name: "Langue" });
+    const item = menu.getByRole("menuitem", { name: "Préférences" });
     await item.focus();
     await anotherSignsIn(context, "same-name");
     // The companies come late: what is shown before them can be seen.
@@ -701,9 +729,9 @@ test("the browser's own history restores a page that is already without the name
     await expect.poll(() => ask<string>("location.origin")).toBe(WEB);
     const why = await ask<string>('JSON.stringify(performance.getEntriesByType("navigation")[0].notRestoredReasons ?? null)');
     expect(await ask<object>("window.__restored"), `kept by the history: ${why}`).toEqual({ persisted: true, names: [] });
-    expect([await names(), await kept()]).toEqual([[], "1 Langue"]);
+    expect([await names(), await kept()]).toEqual([[], "1 Préférences"]);
     await expect.poll(() => ask<string>('document.querySelector("[data-side-menu] [data-menu-company]")?.textContent ?? ""')).toBe(SECOND);
-    expect([await names(), await kept()]).toEqual([[], "1 Langue"]);
+    expect([await names(), await kept()]).toEqual([[], "1 Préférences"]);
   } finally {
     await browser.close();
   }
