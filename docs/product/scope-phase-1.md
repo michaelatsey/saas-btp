@@ -1,6 +1,7 @@
 # Scope — Phase 1 (Vertical MVP)
 
-Status: defined (2026-06-28), perimeter and order revised on 2026-12-24. This is a STEERING document
+Status: defined (2026-06-28), perimeter and order revised on 2026-12-24, role of each application
+decided by the maintainer on 2026-12-27 (section 5). This is a STEERING document
 (strategy, increments, goals, metrics, risks, validation). It does NOT hold detailed feature specs:
 those live in `docs/business-processes/` and `specifications/`. It does NOT hold architecture debates:
 those live in `decisions/`. Vision and product principles: `product-vision.md`. Market rationale:
@@ -84,11 +85,12 @@ resolution, even with no network, replacing the Excel/WhatsApp/paper loop with a
 
 Primary — Field QHSE / Chef de chantier
 - Device: Android phone or tablet, outdoor, gloves, poor/no network.
-- Needs: very fast capture, minimal typing, photo-first, works fully offline.
+- Needs: very fast capture, minimal typing, photo-first, works fully offline; the whole of the daily
+  work done from the phone, without a computer.
 
 Secondary — Responsable QHSE / Directeur
 - Device: desktop, office, good network.
-- Needs: dashboard, validation of corrective actions, traceability, reporting.
+- Needs: dashboard, follow-up of the findings and of their corrective actions, traceability, reporting.
 
 ### 4.3 Business value
 
@@ -105,8 +107,10 @@ Secondary — Responsable QHSE / Directeur
 ```
 Open app -> choose site -> capture photo -> fill minimal constat form
         -> assign corrective action (assignee + deadline) -> done (works offline)
-Later (desktop): review -> validate -> close -> dashboard reflects it
+Later: carry out the action -> verify -> close (works offline) -> once synced, dashboard reflects it
 ```
+
+The role of each application: section 5.
 
 ### 4.5 Acceptance criteria (high level)
 
@@ -219,3 +223,29 @@ Technical risks (mitigation = integration tests, spikes)
 - Per-site scoping is sufficient for increment 1.
 - Safety is the fastest market entry (ADR-PROD-003).
 - One audit grid is enough to start.
+
+---
+
+## 5. What each application is for
+
+The web application administers, organizes and steers. The field application executes, records,
+corrects, verifies and closes, with or without a network. Their platforms are in ADR-ARCH-059.
+
+What a person may do follows from their rights, never from the device they hold. An application may
+still not offer a capability.
+
+In the pilot:
+
+| Capability | Application |
+|------------|-------------|
+| Founding a company, administering it, creating a site | Web |
+| Recording a finding, taking a photo, carrying out a corrective action, carrying out an audit | Field |
+| Verifying and closing | Field; whether the web application offers them too is settled by #364 |
+| Following the findings, dashboard | Web |
+
+- **Account.** A person creates their account and signs in from either application, through the same
+  pages (ADR-ARCH-059 decision 4).
+- **No company yet.** The field application tells the person so. It leads them to the web application to
+  found one; otherwise they wait for an invitation.
+- **Founding from a phone.** The web application's pages for founding a company are usable in a phone's
+  browser, so that nobody needs a computer to found one.
