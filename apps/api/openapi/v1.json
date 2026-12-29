@@ -182,6 +182,65 @@
           }
         }
       }
+    },
+    "/api/v1/founding-references": {
+      "post": {
+        "tags": [
+          "FoundingReferences"
+        ],
+        "operationId": "GetFoundingReference",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetFoundingReferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundingReferenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -203,6 +262,55 @@
           },
           "workspaceName": {
             "type": "string"
+          }
+        }
+      },
+      "FoundingReferenceResponse": {
+        "required": [
+          "id",
+          "organization",
+          "previousOrganizations"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationResponse"
+              }
+            ]
+          },
+          "previousOrganizations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationResponse"
+            }
+          }
+        }
+      },
+      "GetFoundingReferenceRequest": {
+        "required": [
+          "proposedId"
+        ],
+        "type": "object",
+        "properties": {
+          "proposedId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "follows": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -356,6 +464,9 @@
     },
     {
       "name": "Workspaces"
+    },
+    {
+      "name": "FoundingReferences"
     }
   ]
 }

@@ -152,3 +152,40 @@ internal sealed partial class ProfileConflict(AccessDatabase database, Guid user
     [GeneratedRegex("""^\s*INSERT INTO "?access"?\."?profiles"?""", RegexOptions.IgnoreCase)]
     private static partial Regex ProfileInsert();
 }
+
+/// <summary>
+/// Runs <paramref name="before"/> once, just before the module's first insert of a founding reference: what other
+/// transactions commit then, the insert meets, and the module reads afterwards (contract.md §4).
+/// </summary>
+internal sealed partial class BeforeTheFirstReferenceInsert(Func<Task> before) : DbCommandInterceptor
+{
+    private int _inserts;
+
+    /// <summary>The inserts of a founding reference the module sent.</summary>
+    public int Inserts => Volatile.Read(ref _inserts);
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        await RunAsync(command.CommandText);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        await RunAsync(command.CommandText);
+        return result;
+    }
+
+    private async Task RunAsync(string commandText)
+    {
+        if (ReferenceInsert().IsMatch(commandText) && Interlocked.Increment(ref _inserts) == 1)
+        {
+            await before();
+        }
+    }
+
+    [GeneratedRegex("""^\s*INSERT INTO "?access"?\."?founding_references"?""", RegexOptions.IgnoreCase)]
+    private static partial Regex ReferenceInsert();
+}

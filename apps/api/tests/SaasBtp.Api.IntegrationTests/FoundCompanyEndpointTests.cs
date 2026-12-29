@@ -566,8 +566,8 @@ public sealed class FoundingDatabase : IAsyncLifetime
         CountAsync("select count(*) from access.profiles where user_id = @id", user);
 
     /// <summary>
-    /// The rows of each of the six Access tables, in the order profiles, ownerships, organizations,
-    /// memberships, workspace accesses, workspaces, counted past row level security: equal before
+    /// The rows of each of the seven Access tables, in the order profiles, ownerships, organizations,
+    /// memberships, workspace accesses, workspaces, founding references, counted past row level security: equal before
     /// and after a request, they show that it wrote nothing, on a database no other test writes to
     /// meanwhile.
     /// </summary>
@@ -581,7 +581,8 @@ public sealed class FoundingDatabase : IAsyncLifetime
                    (select count(*) from access.organizations),
                    (select count(*) from access.memberships),
                    (select count(*) from access.workspace_accesses),
-                   (select count(*) from access.workspaces)
+                   (select count(*) from access.workspaces),
+                   (select count(*) from access.founding_references)
             """,
             connection);
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);

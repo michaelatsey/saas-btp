@@ -16,9 +16,9 @@ ADR-ARCH-033 replaces; those two parts are history. ADR-ARCH-035 applies except 
 ADR-ARCH-037 supersedes: the copy condition of its §2, its Consequence on BP-001 waiting for it
 and its rejection of copying a library as it is; those parts are history.
 
-**Not built yet.** ADR-ARCH-090 adds the web application's part (§6), and on the server the founding
-references: their operation and the property `replacementId` (§2), their table (§5) and their proofs.
-They are marked "to deliver" below. The sub-issues of this process build them.
+**Not built yet.** ADR-ARCH-090 adds the web application's part (§6), and on the server the property
+`replacementId` (§2, §3) and its proofs. They are marked "to deliver" below. The sub-issues of this
+process build them.
 
 ## 1. Owner and boundary
 
@@ -27,7 +27,7 @@ They are marked "to deliver" below. The sub-issues of this process build them.
   (ADR-ARCH-038 decision 3) and their profile (`docs/domain/access.md`, Profile).
 - The founding request, before it is submitted, belongs to the web application's open page (§6,
   ADR-ARCH-090 point 2).
-- The **founding reference** (to deliver) is a record of Access: a reference, the user identifier of
+- The **founding reference** is a record of Access: a reference, the user identifier of
   the account it was given to, and its rank among that account's references, from 1. It holds no name.
   It is known by the user identifier, since the person may have no profile before their first
   founding. It is not a relation of `docs/domain/access.md` and gives no right.
@@ -37,7 +37,7 @@ They are marked "to deliver" below. The sub-issues of this process build them.
 ## 2. Interface
 
 Four operations under `/api/v1` (ADR-ARCH-018), each requiring an authenticated caller. They
-appear, the fourth once delivered, in the committed `apps/api/openapi/v1.json`. Organization `status` is sent as `declared`
+appear in the committed `apps/api/openapi/v1.json`. Organization `status` is sent as `declared`
 or `verified` (`naming.md`, Enum value style).
 
 ### Found a company — `POST /api/v1/organizations`
@@ -91,7 +91,7 @@ Checks run in this order: authentication (401, ADR-ARCH-038 decisions 4 and 6), 
 | Identifies any other organization, and is no reference of the caller | 409 | 422 |
 | No organization under it, and no reference of the caller | 201 | 422 |
 
-### Get the reference to found with — `POST /api/v1/founding-references` (to deliver)
+### Get the reference to found with — `POST /api/v1/founding-references`
 
 Body: `proposedId`, a UUIDv7 the web application's server generates for each call, and, optional,
 `follows`, a reference of the caller. The operation gives the reference of the caller's outstanding
@@ -152,7 +152,7 @@ answered twice for one reference therefore gives the same next one, even after i
   profile retry if needed.
 - **Profile.** Two first foundings of the same person at the same moment conflict on the profile's
   unique key; the losing unit of work is retried once, from the start, in a new transaction.
-- **References** (to deliver). Two calls that record the same rank for one account meet on the unique
+- **References.** Two calls that record the same rank for one account meet on the unique
   key of the account and the rank: the losing one reads, in a new transaction, the reference that was
   recorded, and answers it. A founding that commits after a reference was read changes nothing to it:
   the reference is the same, and the founding sent with it is a replay.
@@ -176,7 +176,7 @@ answered twice for one reference therefore gives the same next one, even after i
   | memberships | a row naming the subject's profile, under an organization the subject currently owns (ADR-ARCH-032 §4, ADR-ARCH-033 §5) | the subject's own memberships |
   | workspace_accesses | a row naming the subject's profile, under an organization the subject currently owns (ADR-ARCH-032 §4, ADR-ARCH-033 §5) | the subject's own accesses |
   | workspaces | as ADR-ARCH-033 §5 | as ADR-ARCH-033 §5 |
-  | founding_references (to deliver) | a row naming the subject's user identifier | the subject's own rows |
+  | founding_references | a row naming the subject's user identifier | the subject's own rows |
 
   The select policy of ownerships reads the subject's profile through
   `access.current_profile_id()`, and no organization, so that the organizations' select policy
@@ -187,7 +187,7 @@ answered twice for one reference therefore gives the same next one, even after i
 - Rules the policies do not hold, enforced by the domain and proven by its tests (ADR-ARCH-032 §4):
   the founder's access covers the first workspace only (BP001-R4); ownership and membership grant
   no access (INV-ACCESS-05).
-- `access.founding_references` (to deliver) has two unique keys: the reference, its primary key, across
+- `access.founding_references` has two unique keys: the reference, its primary key, across
   every account and rank; the user identifier and the rank together. Its rows never change. It maps an
   aggregate root of its own, on MicroKit.Domain's `AuditableAggregateRoot` as the module's others, with
   the columns that `sql.md` gives one. That a next rank is recorded only as §2 and §3 say is the
@@ -291,7 +291,7 @@ in brackets, except V3, which the maintainer's simplification removed, and V4, r
 The tests of ADR-ARCH-032 §6 and ADR-ARCH-033 §5, and `MappingMatchesMigratedSchema`
 (ADR-ARCH-033 §3), apply to the Access tables. `PoliciesCoverEveryCommandTheApiUses`, an
 Integration test, fails when an Access table does not both enable and force row level security,
-lacks a policy applying to `saasbtp_api` on a command §5 lists, for `founding_references` once delivered, or has one on a command §5 does
+lacks a policy applying to `saasbtp_api` on a command §5 lists, or has one on a command §5 does
 not list; a policy applies to `saasbtp_api` when its roles name it or `public`, and a policy
 for `ALL` counts for every command.
 

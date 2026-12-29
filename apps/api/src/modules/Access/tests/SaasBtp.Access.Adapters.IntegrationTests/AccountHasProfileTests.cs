@@ -15,7 +15,7 @@ public sealed class AccountHasProfileTests(AccessDatabase database)
 {
     /// <summary>The tables of Access other than the profiles, none of which <c>saasbtp_identity</c> reads.</summary>
     private static readonly string[] OtherTables =
-        ["memberships", "organizations", "ownerships", "workspace_accesses", "workspaces"];
+        ["founding_references", "memberships", "organizations", "ownerships", "workspace_accesses", "workspaces"];
 
     [Fact]
     public async Task BP002_AC_49_AnAccountThatNeverTookPartInARelationHasNoProfile()

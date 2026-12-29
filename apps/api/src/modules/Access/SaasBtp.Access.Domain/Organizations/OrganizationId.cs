@@ -3,9 +3,9 @@ using MicroKit.Domain.Identifiers;
 namespace SaasBtp.Access.Domain.Organizations;
 
 /// <summary>
-/// The identifier of an organization: the reference the client gives the company to found before
-/// the first submission of its founding request, a UUIDv7 (naming.md, "Aggregate identifiers";
-/// BP001-R3).
+/// The identifier of an organization: the reference the company to found has before the first
+/// submission of its founding request, a UUIDv7 (naming.md, "Aggregate identifiers"; BP001-R3), which
+/// the client generates or the platform gives the founder (BP001-R8).
 /// </summary>
 /// <param name="Value">The UUID.</param>
 public readonly record struct OrganizationId(Guid Value) : IEntityId
