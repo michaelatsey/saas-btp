@@ -41,7 +41,7 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
     [Fact]
     public void TheFirstRunCreatesTheAccessTablesAndFunctions()
     {
-        string[] tables = ["memberships", "organizations", "ownerships", "profiles", "workspace_accesses", "workspaces"];
+        string[] tables = ["founding_references", "memberships", "organizations", "ownerships", "profiles", "workspace_accesses", "workspaces"];
 
         Assert.All(tables, table => Assert.Contains($"relation:{table}", run.AccessSchemaAfterFirstRun));
         Assert.Equal(

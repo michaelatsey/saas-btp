@@ -119,6 +119,7 @@ public sealed class SubjectTests(AccessDatabase database)
             session => session.InsertAccessAsync(
                 Guid.CreateVersion7(), founder.ProfileId, founder.WorkspaceId, founder.OrganizationId, returning: false),
             session => session.InsertWorkspaceAsync(Guid.CreateVersion7(), founder.OrganizationId, $"Forged {Guid.NewGuid():N}", returning: false),
+            session => session.InsertFoundingReferenceAsync(Guid.CreateVersion7(), founder.UserId, 2, returning: false),
         ];
 
         foreach (var insert in inserts)

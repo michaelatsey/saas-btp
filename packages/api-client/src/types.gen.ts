@@ -10,6 +10,17 @@ export type FoundCompanyRequest = {
     workspaceName: string;
 };
 
+export type FoundingReferenceResponse = {
+    id: string;
+    organization: null | OrganizationResponse;
+    previousOrganizations: Array<OrganizationResponse>;
+};
+
+export type GetFoundingReferenceRequest = {
+    proposedId: string;
+    follows?: null | string;
+};
+
 export type HttpValidationProblemDetails = {
     type?: null | string;
     title?: null | string;
@@ -175,3 +186,44 @@ export type ListWorkspacesResponses = {
 };
 
 export type ListWorkspacesResponse = ListWorkspacesResponses[keyof ListWorkspacesResponses];
+
+export type GetFoundingReferenceData = {
+    body: GetFoundingReferenceRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/founding-references';
+};
+
+export type GetFoundingReferenceErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: HttpValidationProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+};
+
+export type GetFoundingReferenceError = GetFoundingReferenceErrors[keyof GetFoundingReferenceErrors];
+
+export type GetFoundingReferenceResponses = {
+    /**
+     * OK
+     */
+    200: FoundingReferenceResponse;
+};
+
+export type GetFoundingReferenceResponse = GetFoundingReferenceResponses[keyof GetFoundingReferenceResponses];

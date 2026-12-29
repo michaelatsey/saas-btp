@@ -10,6 +10,7 @@ public sealed class CatalogTests(AccessDatabase database)
     /// <summary>The commands contract.md §5 gives a policy for <c>saasbtp_api</c>, per Access table.</summary>
     private static readonly SortedDictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
+        ["founding_references"] = "insert,select",
         ["memberships"] = "insert,select",
         ["organizations"] = "insert,select",
         ["ownerships"] = "insert,select",

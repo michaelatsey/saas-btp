@@ -39,7 +39,7 @@ public sealed class FoundingTests
             .Where(type => typeof(IAggregateRoot).IsAssignableFrom(type))
             .ToList();
 
-        Assert.Equal(6, aggregates.Count);
+        Assert.Equal(7, aggregates.Count);
         Assert.All(aggregates, aggregate =>
         {
             Assert.True(aggregate.IsSealed, $"{aggregate.Name} is not sealed.");

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { FoundCompanyData, FoundCompanyErrors, FoundCompanyResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, PingData, PingResponses, ReadOrganizationData, ReadOrganizationErrors, ReadOrganizationResponses } from './types.gen';
+import type { FoundCompanyData, FoundCompanyErrors, FoundCompanyResponses, GetFoundingReferenceData, GetFoundingReferenceErrors, GetFoundingReferenceResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, PingData, PingResponses, ReadOrganizationData, ReadOrganizationErrors, ReadOrganizationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -32,3 +32,12 @@ export const foundCompany = <ThrowOnError extends boolean = false>(options: Opti
 export const readOrganization = <ThrowOnError extends boolean = false>(options: Options<ReadOrganizationData, ThrowOnError>): RequestResult<ReadOrganizationResponses, ReadOrganizationErrors, ThrowOnError> => (options.client ?? client).get<ReadOrganizationResponses, ReadOrganizationErrors, ThrowOnError>({ url: '/api/v1/organizations/{id}', ...options });
 
 export const listWorkspaces = <ThrowOnError extends boolean = false>(options?: Options<ListWorkspacesData, ThrowOnError>): RequestResult<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError> => (options?.client ?? client).get<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError>({ url: '/api/v1/workspaces', ...options });
+
+export const getFoundingReference = <ThrowOnError extends boolean = false>(options: Options<GetFoundingReferenceData, ThrowOnError>): RequestResult<GetFoundingReferenceResponses, GetFoundingReferenceErrors, ThrowOnError> => (options.client ?? client).post<GetFoundingReferenceResponses, GetFoundingReferenceErrors, ThrowOnError>({
+    url: '/api/v1/founding-references',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

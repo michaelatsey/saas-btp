@@ -1,4 +1,5 @@
 using SaasBtp.Access.Domain.Founding;
+using SaasBtp.Access.Domain.FoundingReferences;
 using SaasBtp.Access.Domain.Organizations;
 using SaasBtp.Access.Domain.Profiles;
 using SaasBtp.Access.Domain.Workspaces;
@@ -68,5 +69,30 @@ internal sealed class FakeFoundingStore : IFoundingStore
     {
         _ownedReads.Add((reference, owner));
         return ReadFailure is not null ? Task.FromException<Organization?>(ReadFailure) : Task.FromResult(Owned);
+    }
+}
+
+/// <summary>The founding references' port: it records every call, and gives an account's first reference unless the test says otherwise.</summary>
+internal sealed class FakeFoundingReferenceStore : IFoundingReferenceStore
+{
+    private readonly List<(OrganizationId Proposed, OrganizationId? Follows, UserId User)> _calls = [];
+
+    public IReadOnlyList<(OrganizationId Proposed, OrganizationId? Follows, UserId User)> Calls => _calls;
+
+    /// <summary>The references that are the person's, for <see cref="IsTheirsAsync"/>.</summary>
+    public IReadOnlyList<Guid> Theirs { get; init; } = [];
+
+    public Task<bool> IsTheirsAsync(OrganizationId reference, UserId user, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Theirs.Contains(reference.Value));
+
+    /// <summary>What a call comes to, when it is not the proposal given at the first rank.</summary>
+    public FoundingReferenceAttempt? Attempt { get; init; }
+
+    public Task<FoundingReferenceAttempt> GiveAsync(
+        OrganizationId proposed, OrganizationId? follows, UserId user, CancellationToken cancellationToken = default)
+    {
+        _calls.Add((proposed, follows, user));
+        return Task.FromResult(Attempt ?? new FoundingReferenceAttempt.Given(
+            OutstandingFounding.Give(user, [], [], proposed, follows: null, TimeProvider.System)!));
     }
 }

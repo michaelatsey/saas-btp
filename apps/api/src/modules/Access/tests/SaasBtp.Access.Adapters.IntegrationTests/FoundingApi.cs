@@ -35,6 +35,8 @@ internal sealed class FoundingApi : IAsyncDisposable
 {
     public const string Path = "/api/v1/organizations";
 
+    public const string ReferencesPath = "/api/v1/founding-references";
+
     private readonly WebApplication _app;
 
     private readonly HttpClient _client;
@@ -103,6 +105,24 @@ internal sealed class FoundingApi : IAsyncDisposable
         return await SendAsync(request);
     }
 
+    /// <summary>Asks for the reference to found with as <paramref name="caller"/>, without <c>follows</c> when it is null.</summary>
+    public async Task<Answer> ReferenceAsync(Guid caller, Guid proposed, Guid? follows = null)
+    {
+        var body = new Dictionary<string, object> { ["proposedId"] = proposed };
+        if (follows is not null)
+        {
+            body["follows"] = follows;
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ReferencesPath, UriKind.Relative))
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(TestCaller.SubjectHeader, caller.ToString("D"));
+
+        return await SendAsync(request);
+    }
+
     /// <summary>Sends <c>GET</c> on <paramref name="path"/> as <paramref name="caller"/>.</summary>
     public async Task<Answer> GetAsync(Guid caller, string path)
     {
@@ -128,7 +148,7 @@ internal sealed class FoundingApi : IAsyncDisposable
     }
 }
 
-/// <summary>An answer of the founding operation, or of a read; its challenge is empty when it has none.</summary>
+/// <summary>An answer of the founding operation, of the one that gives its reference, or of a read; its challenge is empty when it has none.</summary>
 internal sealed record Answer(HttpStatusCode Status, string? ContentType, string Body, string Challenge)
 {
     /// <summary>The organization the body represents: <c>id</c>, <c>name</c>, <c>status</c>, and nothing else.</summary>
@@ -137,9 +157,26 @@ internal sealed record Answer(HttpStatusCode Status, string? ContentType, string
         get
         {
             using var document = JsonDocument.Parse(Body);
+            return OrganizationOf(document.RootElement);
+        }
+    }
+
+    /// <summary>
+    /// The founding reference the body gives: <c>id</c>, <c>organization</c>, present and null when there is none, and the
+    /// identifiers of <c>previousOrganizations</c>, in the body's order, and nothing else.
+    /// </summary>
+    public (Guid Id, Guid? Organization, IReadOnlyList<Guid> Previous) Reference
+    {
+        get
+        {
+            using var document = JsonDocument.Parse(Body);
             var root = document.RootElement;
-            Assert.Equal(["id", "name", "status"], root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-            return (root.GetProperty("id").GetGuid(), root.GetProperty("name").GetString()!, root.GetProperty("status").GetString()!);
+            Assert.Equal(["id", "organization", "previousOrganizations"], root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            var organization = root.GetProperty("organization");
+            return (
+                root.GetProperty("id").GetGuid(),
+                organization.ValueKind == JsonValueKind.Null ? null : OrganizationOf(organization).Id,
+                [.. root.GetProperty("previousOrganizations").EnumerateArray().Select(previous => OrganizationOf(previous).Id)]);
         }
     }
 
@@ -159,6 +196,12 @@ internal sealed record Answer(HttpStatusCode Status, string? ContentType, string
                 }),
             ];
         }
+    }
+
+    private static (Guid Id, string Name, string Status) OrganizationOf(JsonElement organization)
+    {
+        Assert.Equal(["id", "name", "status"], organization.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        return (organization.GetProperty("id").GetGuid(), organization.GetProperty("name").GetString()!, organization.GetProperty("status").GetString()!);
     }
 }
 

@@ -76,6 +76,41 @@ public sealed class OpenApiDocumentTests
         Assert.Equal("uuid", schema.GetProperty("properties").GetProperty("organizationId").GetProperty("format").GetString());
     }
 
+    /// <summary>The operation that gives the reference to found with, as contract.md §2 states it.</summary>
+    [Fact]
+    public void TheDocumentDescribesTheFoundingReferenceOperation()
+    {
+        using var document = ReadDocument();
+
+        var post = document.RootElement.GetProperty("paths").GetProperty("/api/v1/founding-references").GetProperty("post");
+        Assert.Equal("GetFoundingReference", post.GetProperty("operationId").GetString());
+
+        var body = post.GetProperty("requestBody").GetProperty("content");
+        Assert.Equal(["application/json"], body.EnumerateObject().Select(content => content.Name));
+        Assert.Equal(
+            "#/components/schemas/GetFoundingReferenceRequest",
+            body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+
+        var responses = post.GetProperty("responses");
+        Assert.Equal(
+            ["200", "400", "401", "409", "422", "500"],
+            responses.EnumerateObject().Select(response => response.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("#/components/schemas/FoundingReferenceResponse", SchemaOf(responses, "200", "application/json"));
+        Assert.Equal("#/components/schemas/ProblemDetails", SchemaOf(responses, "409", "application/problem+json"));
+        Assert.Equal("#/components/schemas/HttpValidationProblemDetails", SchemaOf(responses, "422", "application/problem+json"));
+
+        // proposedId alone is required; the answer always holds its three properties, organization possibly null.
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var request = schemas.GetProperty("GetFoundingReferenceRequest");
+        Assert.Equal(["proposedId"], request.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(["proposedId", "follows"], request.GetProperty("properties").EnumerateObject().Select(property => property.Name));
+        var answer = schemas.GetProperty("FoundingReferenceResponse");
+        string[] properties = ["id", "organization", "previousOrganizations"];
+        Assert.Equal(properties, answer.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(properties, answer.GetProperty("properties").EnumerateObject().Select(property => property.Name));
+        Assert.Contains("null", answer.GetProperty("properties").GetProperty("organization").GetRawText(), StringComparison.Ordinal);
+    }
+
     /// <summary>Every 201 of the document describes its <c>Location</c> header (contract.md §2 for the founding).</summary>
     [Fact]
     public void Every201DescribesItsLocationHeader()

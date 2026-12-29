@@ -84,6 +84,9 @@ internal sealed class Session : IAsyncDisposable
     public Task InsertProfileAsync(Guid id, Guid userId, bool returning = true) =>
         InsertAsync("profiles", returning, ("id", id), ("user_id", userId));
 
+    public Task InsertFoundingReferenceAsync(Guid id, Guid userId, int rank, bool returning = true) =>
+        InsertAsync("founding_references", returning, ("id", id), ("user_id", userId), ("rank", rank));
+
     public Task InsertOwnershipAsync(Guid id, Guid? profileId, Guid organizationId, bool returning = true) =>
         InsertAsync("ownerships", returning, ("id", id), ("profile_id", profileId), ("organization_id", organizationId));
 

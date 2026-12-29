@@ -1,5 +1,6 @@
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using SaasBtp.Access.Adapters.Persistence.FoundingReferences;
 using SaasBtp.Access.Adapters.Persistence.Memberships;
 using SaasBtp.Access.Adapters.Persistence.Organizations;
 using SaasBtp.Access.Adapters.Persistence.Ownerships;
@@ -67,5 +68,6 @@ internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options)
         modelBuilder.ApplyConfiguration(new MembershipConfiguration());
         modelBuilder.ApplyConfiguration(new WorkspaceAccessConfiguration());
         modelBuilder.ApplyConfiguration(new WorkspaceConfiguration());
+        modelBuilder.ApplyConfiguration(new FoundingReferenceConfiguration());
     }
 }

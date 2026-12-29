@@ -1,7 +1,9 @@
 using System.Net;
 using MicroKit.Persistence.EntityFrameworkCore.PostgreSql;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SaasBtp.Access.Adapters.Persistence;
 using SaasBtp.Access.Adapters.Persistence.Founding;
 using SaasBtp.Access.Domain.Organizations;
 using SaasBtp.Access.Features.Ports;
@@ -42,17 +44,52 @@ public sealed class SessionRecheckTests(AccessDatabase database) : IClassFixture
             Assert.Equal(HttpStatusCode.Created, (await before.FoundAsync(person, reference, "Kouassi BTP", "Siège")).Status);
         }
 
-        // A sequence, which a rollback does not undo, counts the re-checks, in a schema the API's role may use.
-        var schema = $"test_{Guid.NewGuid():N}";
-        var rechecks = $"{schema}.rechecks";
-        await database.AsSuperuserAsync(
-            $"create schema {schema}; grant usage on schema {schema} to saasbtp_api; create sequence {rechecks}; grant usage on sequence {rechecks} to saasbtp_api;");
+        var rechecks = await CountedRechecksAsync();
         await using var api = await FoundingApi.StartAsync(
             database.Api, recheck: $"select nextval('{rechecks}') = 1 and @session is not null");
 
         AssertEnded(api, await api.FoundAsync(person, reference, "Kouassi BTP", "Siège"));
 
         Assert.Equal(2L, await database.CountAsSuperuserAsync($"select last_value from {rechecks}"));
+    }
+
+    [Fact]
+    public async Task ADR_ARCH_054_Decision4_AReferenceAskedForOnceTheSessionEndedIsAnswered401AndNothingIsRecorded()
+    {
+        await using var api = await FoundingApi.StartAsync(database.Api, recheck: TestSession.Ended);
+        var person = Guid.NewGuid();
+
+        AssertEnded(api, await api.ReferenceAsync(person, Guid.CreateVersion7()));
+
+        Assert.Equal(0L, await database.CountAsSuperuserAsync("select count(*) from access.founding_references where user_id = @id", ("id", person)));
+    }
+
+    /// <summary>
+    /// An opening that lost its rank runs a second unit of work, which reads the reference recorded first: here the session
+    /// ends between the two, and the second one is refused.
+    /// </summary>
+    [Fact]
+    public async Task ADR_ARCH_054_Decision4_AnOpeningThatLostItsRankAndWhoseSessionEndedMeanwhileIsAnswered401()
+    {
+        var (person, reference) = (Guid.NewGuid(), Guid.CreateVersion7());
+        var rechecks = await CountedRechecksAsync();
+        var other = new BeforeTheFirstReferenceInsert(async () =>
+        {
+            await using var session = await database.AsAsync(person);
+            await session.InsertFoundingReferenceAsync(reference, person, 1);
+            await session.CommitAsync();
+        });
+        await using var api = await FoundingApi.StartAsync(
+            database.Api,
+            services => services.ConfigureDbContext<AccessDbContext>(options => options.AddInterceptors(other)),
+            recheck: $"select nextval('{rechecks}') = 1 and @session is not null");
+
+        AssertEnded(api, await api.ReferenceAsync(person, Guid.CreateVersion7()));
+
+        Assert.Equal(1, other.Inserts);
+        Assert.Equal(2L, await database.CountAsSuperuserAsync($"select last_value from {rechecks}"));
+        Assert.Equal([reference], await database.IdentifiersAsSuperuserAsync(
+            "select id from access.founding_references where user_id = @id", ("id", person)));
     }
 
     [Theory]
@@ -90,12 +127,15 @@ public sealed class SessionRecheckTests(AccessDatabase database) : IClassFixture
         await using var scope = provider.CreateAsyncScope();
         var request = FoundingRequest.New();
         var store = scope.ServiceProvider.GetRequiredService<FoundingStore>();
+        var references = scope.ServiceProvider.GetRequiredService<IFoundingReferenceStore>();
         var queries = scope.ServiceProvider.GetRequiredService<IAccessQueries>();
 
         foreach (var unitOfWork in new Func<Task>[]
                  {
                      () => store.FoundAsync(request.Reference, request.OrganizationName, request.WorkspaceName, request.Founder, Token),
                      () => store.FindOwnedAsync(request.Reference, request.Founder, Token),
+                     () => references.GiveAsync(request.Reference, follows: null, request.Founder, Token),
+                     () => references.IsTheirsAsync(request.Reference, request.Founder, Token),
                      () => queries.ListEnterableWorkspacesAsync(Token),
                      () => queries.FindVisibleOrganizationAsync(new OrganizationId(Guid.CreateVersion7()), Token),
                  })
@@ -105,6 +145,16 @@ public sealed class SessionRecheckTests(AccessDatabase database) : IClassFixture
         }
 
         Assert.Empty(commands.Executed);
+    }
+
+    /// <summary>A sequence, which a rollback does not undo, to count the re-checks, in a schema the API's role may use.</summary>
+    private async Task<string> CountedRechecksAsync()
+    {
+        var schema = $"test_{Guid.NewGuid():N}";
+        var rechecks = $"{schema}.rechecks";
+        await database.AsSuperuserAsync(
+            $"create schema {schema}; grant usage on schema {schema} to saasbtp_api; create sequence {rechecks}; grant usage on sequence {rechecks} to saasbtp_api;");
+        return rechecks;
     }
 
     private static void AssertEnded(FoundingApi api, Answer answer)

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using SaasBtp.Access.Features.FoundingReferences.Get;
 using SaasBtp.Access.Features.Organizations.Found;
 using SaasBtp.Access.Features.Organizations.Read;
 using SaasBtp.Access.Features.Workspaces.List;
@@ -16,5 +17,6 @@ internal static class FeatureEndpoint
         endpoints
             .MapFoundCompany()
             .MapReadOrganization()
-            .MapListWorkspaces();
+            .MapListWorkspaces()
+            .MapGetFoundingReference();
 }

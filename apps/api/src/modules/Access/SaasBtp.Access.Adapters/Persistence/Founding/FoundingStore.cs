@@ -134,7 +134,7 @@ internal sealed class FoundingStore(
             cancellationToken).OrSessionEnded();
 
     /// <summary>Whether <paramref name="failure"/> comes from a unique violation (23505) of <paramref name="constraint"/>.</summary>
-    private static bool IsUniqueViolation(PersistenceException failure, string constraint)
+    internal static bool IsUniqueViolation(PersistenceException failure, string constraint)
     {
         for (Exception? current = failure; current is not null; current = current.InnerException)
         {

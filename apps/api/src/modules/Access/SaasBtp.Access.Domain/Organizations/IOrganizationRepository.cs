@@ -21,4 +21,15 @@ public interface IOrganizationRepository
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organization, or <see langword="null"/>.</returns>
     ValueTask<Organization?> FindCurrentlyOwnedByAsync(OrganizationId id, UserId owner, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of the organizations <paramref name="ids"/> identify whose current owner is <paramref name="owner"/>, read as
+    /// <see cref="FindCurrentlyOwnedByAsync"/> reads one.
+    /// </summary>
+    /// <param name="ids">The organizations' identifiers.</param>
+    /// <param name="owner">The person.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The organizations, in no order.</returns>
+    ValueTask<IReadOnlyList<Organization>> ListCurrentlyOwnedByAsync(
+        IReadOnlyCollection<OrganizationId> ids, UserId owner, CancellationToken cancellationToken = default);
 }

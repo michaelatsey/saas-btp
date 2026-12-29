@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using SaasBtp.Access.Features.FoundingReferences.Get;
 using SaasBtp.Access.Features.Organizations.Found;
 using SaasBtp.Access.Features.Organizations.Read;
 using SaasBtp.Access.Features.Workspaces.List;
@@ -22,6 +23,7 @@ internal static class FeatureRegistration
         services.AddScoped<FoundCompanyHandler>();
         services.AddScoped<ReadOrganizationHandler>();
         services.AddScoped<ListWorkspacesHandler>();
+        services.AddScoped<GetFoundingReferenceHandler>();
         return services;
     }
 }
