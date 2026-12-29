@@ -30,6 +30,7 @@ sequence table until we attack them — no upfront work on deferred increments.
 |---------|-------|--------------------------|------------|
 | Company, site, members and invitation | yes | yes | yes |
 | Withdrawal of a person's access (#166) | yes, simple | yes | yes |
+| Giving, changing and withdrawing a role (BP-010), among the roles the product offers | yes | yes | yes |
 | Offline capture and photos | yes | yes | yes |
 | Safety audit | yes, on a fixed grid | yes | yes |
 | Constats and near misses | yes | yes | yes |
@@ -173,8 +174,8 @@ Full decomposition: `.claude-context/context/architecture/architecture.md`.
 
 A company's own audit grid, any PDF other than the audit report, reminders and notifications of the
 site's work, the site journal, the multi-site view, advanced search, analytics beyond the minimal
-dashboard, role administration UI, bulk actions, quality/NC, sensibilisations, configurable forms,
-electronic signature. Section 2 says which come later.
+dashboard, a company's own roles (after the pilot, ADR-ARCH-095), bulk actions, quality/NC,
+sensibilisations, configurable forms, electronic signature. Section 2 says which come later.
 
 ### 4.12 Definition of done
 
