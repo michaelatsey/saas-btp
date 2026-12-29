@@ -28,6 +28,25 @@ function lastForwardedFor(rawHeaders: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** From this time since its arrival, `POST /bff/founding` is over (ADR-ARCH-090 point 6): the page waits 35 s. */
+export const FOUNDING_END_MS = 31_000;
+
+/**
+ * Closes the connection of a founding whose body is not whole at `FOUNDING_END_MS`: the page reads it as no
+ * answer. Only here can it be done: src/proxy.ts runs before every route, and Next.js then waits for the whole
+ * body before the Route Handler starts.
+ */
+function endUnfinishedFounding(request: IncomingMessage): void {
+  if (request.method !== "POST" || request.url?.split("?")[0] !== "/bff/founding") return;
+  const timer = setTimeout(() => {
+    if (!request.complete) request.destroy();
+  }, FOUNDING_END_MS);
+  // A server that stops does not wait for it.
+  timer.unref();
+  // Emitted once the body was read to its end, or the connection closed.
+  request.once("close", () => clearTimeout(timer));
+}
+
 /** Keeps each request's connection from now on. Called once by the server, before it serves a request. */
 export function captureConnections(): void {
   if (capture.subscribed) return;
@@ -37,6 +56,7 @@ export function captureConnections(): void {
     // The channel is published synchronously, just before the server runs the request: what it enters
     // here is that request's own, on a reused connection too, whose next request enters its own.
     capture.connections.enterWith({ peer: request.socket.remoteAddress, forwardedFor: lastForwardedFor(request.rawHeaders), arrivedAt: performance.now() });
+    endUnfinishedFounding(request);
   });
 }
 

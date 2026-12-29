@@ -1,6 +1,10 @@
+import { once } from "node:events";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { browserAddress } from "../../src/server/browser-address";
+import { browserAddress, captureConnections } from "../../src/server/browser-address";
 import { ServerConfigError } from "../../src/server/config";
 import { BROWSER, fromConnection, PROXY } from "../support/connection";
 
@@ -60,6 +64,71 @@ describe("the browser's address", () => {
       ),
     );
     expect(seen).toEqual(seen.map((_, index) => (index % 5 === 0 ? undefined : `198.51.100.${index}`)));
+  });
+});
+
+// Next.js gives a Route Handler nothing before the body is whole, since src/proxy.ts runs first: the limit
+// is on Node.js's own server.
+describe("BP001_AC_10: a founding whose body is not whole 31 s after the request arrived", () => {
+  async function sent(path: string, { whole = false, method = "POST" } = {}) {
+    captureConnections();
+    const server = createServer((request, response) => {
+      request.on("error", () => {});
+      request.resume().on("end", () => setImmediate(() => void (path.endsWith("held") ? 0 : response.end("ok"))));
+    }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const arrived = once(server, "request");
+    const client = httpRequest({ port: (server.address() as AddressInfo).port, host: "127.0.0.1", method, path, headers: { "content-length": "10" } });
+    let state = "open";
+    const over = new Promise<void>((resolve) => {
+      client.on("response", (response) => {
+        state = "answered";
+        response.resume();
+        resolve();
+      });
+      client.on("error", () => {
+        state = "closed";
+        resolve();
+      });
+    });
+    client.write(whole ? "0123456789" : "01234");
+    await arrived;
+    const settled = async () => {
+      await Promise.race([over, new Promise((resolve) => setImmediate(() => setImmediate(resolve)))]);
+      await new Promise((resolve) => setImmediate(resolve));
+      return state;
+    };
+    return { over, settled, finish: () => client.end("56789"), state: () => state, stop: () => (client.destroy(), server.closeAllConnections(), server.close()) };
+  }
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it.each(["/bff/founding", "/bff/founding?a=1"])("has its connection closed then, and not before: %s", async (path) => {
+    const asked = await sent(path);
+    vi.advanceTimersByTime(30_999);
+    expect(await asked.settled()).toBe("open");
+    vi.advanceTimersByTime(1);
+    await asked.over;
+    expect(asked.state()).toBe("closed");
+    asked.stop();
+  });
+
+  it("is answered when its body ends in time, and no timer is left", async () => {
+    const asked = await sent("/bff/founding");
+    vi.advanceTimersByTime(30_000);
+    asked.finish();
+    await asked.over;
+    expect(asked.state()).toBe("answered");
+    expect(vi.getTimerCount()).toBe(0);
+    asked.stop();
+  });
+
+  it.each(["/bff/founding/opening", "/bff/api/workspaces"])("leaves the other routes as they were: %s", async (path) => {
+    const asked = await sent(path);
+    vi.advanceTimersByTime(60_000);
+    expect(await asked.settled()).toBe("open");
+    asked.stop();
   });
 });
 

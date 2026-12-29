@@ -62,8 +62,9 @@ pnpm --filter @saas-btp/web run test:e2e
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
   CSRF header and forwarding (`tests/server/session-store.test.ts`, `session-cookie.test.ts`,
   `csrf.test.ts`, `forward.test.ts`), its sign-in, its calls to the token endpoint and its refreshes
-  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`), a founding's routes
-  (`founding.test.ts`), and the browser's address, its proof
+  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`), a founding's routes,
+  its opening and its outcome (`founding.test.ts`, whose API is `tests/support/fake-founding-references.mjs`, the
+  screen tests' stub too), and the browser's address, its proof
   and the limit on sign-ins (`browser-address.test.ts`, `client-address-proof.test.ts`,
   `sign-in-starts.test.ts`). A test that calls a Route Handler needing the address runs it in
   `fromConnection` (`tests/support/connection.ts`).
@@ -235,6 +236,17 @@ CSRF header and forwarding are ADR-ARCH-064's.
   (`requestArrivedAt`, `src/server/browser-address.ts`), 10 s for the API. Past one of the first three, 503 and nothing
   sent; the API's 401 is logged and answered 503. Never fall back to the token held, nor await anything
   between the check of the time and the sending.
+- That route ends within 31 s of the request's arrival. Each of its calls to the store is given what is left
+  (`storeWaitMs`), asked again just before the call: give it to any call you add there. The tokens of an answered
+  refresh are written even when it is too late to send. A body that is not whole by then has its connection closed
+  in `browser-address.ts`, since Next.js starts no Route Handler before the body is whole.
+- Before its form, a founding page asks `GET /bff/founding/author`, then `POST /bff/founding/opening` with that
+  `author`, the companies the person was `shown` and, only after a 409, the reference it `follows`
+  (`src/server/bff/founding-opening.ts`). The answer is either `organizations`, those not shown yet, or the
+  `reference` with the `author`; any failure has no body, so no form. `GET /bff/founding/{reference}?author=` reads
+  what came of a founding: 200 the company, 404 none yet, which is no proof (ADR-ARCH-090 point 5), 502 or 503 not
+  read. Both answer 412 for another author and 401 when the session is over, found nothing, use `freshSession`, and
+  give only the fields they checked.
 - Every request to the identity host's `/api/v1` carries the browser's address in a signed proof,
   `X-SaasBtp-Client-Address` (`src/server/bff/client-address-proof.ts`, ADR-ARCH-086 decision 1); the host
   refuses a web session without it. `browserAddress()` (`src/server/browser-address.ts`) is the only way to

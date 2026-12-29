@@ -4,9 +4,10 @@ import { createHash } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 
+import { FOUNDING_END_MS } from "../browser-address";
 import type { ServerClients } from "../clients";
 import { ServerConfigError } from "../config";
-import type { Session, SessionStore } from "../session/store";
+import { BUSY_TIMEOUT_MS, type Session, type SessionStore } from "../session/store";
 import { csrfRefusal } from "./csrf";
 import { answer, destination, fault, relay, sessionTokens, wholeBody } from "./forward";
 import { type FoundingRefresh, refreshForFounding } from "./refresh";
@@ -27,12 +28,13 @@ const REQUEST_AGE_MS = 21_000;
 const API_WAIT_MS = 10_000;
 
 /** The answer to an `author` that is not the session's: no answer of the API, nor any other of this route, is a 412. */
-const ANOTHER_AUTHOR = 412;
+export const ANOTHER_AUTHOR = 412;
 
 const AUTHOR_LABEL = "saasbtp-web founding author v1";
 
 export type CallerDependencies = {
-  store: () => SessionStore;
+  /** The store, opened if need be; `waitMs` is what is left to wait for its lock then. */
+  store: (waitMs?: () => number) => SessionStore;
   sessionId: (request: NextRequest) => string | undefined;
 };
 
@@ -45,7 +47,7 @@ export type FoundingDependencies = CallerDependencies & {
   monotonic?: () => number;
 };
 
-type Account = { id: string; author: string };
+export type Account = { id: string; author: string };
 
 /**
  * The account of a session and its `author`, the one thing about the account that a page may hold: a digest
@@ -63,14 +65,20 @@ function accountOf(session: Session): Account | undefined {
   }
 }
 
-/** The session the request names and its account, or the answer that says why there is none. */
-function signedIn(request: NextRequest, deps: CallerDependencies): { session: Session; account: Account } | Response {
+/**
+ * The session the request names and its account, or the answer that says why there is none. `waitMs`, when
+ * given, is asked again before each wait for the store's lock.
+ */
+export function signedIn(request: NextRequest, deps: CallerDependencies, waitMs?: () => number): { session: Session; account: Account } | Response {
   // Outside the `try`: while it builds, Next.js runs a GET handler and stops it here, at the first read of the
   // request, by an exception of its own.
   const id = deps.sessionId(request);
   let session: Session | undefined;
   try {
-    session = id === undefined ? undefined : deps.store().read(id);
+    if (id !== undefined) {
+      const store = deps.store(waitMs);
+      session = store.read(id, waitMs?.());
+    }
   } catch {
     console.error("Founding: the session could not be read.");
     return answer(503);
@@ -95,19 +103,22 @@ export function inTime(now: number, { arrivedAt, askedAt }: { arrivedAt: number;
 type Name = string | null | undefined;
 type Asked = { author: string; founding: { organizationId: string; organizationName: Name; workspaceName: Name } };
 
+/** The JSON object a request's body holds, undefined when it holds none. */
+export function jsonObject(body: ArrayBuffer): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * What the page asks, undefined when it is not that. A name that is null or absent goes on as it is, as one
  * empty or too long: the API refuses each on its field (contract.md §2).
  */
 function readAsked(body: ArrayBuffer): Asked | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-  } catch {
-    return undefined;
-  }
-  if (typeof value !== "object" || value === null) return undefined;
-  const { author, organizationId, organizationName, workspaceName } = value as Record<string, unknown>;
+  const { author, organizationId, organizationName, workspaceName } = jsonObject(body) ?? {};
   const isName = (name: unknown): name is Name => name === undefined || name === null || typeof name === "string";
   if (typeof author !== "string" || typeof organizationId !== "string" || !isName(organizationName) || !isName(workspaceName)) return undefined;
   return { author, founding: { organizationId, organizationName, workspaceName } };
@@ -127,6 +138,8 @@ export async function found(request: NextRequest, deps: FoundingDependencies): P
   if (refusal) return refusal;
   const arrivedAt = deps.arrivedAt();
   if (arrivedAt === undefined) return notSent("the time the request arrived is not known");
+  // The route ends within `FOUNDING_END_MS`, so each wait for the store's lock takes only what is left of it.
+  const storeWaitMs = () => Math.min(BUSY_TIMEOUT_MS, Math.max(0, arrivedAt + FOUNDING_END_MS - monotonic()));
 
   let body: ArrayBuffer | undefined;
   try {
@@ -137,7 +150,7 @@ export async function found(request: NextRequest, deps: FoundingDependencies): P
   if (!body) return answer(413);
   const asked = readAsked(body);
   if (!asked) return answer(400);
-  const caller = signedIn(request, deps);
+  const caller = signedIn(request, deps, storeWaitMs);
   if (caller instanceof Response) return caller;
   const { session, account } = caller;
   if (asked.author !== account.author) return answer(ANOTHER_AUTHOR);
@@ -148,10 +161,11 @@ export async function found(request: NextRequest, deps: FoundingDependencies): P
   let refreshed: FoundingRefresh;
   try {
     refreshed = await refreshForFounding(session, {
-      store: deps.store(),
+      store: deps.store(storeWaitMs),
       tokens: deps.tokens,
       monotonic,
       stillWanted: () => monotonic() - arrivedAt < REQUEST_AGE_MS,
+      storeWaitMs,
     });
   } catch (error) {
     return error instanceof ServerConfigError ? fault(error, "Founding not sent") : notSent("the session store failed");

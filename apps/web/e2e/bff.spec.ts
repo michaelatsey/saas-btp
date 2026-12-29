@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 
-import { type APIRequestContext, expect } from "@playwright/test";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
 
 import { state } from "./checks";
 import { test } from "./test";
@@ -91,13 +91,21 @@ test("BP001_AC_18_the_built_server_forwards_no_operation_of_a_founding_whatever_
   expect(await foundings(request)).toHaveLength(before);
 });
 
-test("BP001_AC_10_a_founding_reaches_the_API_once_and_no_token_nor_account_is_in_an_answer_or_a_log", async ({ page, context, request }) => {
+/** Signs a person without a company in, and gives their session's cookie. */
+async function signedInCookie(page: Page, request: APIRequestContext): Promise<string> {
   await setStub(request, { person: "none" });
   await page.goto("/");
   await page.getByRole("button", { name: "Se connecter" }).click();
   await expect(state(page, "signed-in")).toBeVisible();
-  const cookie = `${SESSION}=${(await context.cookies()).find(({ name }) => name === SESSION)!.value}`;
-  const secretsNow = async () => (await (await request.get(`${STUB}/__stub/secrets`)).json()) as { issued: string[]; accounts: string[] };
+  return `${SESSION}=${(await page.context().cookies()).find(({ name }) => name === SESSION)!.value}`;
+}
+
+/** Every token issued and account known, none of which may be in an answer or a log. */
+const secrets = async (request: APIRequestContext) => (await (await request.get(`${STUB}/__stub/secrets`)).json()) as { issued: string[]; accounts: string[] };
+
+test("BP001_AC_10_a_founding_reaches_the_API_once_and_no_token_nor_account_is_in_an_answer_or_a_log", async ({ page, request }) => {
+  const cookie = await signedInCookie(page, request);
+  const secretsNow = () => secrets(request);
   const signedInWith = (await secretsNow()).issued.length;
   const before = (await foundings(request)).length;
 
@@ -134,6 +142,53 @@ test("BP001_AC_10_a_founding_reaches_the_API_once_and_no_token_nor_account_is_in
     // Each of the two foundings refreshed the session: an access token and a refresh token.
     expect(issued.length).toBe(signedInWith + 4);
     expect(accounts.length).toBeGreaterThan(0);
+    const said = [...answers, server.output()].join("\n");
+    for (const secret of [...issued, ...accounts]) expect(said.includes(secret)).toBe(false);
+  } finally {
+    await server.stop();
+    await setStub(request, {});
+  }
+});
+
+test("BP001_AC_25_and_24_an_opening_gives_one_reference_until_its_company_is_shown_and_its_outcome_is_read", async ({ page, request }) => {
+  const cookie = await signedInCookie(page, request);
+  const server = await secondServer(3102);
+  try {
+    const answers: string[] = [];
+    const asked = async (method: "GET" | "POST", path: string, data?: object) => {
+      const response = await request.fetch(`${server.url}/bff/founding${path}`, { method, data, headers: { cookie, "X-CSRF": "1" } });
+      const text = await response.text();
+      answers.push(JSON.stringify(response.headers()), text);
+      return { status: response.status(), body: text === "" ? undefined : (JSON.parse(text) as Record<string, unknown>) };
+    };
+    const author = (await asked("GET", "/author")).body!.author as string;
+    const open = (shown: string[]) => asked("POST", "/opening", { author, shown });
+
+    const first = await open([]);
+    expect(first).toEqual({ status: 200, body: { reference: expect.stringMatching(/^[0-9a-f-]{36}$/), author } });
+    const reference = first.body!.reference as string;
+    expect(await open([])).toEqual(first);
+    expect(await asked("GET", `/${reference}?author=${author}`)).toEqual({ status: 404, body: undefined });
+
+    const company = { id: reference, name: NAMES.organizationName, status: "declared" };
+    expect(await asked("POST", "", { author, organizationId: reference, ...NAMES })).toEqual({ status: 201, body: company });
+    expect(await asked("POST", "", { author, organizationId: reference, ...NAMES, organizationName: "Un autre nom" })).toEqual({ status: 200, body: company });
+    expect(await asked("GET", `/${reference}?author=${author}`)).toEqual({ status: 200, body: company });
+    expect(await open([])).toEqual({ status: 200, body: { organizations: [company] } });
+    const next = await open([reference]);
+    expect(next).toEqual({ status: 200, body: { reference: expect.stringMatching(/^[0-9a-f-]{36}$/), author } });
+    expect(next.body!.reference).not.toBe(reference);
+
+    const another = "A".repeat(43);
+    expect((await asked("POST", "/opening", { author: another, shown: [] })).status).toBe(412);
+    expect((await asked("GET", `/${reference}?author=${another}`)).status).toBe(412);
+
+    await setStub(request, { person: "none", available: false });
+    expect(await open([])).toEqual({ status: 502, body: undefined });
+    expect(await asked("GET", `/${reference}?author=${author}`)).toEqual({ status: 502, body: undefined });
+    await expect.poll(server.output).toContain("Founding: GET organizations not answered: status 503.");
+
+    const { issued, accounts } = await secrets(request);
     const said = [...answers, server.output()].join("\n");
     for (const secret of [...issued, ...accounts]) expect(said.includes(secret)).toBe(false);
   } finally {

@@ -11,13 +11,16 @@
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
 // browser's address each one proved.
 // POST /api/v1/organizations founds for a token the API accepts, whatever the reference; `foundingRefused`
-// (default false) makes it answer 401. GET /__stub/foundings lists the bodies it received, and
+// (default false) makes it answer 401. POST /api/v1/founding-references gives each person their references
+// (tests/support/fake-founding-references.mjs); a founding under one of them is then a company they can read.
+// Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
 // each person's account identifier.
 // GET /__stub/api-requests says how many requests the API received, whatever they asked and however it answered.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
 
+import { createFakeFoundingReferences } from "../tests/support/fake-founding-references.mjs";
 import { accountOf, createFakeIdentityHost } from "../tests/support/fake-identity-host.mjs";
 
 const port = Number(process.env.STUB_PORT ?? 4010);
@@ -35,6 +38,7 @@ let apiRequests = 0;
 let foundingRefused = false;
 /** The bodies of the foundings received, refused ones included. */
 const foundings = [];
+const references = createFakeFoundingReferences();
 
 /** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
 const PEOPLE = {
@@ -101,19 +105,37 @@ function readOfApi(path, headers) {
   if (path === "/api/v1/workspaces") {
     return { status: 200, body: PEOPLE[caller].map(({ name }, index) => ({ id: id(index), name: shown(name), organizationId: id(index) })) };
   }
+  const founded = references.read(caller, path.split("/").at(-1));
+  if (founded.status === 200) return founded;
   const found = PEOPLE[caller].find((_, index) => path === `/api/v1/organizations/${id(index)}`);
   if (found?.company === 401) return { status: 401 };
   return found?.company ? { status: 200, body: { id: path.split("/").at(-1), name: shown(found.company), status: "declared" } } : { status: 404 };
 }
 
-/** The API's answer to a founding, kept in `foundings`. */
-async function foundingAnswer(req) {
+async function jsonOf(req) {
   let text = "";
   for await (const chunk of req) text += chunk;
-  const body = JSON.parse(text);
+  return JSON.parse(text);
+}
+
+async function referenceAnswer(req) {
+  const body = await jsonOf(req);
+  if (!available) return { status: 503 };
+  const caller = identityHost.apiCaller(new Headers(req.headers));
+  return caller === undefined ? { status: 401 } : references.give(caller, body);
+}
+
+/** The API's answer to a founding, kept in `foundings`. */
+async function foundingAnswer(req) {
+  const body = await jsonOf(req);
   foundings.push(body);
   if (!available) return { status: 503 };
-  if (foundingRefused || identityHost.apiCaller(new Headers(req.headers)) === undefined) return { status: 401 };
+  const caller = identityHost.apiCaller(new Headers(req.headers));
+  if (foundingRefused || caller === undefined) return { status: 401 };
+  // A replay: the company as it was founded, whatever the names sent (contract.md §3).
+  const founded = references.read(caller, body.organizationId);
+  if (founded.status === 200) return founded;
+  if (references.isReference(caller, body.organizationId)) references.commit(caller, body.organizationId, body.organizationName);
   return { status: 201, body: { id: body.organizationId, name: body.organizationName, status: "declared" } };
 }
 
@@ -148,6 +170,7 @@ createServer((req, res) => {
         return;
       }
       ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused } = state);
+      references.clear();
       res.writeHead(204).end();
     });
     return;
@@ -169,8 +192,8 @@ createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(secrets));
     return;
   }
-  if (req.method === "POST" && req.url === "/api/v1/organizations") {
-    foundingAnswer(req).then(
+  if (req.method === "POST" && ["/api/v1/organizations", "/api/v1/founding-references"].includes(req.url)) {
+    (req.url.endsWith("/organizations") ? foundingAnswer : referenceAnswer)(req).then(
       ({ status, body }) => res.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body)),
       () => res.writeHead(400).end(),
     );

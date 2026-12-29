@@ -34,23 +34,26 @@ export type Session = { id: string; data: SessionData; createdAt: number; expire
  */
 export type LoginStep = "transaction" | "tokens" | "completed";
 
+/**
+ * A last argument `waitMs` is how long the call waits for the other container's lock at most, never more than
+ * `BUSY_TIMEOUT_MS`, which is the wait without it; the call then throws.
+ */
 export type SessionStore = {
   /** Creates a session under a new identifier, ending 30 days after now. */
   create(data: SessionData): Session;
   /** The session, or undefined if there is none, it has ended, or the identifier is malformed. */
-  read(id: string): Session | undefined;
+  read(id: string, waitMs?: number): Session | undefined;
   /** Replaces the session's data; false if there is no such live session. */
   update(id: string, data: SessionData): boolean;
   delete(id: string): void;
   /**
    * Takes the session's refresh lease for `lifetimeMs`; false while another holder has it, or if there
    * is no such live session. It serializes the refreshes of a session between the containers of a
-   * rolling update, which a lock in memory would not (ADR-ARCH-064, Consequences). It waits for the other
-   * container's lock for `waitMs` at most, never more than `BUSY_TIMEOUT_MS`, then throws.
+   * rolling update, which a lock in memory would not (ADR-ARCH-064, Consequences).
    */
   acquireLease(id: string, holder: string, lifetimeMs: number, waitMs?: number): boolean;
   /** Whether the holder still has the lease, not expired. */
-  holdsLease(id: string, holder: string): boolean;
+  holdsLease(id: string, holder: string, waitMs?: number): boolean;
   /**
    * What a holder does with the session, each in one statement that requires that nobody has taken
    * the lease over: replacing the data and releasing the lease; deleting the session; releasing the
@@ -61,9 +64,9 @@ export type SessionStore = {
    * As `completeRefresh`, but only while the lease lives: false, and nothing changed, once it has expired,
    * even when nobody has taken it over (a founding's rule, ADR-ARCH-090 point 6).
    */
-  completeLiveRefresh(id: string, holder: string, data: SessionData): boolean;
-  deleteHeld(id: string, holder: string): boolean;
-  releaseLease(id: string, holder: string): boolean;
+  completeLiveRefresh(id: string, holder: string, data: SessionData, waitMs?: number): boolean;
+  deleteHeld(id: string, holder: string, waitMs?: number): boolean;
+  releaseLease(id: string, holder: string, waitMs?: number): boolean;
   /**
    * Starts a sign-in: keeps its transaction for `lifetimeMs` and gives its identifier, or, when the
    * address's `bucket` (`signInBucket`) is past its limit, keeps nothing and gives the time to wait
@@ -115,27 +118,27 @@ const STARTS_KEY_INFO = "saasbtp-web sign-in starts v1";
 
 // A change to this table stays readable and writable by the previous release, since both run
 // during a rolling update: add columns with defaults, never rename or drop (ADR-ARCH-064).
-const SCHEMA = `
-  create table if not exists sessions (
+const SCHEMA = [
+  `create table if not exists sessions (
     id_hash blob primary key,
     created_at integer not null,
     expires_at integer not null,
     nonce blob not null,
     data blob not null
-  ) strict;
-  create index if not exists sessions_expires_at on sessions (expires_at);
-  create table if not exists logins (
+  ) strict`,
+  "create index if not exists sessions_expires_at on sessions (expires_at)",
+  `create table if not exists logins (
     id_hash blob primary key,
     expires_at integer not null,
     nonce blob not null,
     data blob not null
-  ) strict;
-  create index if not exists logins_expires_at on logins (expires_at);
-  create table if not exists sign_in_starts (
+  ) strict`,
+  "create index if not exists logins_expires_at on logins (expires_at)",
+  `create table if not exists sign_in_starts (
     bucket integer primary key,
     clear_at integer not null
-  ) strict;
-`;
+  ) strict`,
+];
 
 // Added after a table's first release, so with defaults: the previous release names its columns in
 // every statement, and neither reads nor writes these.
@@ -146,12 +149,16 @@ const ADDED_COLUMNS = {
 };
 const ADDED_INDEX = "create index if not exists logins_transactions on logins (expires_at) where is_transaction = 1;";
 
-function addColumns(db: DatabaseSync, table: keyof typeof ADDED_COLUMNS): void {
+function setWait(db: DatabaseSync, waitMs: number): void {
+  db.exec(`pragma busy_timeout = ${Math.min(BUSY_TIMEOUT_MS, Math.max(0, Math.floor(waitMs)))};`);
+}
+
+function addColumns(db: DatabaseSync, table: keyof typeof ADDED_COLUMNS, execute: (statement: string) => void): void {
   const present = () => new Set(db.prepare("select name from pragma_table_info(?)").all(table).map((column) => column.name));
   for (const [name, definition] of Object.entries(ADDED_COLUMNS[table])) {
     if (present().has(name)) continue;
     try {
-      db.exec(`alter table ${table} add column ${name} ${definition}`);
+      execute(`alter table ${table} add column ${name} ${definition}`);
     } catch (error) {
       // The other container may have added it since it was looked for.
       if (!present().has(name)) throw error;
@@ -205,16 +212,23 @@ export function signInBucket(address: string, privateKey: KeyObject): number {
 
 type Row = { created_at: number; expires_at: number; nonce: Uint8Array; data: Uint8Array };
 
-export function openSessionStore(path: string, options: { now?: () => number } = {}): SessionStore {
+/** `waitMs`: how long opening may still wait for the other container's lock, asked before each statement. */
+export function openSessionStore(path: string, options: { now?: () => number; waitMs?: () => number } = {}): SessionStore {
   const now = options.now ?? Date.now;
   const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
+  const { waitMs: left = () => BUSY_TIMEOUT_MS } = options;
+  const execute = (statement: string) => {
+    setWait(db, left());
+    db.exec(statement);
+  };
   try {
     // WAL lets the other container read while this one writes; both are on one host (ADR-ARCH-064).
-    db.exec("pragma journal_mode = wal;");
-    db.exec(SCHEMA);
-    addColumns(db, "sessions");
-    addColumns(db, "logins");
-    db.exec(ADDED_INDEX);
+    execute("pragma journal_mode = wal");
+    SCHEMA.forEach(execute);
+    addColumns(db, "sessions", execute);
+    addColumns(db, "logins", execute);
+    execute(ADDED_INDEX);
+    setWait(db, BUSY_TIMEOUT_MS);
   } catch (error) {
     db.close();
     throw error;
@@ -247,6 +261,16 @@ export function openSessionStore(path: string, options: { now?: () => number } =
   const readable = db.prepare("select data from sessions limit 1");
   const writable = db.prepare("delete from sessions where false");
 
+  function waiting<T>(waitMs: number, run: () => T): T {
+    if (waitMs >= BUSY_TIMEOUT_MS) return run();
+    setWait(db, waitMs);
+    try {
+      return run();
+    } finally {
+      setWait(db, BUSY_TIMEOUT_MS);
+    }
+  }
+
   function login(statement: StatementSync, step: LoginStep, id: string): unknown {
     if (!ID_PATTERN.test(id)) return undefined;
     const hash = idHash(id, loginInfo(step));
@@ -267,15 +291,16 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       return { id, data, createdAt: at, expiresAt };
     },
 
-    read(id) {
+    read(id, waitMs = BUSY_TIMEOUT_MS) {
       if (!ID_PATTERN.test(id)) return undefined;
       const hash = idHash(id);
-      const row = select.get(hash) as Row | undefined;
-      if (!row) return undefined;
-      if (row.expires_at <= now()) {
+      const row = waiting(waitMs, () => {
+        const found = select.get(hash) as Row | undefined;
+        if (!found || found.expires_at > now()) return found;
         remove.run(hash);
         return undefined;
-      }
+      });
+      if (!row) return undefined;
       const data = open(id, hash, row.nonce, row.data) as SessionData | undefined;
       return data && { id, data, createdAt: row.created_at, expiresAt: row.expires_at };
     },
@@ -294,18 +319,11 @@ export function openSessionStore(path: string, options: { now?: () => number } =
     acquireLease(id, holder, lifetimeMs, waitMs = BUSY_TIMEOUT_MS) {
       if (!ID_PATTERN.test(id)) return false;
       const at = now();
-      const acquire = () => Number(lease.run(at + lifetimeMs, holder, idHash(id), at, at).changes) > 0;
-      if (waitMs >= BUSY_TIMEOUT_MS) return acquire();
-      db.exec(`pragma busy_timeout = ${Math.max(0, Math.floor(waitMs))};`);
-      try {
-        return acquire();
-      } finally {
-        db.exec(`pragma busy_timeout = ${BUSY_TIMEOUT_MS};`);
-      }
+      return waiting(waitMs, () => Number(lease.run(at + lifetimeMs, holder, idHash(id), at, at).changes) > 0);
     },
 
-    holdsLease(id, holder) {
-      return held.get(idHash(id), holder, now()) !== undefined;
+    holdsLease(id, holder, waitMs = BUSY_TIMEOUT_MS) {
+      return waiting(waitMs, () => held.get(idHash(id), holder, now()) !== undefined);
     },
 
     completeRefresh(id, holder, data) {
@@ -314,13 +332,15 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       return Number(completeHeld.run(nonce, sealed, hash, holder, now()).changes) > 0;
     },
 
-    completeLiveRefresh(id, holder, data) {
+    completeLiveRefresh(id, holder, data, waitMs = BUSY_TIMEOUT_MS) {
       const hash = idHash(id);
       const { nonce, sealed } = seal(id, hash, data);
-      // The clock is read once the lock is held: waiting for it can outlast the lease.
-      db.exec("begin immediate");
+      waiting(waitMs, () => db.exec("begin immediate"));
       try {
-        const written = held.get(hash, holder, now()) !== undefined && Number(completeHeld.run(nonce, sealed, hash, holder, now()).changes) > 0;
+        // Read once the lock is held, since waiting for it can outlast the lease, and once only: the lease is
+        // checked and the tokens written at one same time.
+        const at = now();
+        const written = held.get(hash, holder, at) !== undefined && Number(completeHeld.run(nonce, sealed, hash, holder, at).changes) > 0;
         db.exec("commit");
         return written;
       } catch (error) {
@@ -329,12 +349,12 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       }
     },
 
-    deleteHeld(id, holder) {
-      return Number(removeHeld.run(idHash(id), holder).changes) > 0;
+    deleteHeld(id, holder, waitMs = BUSY_TIMEOUT_MS) {
+      return waiting(waitMs, () => Number(removeHeld.run(idHash(id), holder).changes) > 0);
     },
 
-    releaseLease(id, holder) {
-      return Number(release.run(idHash(id), holder).changes) > 0;
+    releaseLease(id, holder, waitMs = BUSY_TIMEOUT_MS) {
+      return waiting(waitMs, () => Number(release.run(idHash(id), holder).changes) > 0);
     },
 
     startLogin(data, lifetimeMs, bucket) {
