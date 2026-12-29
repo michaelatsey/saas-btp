@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 
 import { useMenuChoice, useTooltip } from "@/components/app-sidebar";
-import { shownMenu } from "@/components/menu-entries";
+import type { MenuEntry } from "@/components/menu-entries";
 import { WHILE_INSIDE_MENU } from "@/components/outside-menu";
 import {
   DropdownMenu,
@@ -30,7 +30,7 @@ const APPEARANCES = [
 ] as const;
 
 /** The account, at the bottom of the product's menu, as `nav-user` of shadcn/ui's `dashboard-01`: its pages, the appearance, and what ends a session. */
-export function AccountMenu({ path, actions: { pending, run } }: { path: string; actions: SessionActions }) {
+export function AccountMenu({ path, entries, actions: { pending, run } }: { path: string; entries: MenuEntry[]; actions: SessionActions }) {
   const { theme, setTheme } = useTheme();
   const chosen = useMenuChoice();
   const { isMobile } = useSidebar();
@@ -49,7 +49,7 @@ export function AccountMenu({ path, actions: { pending, run } }: { path: string;
       </DropdownMenuTrigger>
       <DropdownMenuContent className={`w-fit min-w-56 ${WHILE_INSIDE_MENU}`} side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
         <DropdownMenuGroup>
-          {shownMenu().account.map(({ path: to, label, Icon }) => (
+          {entries.map(({ path: to, label, Icon }) => (
             <DropdownMenuItem key={to} aria-current={to === path ? "page" : undefined} render={<Link href={to} prefetch={false} />} onClick={chosen}>
               <Icon aria-hidden="true" />
               {label}

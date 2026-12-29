@@ -169,10 +169,11 @@ for (const { size, viewport } of VIEWPORTS) {
         for (const line of [...(one.path === "/" ? [] : [one.sentence!]), ...(one.lines ?? [])]) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
-        // Nothing there to press that would do nothing.
-        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveCount(0);
+        // Nothing there to press that would do nothing: the first page alone offers the example.
+        const example = one.path === "/" ? [menu.example.label] : [];
+        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(example);
         // The first thing to do is on the first page only, and leads to an entry's page.
-        await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label] : []);
+        await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label, ...example] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
         const current = page.locator('[data-side-menu] [aria-current="page"]');
         const opener = menu.account.includes(one) ? openAccount : menu.company.includes(one) ? openCompany : undefined;
@@ -208,15 +209,19 @@ for (const { size, viewport } of VIEWPORTS) {
       await page.keyboard.press("Enter");
       const menu = page.locator('[role="menu"][data-open]');
       await expect(menu).toBeVisible();
-      await expect(menu).toHaveText("Mes entreprises");
+      await expect(menu.getByRole("menuitem")).toHaveText(["Mes entreprises", "Voir un exemple"]);
       await page.keyboard.press("Home");
       const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
       await settled(page);
       await shot(page, testInfo.project.name, "company-place");
-      const { ratio, detail } = await focusIndicatorRatio(item);
-      expect(ratio, detail).toBeGreaterThanOrEqual(3);
-      expect(await itemFocusDefects(item)).toEqual([]);
+      for (const one of await menu.getByRole("menuitem").all()) {
+        await expect(one).toBeFocused();
+        const { ratio, detail } = await focusIndicatorRatio(one);
+        expect(ratio, detail).toBeGreaterThanOrEqual(3);
+        expect(await itemFocusDefects(one)).toEqual([]);
+        await page.keyboard.press("ArrowDown");
+      }
       expect(await ruleDefects(page)).toEqual([]);
       expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
       await page.keyboard.press("Escape");

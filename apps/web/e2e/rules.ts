@@ -4,11 +4,13 @@ import { blend, formatHex, parse, wcagContrast } from "culori";
 // The measurements of the field interface rules (design/field-interface-rules.md) on a rendered
 // page. Each returns the defects it finds; an empty list means the page meets the rule.
 
-const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [role="menuitemradio"], [tabindex]:not([tabindex="-1"])';
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [tabindex]:not([tabindex="-1"])';
 /** What Base UI lays over the page while a modal menu is open: a press anywhere behind it, on the menu's trigger too, does one thing, closing it. */
 const BACKDROP = '[role="presentation"][data-base-ui-inert]:not([inert])';
-/** What a person can act on now: every control, or those of an open modal dialog, or the items of an open modal menu. */
-const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), body:not(:has([role="menu"][data-open])) [role="dialog"] :is(${CONTROLS}), [role="menu"] :is(${CONTROLS})`;
+/** An open popover that has laid that backdrop itself, right before the element that places it: not one over a modal dialog, whose backdrop is the dialog's. */
+const MODAL_POPOVER = `${BACKDROP} + * > [data-slot="popover-content"][data-open]`;
+/** What a person can act on now: every control, or those of an open modal dialog, menu or popover, whichever is the last one opened. */
+const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), body:not(:has([role="menu"][data-open])):not(:has(${MODAL_POPOVER})) [role="dialog"] :is(${CONTROLS}), [role="menu"] :is(${CONTROLS}), ${MODAL_POPOVER} :is(${CONTROLS})`;
 
 /** A colour as its hex value, composed over the layers under it (bottom first). */
 export function compose(colour: string, under: string[] = []): string {

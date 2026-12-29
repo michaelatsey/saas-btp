@@ -25,7 +25,7 @@ import {
 import { PRODUCT_NAME } from "@/lib/product";
 
 import { Mark } from "./mark";
-import { isFold, type MenuEntry, type MenuFold, shownMenu } from "./menu-entries";
+import { isFold, type MenuEntry, type MenuFold, type MenuGroup, shownMenu } from "./menu-entries";
 import { WHILE_INSIDE_MENU } from "./outside-menu";
 
 // The composition of shadcn/ui's `dashboard-01` (header, groups, account) and, for the
@@ -108,6 +108,8 @@ function Fold({ fold: { label, Icon, entries }, path, unfolded, onUnfold }: { fo
 
 type Parts = {
   path: string;
+  /** What it holds: the product's menu, unless another is given. */
+  groups?: MenuGroup[];
   /** The company's place, under the product's name. */
   company: ReactNode;
   account: ReactNode;
@@ -116,8 +118,7 @@ type Parts = {
   onUnfold: (unfolded: boolean) => void;
 };
 
-export function AppSidebar({ path, company, account, unfolded, onUnfold }: Parts) {
-  const { groups } = shownMenu();
+export function AppSidebar({ path, groups = shownMenu().groups, company, account, unfolded, onUnfold }: Parts) {
   return (
     <Sidebar collapsible="icon" variant="inset" className={WHILE_INSIDE_MENU}>
       <nav aria-label="Menu principal" data-side-menu="" className="flex min-h-0 flex-1 flex-col">

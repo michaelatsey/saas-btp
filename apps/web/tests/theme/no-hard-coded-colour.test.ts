@@ -11,6 +11,7 @@ const SRC = fileURLToPath(new URL("../../src", import.meta.url));
 // Files allowed a hard-coded colour, each with its reason.
 const EXCEPTIONS: Record<string, string> = {
   "components/ui/sheet.tsx": "the shade behind the phone's menu, as shadcn/ui ships it (ADR-ARCH-093)",
+  "components/ui/dialog.tsx": "the shade behind a dialog, as shadcn/ui ships it (ADR-ARCH-093)",
 };
 
 // The installed theme's own blocks in the stylesheet: their values are the item's, checked by

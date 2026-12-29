@@ -225,10 +225,10 @@ for (const { size, viewport } of VIEWPORTS) {
       await anotherSignsIn(context, "same-name");
       const menu = await openCompany(page);
       await page.keyboard.press("Home");
-      const item = menu.getByRole("menuitem");
+      const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
       expect(await held(page)).toContain("initials: ET");
-      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprises");
+      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprisesVoir un exemple");
       const { open: release, opened } = gate();
       const reads = await readsOf(page, () => opened.then(() => "real" as const));
       expect(await comeBack(page, "focus")).toEqual([]);
@@ -239,7 +239,7 @@ for (const { size, viewport } of VIEWPORTS) {
       release();
       await expect(menuCompany(page)).toHaveText(SECOND);
       await expect(companyInitials(page)).toHaveText("KB");
-      await expect(menu).toHaveText("Mes entreprises");
+      await expect(menu).toHaveText("Mes entreprisesVoir un exemple");
       await expect(item).toBeFocused();
       await noneSeen(page);
     });
