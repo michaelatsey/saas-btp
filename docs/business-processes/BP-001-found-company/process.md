@@ -37,7 +37,8 @@ Out of this process:
 | Inviting someone, joining an organization, ending a membership or an access | BP-003, BP-004, BP-005 |
 | Creating a site | BP-006 |
 | Adding a workspace, transferring ownership, verifying the company | BP-007, BP-008, BP-009 |
-| Roles, permissions, delegation, or any right at the scope of the whole organization | No process produces them yet |
+| Giving, changing or withdrawing a role | BP-003, BP-004, BP-005, BP-010. The founder holds the Owner role through the ownership itself (`docs/domain/access.md`, What a person may do): this process creates nothing more for it |
+| Delegation | Not yet a process |
 | Subscription and billing | Not yet a process |
 
 Founder access is the right to take part in the first workspace, not a set of rights: it is never
