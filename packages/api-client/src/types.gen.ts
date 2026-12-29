@@ -8,6 +8,7 @@ export type FoundCompanyRequest = {
     organizationId: string;
     organizationName: string;
     workspaceName: string;
+    replacementId?: null | string;
 };
 
 export type FoundingReferenceResponse = {

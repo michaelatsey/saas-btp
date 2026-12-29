@@ -87,18 +87,27 @@ internal sealed class FoundingApi : IAsyncDisposable
         return new FoundingApi(app, logs);
     }
 
-    /// <summary>Submits a founding request as <paramref name="caller"/>, who holds the confirmed-contact level.</summary>
-    public async Task<Answer> FoundAsync(Guid caller, Guid reference, string organizationName, string workspaceName)
+    /// <summary>
+    /// Submits a founding request as <paramref name="caller"/>, who holds the confirmed-contact level, without
+    /// <c>replacementId</c> when it is null.
+    /// </summary>
+    public async Task<Answer> FoundAsync(
+        Guid caller, Guid reference, string organizationName, string workspaceName, Guid? replacement = null)
     {
-        var body = JsonSerializer.Serialize(new Dictionary<string, object>
+        var body = new Dictionary<string, object>
         {
             ["organizationId"] = reference,
             ["organizationName"] = organizationName,
             ["workspaceName"] = workspaceName,
-        });
+        };
+        if (replacement is not null)
+        {
+            body["replacementId"] = replacement;
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Path, UriKind.Relative))
         {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
         request.Headers.Add(TestCaller.SubjectHeader, caller.ToString("D"));
 

@@ -14,8 +14,10 @@ namespace SaasBtp.Access.Features.Organizations.Found;
 /// The reference is the idempotency key (BP001-R3, contract.md §3): when the founding's store finds
 /// it already in use, the handler reads, in a new transaction, whether the caller is the current
 /// owner of the organization it identifies. If so, the request is a replay, answered with that
-/// organization, its payload not compared; otherwise the reference is in use. Any other failure
-/// propagates.
+/// organization, its payload not compared; otherwise the reference is in use. With a replacement
+/// (contract.md §2), the reference must first be the caller's, and that same new transaction records
+/// the replacement as their next reference when the answer is that this one is in use. Any other
+/// failure propagates.
 /// </remarks>
 internal sealed class FoundCompanyHandler(ICaller caller, IFoundingStore founding)
 {
@@ -23,14 +25,15 @@ internal sealed class FoundCompanyHandler(ICaller caller, IFoundingStore foundin
     /// <param name="reference">The body's <c>organizationId</c>, a UUID.</param>
     /// <param name="organizationName">The body's company name, as declared.</param>
     /// <param name="workspaceName">The body's first workspace name, as declared.</param>
+    /// <param name="replacementId">The body's <c>replacementId</c>, a UUID or nothing.</param>
     /// <param name="cancellationToken">Cancels the founding.</param>
     /// <returns>What the request comes to.</returns>
     /// <exception cref="InvalidOperationException">The request has no authenticated caller.</exception>
     public async Task<FoundCompanyOutcome> HandleAsync(
-        Guid reference, string? organizationName, string? workspaceName, CancellationToken cancellationToken = default)
+        Guid reference, string? organizationName, string? workspaceName, Guid? replacementId, CancellationToken cancellationToken = default)
     {
         // Every field at fault, in the order of the body, without its reason (ADR-ARCH-040).
-        var faults = new List<string>(3);
+        var faults = new List<string>(4);
         if (!OrganizationId.TryCreate(reference, out var organizationId))
         {
             faults.Add(FoundCompanyField.OrganizationId);
@@ -44,6 +47,17 @@ internal sealed class FoundCompanyHandler(ICaller caller, IFoundingStore foundin
         if (!WorkspaceName.TryCreate(workspaceName, out var workspace, out _))
         {
             faults.Add(FoundCompanyField.WorkspaceName);
+        }
+
+        OrganizationId? replacement = null;
+        if (replacementId is { } value)
+        {
+            if (!OrganizationId.TryCreate(value, out var next) || value == reference)
+            {
+                faults.Add(FoundCompanyField.ReplacementId);
+            }
+
+            replacement = next;
         }
 
         if (faults.Count > 0 || company is null || workspace is null)
@@ -60,16 +74,25 @@ internal sealed class FoundCompanyHandler(ICaller caller, IFoundingStore foundin
             return new FoundCompanyOutcome.NotConfirmed();
         }
 
-        var attempt = await founding.FoundAsync(organizationId, company, workspace, current.Subject, cancellationToken)
-            .ConfigureAwait(false);
+        var attempt = replacement is null
+            ? await founding.FoundAsync(organizationId, company, workspace, current.Subject, cancellationToken).ConfigureAwait(false)
+            : await founding.FoundUnderTheirsAsync(organizationId, company, workspace, current.Subject, cancellationToken).ConfigureAwait(false);
         switch (attempt)
         {
             case FoundingAttempt.Founded founded:
                 return new FoundCompanyOutcome.Founded(founded.Company);
 
             case FoundingAttempt.ReferenceInUse:
-                var owned = await founding.FindOwnedAsync(organizationId, current.Subject, cancellationToken).ConfigureAwait(false);
+                var owned = replacement is { } nextReference
+                    ? await founding.FindOwnedOrGiveNextAsync(organizationId, nextReference, current.Subject, cancellationToken).ConfigureAwait(false)
+                    : await founding.FindOwnedAsync(organizationId, current.Subject, cancellationToken).ConfigureAwait(false);
                 return owned is null ? new FoundCompanyOutcome.ReferenceInUse() : new FoundCompanyOutcome.Replayed(owned);
+
+            case FoundingAttempt.AlreadyOwned already:
+                return new FoundCompanyOutcome.Replayed(already.Organization);
+
+            case FoundingAttempt.ReferenceNotTheirs:
+                return new FoundCompanyOutcome.Invalid([FoundCompanyField.OrganizationId]);
 
             default:
                 throw new InvalidOperationException($"The founding came to an attempt the handler does not answer: {attempt.GetType().Name}.");
@@ -85,6 +108,8 @@ internal static class FoundCompanyField
     public const string OrganizationName = "organizationName";
 
     public const string WorkspaceName = "workspaceName";
+
+    public const string ReplacementId = "replacementId";
 }
 
 /// <summary>What a founding request comes to.</summary>
@@ -109,6 +134,9 @@ internal abstract record FoundCompanyOutcome
     /// <param name="Organization">The organization the request founded.</param>
     internal sealed record Replayed(Organization Organization) : FoundCompanyOutcome;
 
-    /// <summary>The reference identifies any other organization: 409, nothing written, nothing of it revealed (INV-ACCESS-09).</summary>
+    /// <summary>
+    /// The reference identifies any other organization: 409, nothing founded, nothing of it revealed (INV-ACCESS-09). With a
+    /// replacement, the caller's next reference is recorded.
+    /// </summary>
     internal sealed record ReferenceInUse : FoundCompanyOutcome;
 }

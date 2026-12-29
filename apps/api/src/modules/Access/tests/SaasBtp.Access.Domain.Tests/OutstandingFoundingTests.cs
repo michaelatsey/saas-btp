@@ -93,6 +93,36 @@ public sealed class OutstandingFoundingTests
     }
 
     [Fact]
+    public void BP001_AC_25_AfterAReferenceInUseTheReplacementIsGivenAtTheNextRank()
+    {
+        var (recorded, _) = Founded(2);
+        var replacement = NewReference();
+
+        var next = GiveNext(recorded, recorded[1].Id, replacement);
+
+        Assert.NotNull(next);
+        Assert.Equal((replacement, User, 3), (next.Id, next.UserId, next.Rank));
+    }
+
+    [Fact]
+    public void BP001_AC_25_ARankAlreadyRecordedIsNotGivenAgainAfterAReferenceInUse()
+    {
+        var (recorded, _) = Founded(3);
+
+        Assert.Null(GiveNext(recorded, recorded[0].Id, NewReference()));
+        Assert.Null(GiveNext(recorded, recorded[1].Id, NewReference()));
+    }
+
+    [Fact]
+    public void BP001_AC_25_NothingFollowsAReferenceInUseThatIsNotTheAccountsNorAReplacementThatIsNotAUuidV7()
+    {
+        var (recorded, _) = Founded(1);
+
+        Assert.Throws<ArgumentException>(() => GiveNext(recorded, NewReference(), NewReference()));
+        Assert.Throws<ArgumentException>(() => GiveNext(recorded, recorded[0].Id, new OrganizationId(Guid.NewGuid())));
+    }
+
+    [Fact]
     public void AProposalThatIsNotAUuidV7IsRefused() =>
         Assert.Throws<ArgumentException>(() => Give([], [], new OrganizationId(Guid.NewGuid())));
 
@@ -110,6 +140,10 @@ public sealed class OutstandingFoundingTests
     private static GivenReference? Give(
         IReadOnlyCollection<FoundingReference> recorded, IReadOnlyCollection<Organization> owned, OrganizationId? proposed = null, OrganizationId? follows = null) =>
         OutstandingFounding.Give(User, recorded, owned, proposed ?? NewReference(), follows, TimeProvider.System);
+
+    private static FoundingReference? GiveNext(
+        IReadOnlyCollection<FoundingReference> recorded, OrganizationId inUse, OrganizationId replacement) =>
+        OutstandingFounding.GiveNext(User, recorded, inUse, replacement, TimeProvider.System);
 
     /// <summary>An account whose references, from rank 1, each had a company come of it.</summary>
     private static (FoundingReference[] Recorded, Organization[] Owned) Founded(int count)

@@ -76,6 +76,23 @@ public sealed class OpenApiDocumentTests
         Assert.Equal("uuid", schema.GetProperty("properties").GetProperty("organizationId").GetProperty("format").GetString());
     }
 
+    /// <summary><c>replacementId</c> is the founding's one optional property, additive under ADR-ARCH-018 decision 3.</summary>
+    [Fact]
+    public void TheFoundingBodyDescribesTheReplacementAsOptional()
+    {
+        using var document = ReadDocument();
+
+        var schema = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("FoundCompanyRequest");
+
+        Assert.Equal(
+            ["organizationId", "organizationName", "workspaceName", "replacementId"],
+            schema.GetProperty("properties").EnumerateObject().Select(property => property.Name));
+        Assert.DoesNotContain("replacementId", schema.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        var replacement = schema.GetProperty("properties").GetProperty("replacementId");
+        Assert.Equal("uuid", replacement.GetProperty("format").GetString());
+        Assert.Equal(["null", "string"], replacement.GetProperty("type").EnumerateArray().Select(type => type.GetString()));
+    }
+
     /// <summary>The operation that gives the reference to found with, as contract.md §2 states it.</summary>
     [Fact]
     public void TheDocumentDescribesTheFoundingReferenceOperation()

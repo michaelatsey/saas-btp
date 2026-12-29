@@ -200,6 +200,72 @@ public sealed class FoundCompanyEndpointTests(FoundingDatabase database) : IClas
             await response.Content.ReadAsStringAsync(Token));
     }
 
+    /// <summary>
+    /// The 422 of <c>replacementId</c>, byte for byte: one message, whether it is another version or the reference itself
+    /// (contract.md §2).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BP001_AC_21_AReplacementAtFaultIsAnswered422NamingReplacementId(bool isTheReference)
+    {
+        await using var api = Start();
+        var reference = Guid.CreateVersion7();
+        var token = Sign(Claims(confirmed: true));
+        var before = await database.AccessRowsAsync();
+
+        using var response = await api.PostAsync(
+            Body(reference, "Kouassi BTP", "Siège", isTheReference ? reference : Guid.NewGuid()), token);
+
+        await Assert422Async(response, """{"replacementId":["The replacement must be a UUIDv7 other than the reference."]}""");
+        Assert.Equal(before, await database.AccessRowsAsync());
+    }
+
+    [Fact]
+    public async Task BP001_AC_21_AReplacementAtFaultIsNamedWithTheOtherFieldsInTheOrderOfTheBody()
+    {
+        await using var api = Start();
+
+        using var response = await api.PostAsync(Body(Guid.NewGuid(), "", "", Guid.NewGuid()), Sign(Claims(confirmed: true)));
+
+        Assert.Equal(
+            ["organizationId", "organizationName", "workspaceName", "replacementId"],
+            (await AssertValidationProblemAsync(response)).EnumerateObject().Select(field => field.Name));
+    }
+
+    /// <summary>With a replacement, a reference that was not given to the caller is refused, nothing written (contract.md §2).</summary>
+    [Fact]
+    public async Task BP001_AC_21_AReferenceThatIsNotTheCallersIsAnswered422NamingOrganizationId()
+    {
+        await using var api = Start();
+        var token = Sign(Claims(confirmed: true));
+        var before = await database.AccessRowsAsync();
+
+        using var response = await api.PostAsync(
+            Body(Guid.CreateVersion7(), "Kouassi BTP", "Siège", Guid.CreateVersion7()), token);
+
+        await Assert422Async(response, """{"organizationId":["The reference must be a UUIDv7."]}""");
+        Assert.Equal(before, await database.AccessRowsAsync());
+    }
+
+    [Theory]
+    [InlineData("\"not-a-uuid\"")]
+    [InlineData("42")]
+    public async Task BP001_AC_21_AReplacementThatIsNotAUuidIsAnswered400WithNoBodyAndNothingWritten(string replacement)
+    {
+        await using var api = Start();
+        var token = Sign(Claims(confirmed: true));
+        var before = await database.AccessRowsAsync();
+
+        using var response = await api.PostAsync(
+            $$"""{"organizationId":"{{Guid.CreateVersion7():D}}","organizationName":"Kouassi BTP","workspaceName":"Siège","replacementId":{{replacement}}}""",
+            token);
+
+        await AssertNoBodyAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await database.AccessRowsAsync());
+        Assert.Contains(_logs.Entries, entry => entry.Contains("answered 400: body not bound", StringComparison.Ordinal));
+    }
+
     /// <summary>The 403, byte for byte as ADR-ARCH-040 decision 5 writes it.</summary>
     [Fact]
     public async Task The403BodyIsExactlyTheOneOfADR040()
@@ -384,13 +450,31 @@ public sealed class FoundCompanyEndpointTests(FoundingDatabase database) : IClas
 
     private static Guid Subject(Dictionary<string, object> claims) => Guid.Parse((string)claims["sub"]);
 
-    private static string Body(Guid reference, string organizationName, string workspaceName) =>
-        JsonSerializer.Serialize(new Dictionary<string, object>
+    private static string Body(Guid reference, string organizationName, string workspaceName, Guid? replacement = null)
+    {
+        var body = new Dictionary<string, object>
         {
             ["organizationId"] = reference,
             ["organizationName"] = organizationName,
             ["workspaceName"] = workspaceName,
-        });
+        };
+        if (replacement is not null)
+        {
+            body["replacementId"] = replacement;
+        }
+
+        return JsonSerializer.Serialize(body);
+    }
+
+    /// <summary>The 422 as ADR-ARCH-040 decision 4 writes it, <paramref name="errors"/> being its whole <c>errors</c>.</summary>
+    private static async Task Assert422Async(HttpResponseMessage response, string errors)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(ProblemContentType, response.Content.Headers.ContentType?.ToString());
+        Assert.Equal(
+            $$"""{"type":"https://tools.ietf.org/html/rfc4918#section-11.2","title":"One or more validation errors occurred.","status":422,"errors":{{errors}}}""",
+            await response.Content.ReadAsStringAsync(Token));
+    }
 
     private static async Task AssertNoBodyAsync(HttpResponseMessage response, HttpStatusCode status)
     {
