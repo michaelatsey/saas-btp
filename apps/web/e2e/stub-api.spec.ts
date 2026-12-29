@@ -3,11 +3,11 @@ import { expect, test } from "@playwright/test";
 // The API stub's state endpoint accepts only what the tests need, and refuses the rest with a 400:
 // `available` a boolean, `delayMs` an integer from 0 to 5000 (the longest wait a test needs is under
 // readApiStatus's 3s timeout; 5000 leaves room to test that timeout), `identityAvailable` a boolean, `person` one the
-// stub knows, `tokenSeconds` an integer from 1 to 600, a body of 1 KiB at most.
+// stub knows, `tokenSeconds` an integer from 1 to 600, `foundingRefused` a boolean, a body of 1 KiB at most.
 const STATE = "http://127.0.0.1:4010/__stub/state";
 
 test("the stub accepts the states the tests set", async ({ request }) => {
-  for (const data of [{ available: true }, { available: false, delayMs: 0 }, { available: true, delayMs: 5000 }, { identityAvailable: false }, { person: "several", tokenSeconds: 20 }, {}]) {
+  for (const data of [{ available: true }, { available: false, delayMs: 0 }, { available: true, delayMs: 5000 }, { identityAvailable: false }, { person: "several", tokenSeconds: 20 }, { foundingRefused: true }, {}]) {
     expect((await request.post(STATE, { data })).status(), JSON.stringify(data)).toBe(204);
   }
   await request.post(STATE, { data: { available: true, delayMs: 0 } });
@@ -23,6 +23,7 @@ test("the stub refuses a state outside what the tests need", async ({ request })
     ["a delay as text", JSON.stringify({ delayMs: "100" })],
     ["availability as text", JSON.stringify({ available: "yes" })],
     ["the identity host's availability as text", JSON.stringify({ identityAvailable: "yes" })],
+    ["the founding's refusal as text", JSON.stringify({ foundingRefused: "yes" })],
     ["a person it does not know", JSON.stringify({ person: "toString" })],
     ["tokens that never expire", JSON.stringify({ tokenSeconds: 601 })],
     ["a body that is not an object", JSON.stringify([1])],

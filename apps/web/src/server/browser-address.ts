@@ -11,7 +11,7 @@ import { normalizeIpAddress } from "./ip-address";
 // Handler no socket, and rewrites X-Forwarded-For: both are kept here as Node.js's HTTP server received
 // them, before Next.js runs, for the time of the request. Nothing here logs an address.
 
-type Connection = { peer: string | undefined; forwardedFor: string | undefined };
+type Connection = { peer: string | undefined; forwardedFor: string | undefined; arrivedAt: number };
 type Capture = { connections: AsyncLocalStorage<Connection>; subscribed: boolean };
 
 // Next.js bundles src/instrumentation.ts, which subscribes, apart from the Route Handlers, which read:
@@ -36,8 +36,16 @@ export function captureConnections(): void {
     const { request } = message as { request: IncomingMessage };
     // The channel is published synchronously, just before the server runs the request: what it enters
     // here is that request's own, on a reused connection too, whose next request enters its own.
-    capture.connections.enterWith({ peer: request.socket.remoteAddress, forwardedFor: lastForwardedFor(request.rawHeaders) });
+    capture.connections.enterWith({ peer: request.socket.remoteAddress, forwardedFor: lastForwardedFor(request.rawHeaders), arrivedAt: performance.now() });
   });
+}
+
+/**
+ * When Node.js received the request, on the process's monotonic clock (`performance.now`): before the proxy
+ * ran and the body was buffered, which a Route Handler does not see. Undefined when it is not known.
+ */
+export function requestArrivedAt(): number | undefined {
+  return capture.connections.getStore()?.arrivedAt;
 }
 
 /**

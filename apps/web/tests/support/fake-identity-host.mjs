@@ -11,6 +11,14 @@ const ERRORS = "https://documentation.openiddict.com/errors/";
 const ALLOWED_SCOPES = new Set(["offline_access", "api", "identity"]);
 
 const random = (prefix) => `${prefix}-${randomBytes(24).toString("base64url")}`;
+/** The account's identifier, `sub`, a UUID: the same at each sign-in of a person. @param {string} person */
+export function accountOf(person) {
+  const hex = createHash("sha256").update(`account ${person}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+/** An access token in the real host's form (ADR-ARCH-044 decision 1), its signature a random text: nothing here checks it. */
+const signedToken = (claims) =>
+  [{ alg: "ES256", typ: "at+jwt" }, claims].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + `.${randomBytes(24).toString("base64url")}`;
 const json = (status, body, headers = {}) => ({ status, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 const oauthError = (status, error, id) => json(status, { error, ...(id && { error_uri: ERRORS + id }) });
 
@@ -64,7 +72,7 @@ export function createFakeIdentityHost({ origin, publicKey, redirectUri, now = D
   }
 
   function issue(sid, audience, scope) {
-    const access = random(`access-${audience}`);
+    const access = signedToken({ sub: accountOf(people.get(sid)), aud: `saasbtp-${audience}`, sid });
     const refresh = random("refresh");
     accessTokens.set(access, { audience, sid, expiresAt: now() + tokenSeconds() * 1000 });
     refreshTokens.set(refresh, { sid, usedAt: undefined });

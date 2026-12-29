@@ -224,6 +224,43 @@ describe("a session's refresh lease", () => {
     expect(b.read(id)).toBeUndefined();
   });
 
+  it("is waited for no longer than asked while the other container writes, and the next statement waits as before", () => {
+    const store = open();
+    const { id } = store.create(data);
+    const other = new DatabaseSync(file);
+    other.exec("begin immediate");
+    const waited = (ask: () => unknown) => {
+      const from = performance.now();
+      expect(ask).toThrow("locked");
+      return performance.now() - from;
+    };
+    expect(waited(() => store.acquireLease(id, "a", 1000, 50))).toBeLessThan(BUSY_TIMEOUT_MS / 2);
+    expect(waited(() => store.acquireLease(id, "a", 1000))).toBeGreaterThan(BUSY_TIMEOUT_MS / 2);
+    other.close();
+    expect(store.acquireLease(id, "a", 1000, 50)).toBe(true);
+  });
+
+  // A founding's write (ADR-ARCH-090 point 6): never under a lease that is over, even when nobody took it.
+  it("lets a founding write its tokens only while it lives, taken over or not", () => {
+    let now = 1_700_000_000_000;
+    const a = open(() => now);
+    const b = open(() => now);
+    const { id } = a.create(data);
+    a.acquireLease(id, "a", 1000);
+    now += 999;
+    expect(b.completeLiveRefresh(id, "b", { refreshToken: "another's" })).toBe(false);
+    expect(a.completeLiveRefresh(id, "a", { refreshToken: "new" })).toBe(true);
+    expect(b.read(id)?.data).toEqual({ refreshToken: "new" });
+    // Released by the write.
+    expect(b.acquireLease(id, "b", 1000)).toBe(true);
+    now += 1000;
+    expect(b.completeLiveRefresh(id, "b", { refreshToken: "late" })).toBe(false);
+    a.acquireLease(id, "a", 1000);
+    expect(b.completeLiveRefresh(id, "b", { refreshToken: "late" })).toBe(false);
+    expect(a.read(id)?.data).toEqual({ refreshToken: "new" });
+    expect(a.holdsLease(id, "a")).toBe(true);
+  });
+
   it("is not given on a session that does not exist or has ended", () => {
     let now = 1_700_000_000_000;
     const store = open(() => now);
