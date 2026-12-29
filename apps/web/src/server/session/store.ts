@@ -45,9 +45,10 @@ export type SessionStore = {
   /**
    * Takes the session's refresh lease for `lifetimeMs`; false while another holder has it, or if there
    * is no such live session. It serializes the refreshes of a session between the containers of a
-   * rolling update, which a lock in memory would not (ADR-ARCH-064, Consequences).
+   * rolling update, which a lock in memory would not (ADR-ARCH-064, Consequences). It waits for the other
+   * container's lock for `waitMs` at most, never more than `BUSY_TIMEOUT_MS`, then throws.
    */
-  acquireLease(id: string, holder: string, lifetimeMs: number): boolean;
+  acquireLease(id: string, holder: string, lifetimeMs: number, waitMs?: number): boolean;
   /** Whether the holder still has the lease, not expired. */
   holdsLease(id: string, holder: string): boolean;
   /**
@@ -56,6 +57,11 @@ export type SessionStore = {
    * lease. False, and nothing changed, for a former holder.
    */
   completeRefresh(id: string, holder: string, data: SessionData): boolean;
+  /**
+   * As `completeRefresh`, but only while the lease lives: false, and nothing changed, once it has expired,
+   * even when nobody has taken it over (a founding's rule, ADR-ARCH-090 point 6).
+   */
+  completeLiveRefresh(id: string, holder: string, data: SessionData): boolean;
   deleteHeld(id: string, holder: string): boolean;
   releaseLease(id: string, holder: string): boolean;
   /**
@@ -84,8 +90,8 @@ export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * How long a statement waits for the other container's lock. `DatabaseSync` is synchronous: a
  * wait blocks this process's event loop, so every statement is a short one of its own, but for the start
- * of a sign-in, one transaction of a few bounded statements (ADR-ARCH-064, Consequences; ADR-ARCH-086
- * decision 2).
+ * of a sign-in and the write of a founding's tokens, each one transaction of a few bounded statements
+ * (ADR-ARCH-064, Consequences; ADR-ARCH-086 decision 2; ADR-ARCH-090 point 6).
  */
 export const BUSY_TIMEOUT_MS = 2000;
 
@@ -285,10 +291,17 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       if (ID_PATTERN.test(id)) remove.run(idHash(id));
     },
 
-    acquireLease(id, holder, lifetimeMs) {
+    acquireLease(id, holder, lifetimeMs, waitMs = BUSY_TIMEOUT_MS) {
       if (!ID_PATTERN.test(id)) return false;
       const at = now();
-      return Number(lease.run(at + lifetimeMs, holder, idHash(id), at, at).changes) > 0;
+      const acquire = () => Number(lease.run(at + lifetimeMs, holder, idHash(id), at, at).changes) > 0;
+      if (waitMs >= BUSY_TIMEOUT_MS) return acquire();
+      db.exec(`pragma busy_timeout = ${Math.max(0, Math.floor(waitMs))};`);
+      try {
+        return acquire();
+      } finally {
+        db.exec(`pragma busy_timeout = ${BUSY_TIMEOUT_MS};`);
+      }
     },
 
     holdsLease(id, holder) {
@@ -299,6 +312,21 @@ export function openSessionStore(path: string, options: { now?: () => number } =
       const hash = idHash(id);
       const { nonce, sealed } = seal(id, hash, data);
       return Number(completeHeld.run(nonce, sealed, hash, holder, now()).changes) > 0;
+    },
+
+    completeLiveRefresh(id, holder, data) {
+      const hash = idHash(id);
+      const { nonce, sealed } = seal(id, hash, data);
+      // The clock is read once the lock is held: waiting for it can outlast the lease.
+      db.exec("begin immediate");
+      try {
+        const written = held.get(hash, holder, now()) !== undefined && Number(completeHeld.run(nonce, sealed, hash, holder, now()).changes) > 0;
+        db.exec("commit");
+        return written;
+      } catch (error) {
+        if (db.isTransaction) db.exec("rollback");
+        throw error;
+      }
     },
 
     deleteHeld(id, holder) {

@@ -10,11 +10,15 @@
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
 // browser's address each one proved.
+// POST /api/v1/organizations founds for a token the API accepts, whatever the reference; `foundingRefused`
+// (default false) makes it answer 401. GET /__stub/foundings lists the bodies it received, and
+// GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
+// each person's account identifier.
 // GET /__stub/api-requests says how many requests the API received, whatever they asked and however it answered.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
 
-import { createFakeIdentityHost } from "../tests/support/fake-identity-host.mjs";
+import { accountOf, createFakeIdentityHost } from "../tests/support/fake-identity-host.mjs";
 
 const port = Number(process.env.STUB_PORT ?? 4010);
 // The longest wait a test needs is 2.5s, under readApiStatus's 3s timeout; 5s leaves room to test
@@ -28,6 +32,9 @@ let delayMs = 0;
 let person = "none";
 let tokenSeconds = 600;
 let apiRequests = 0;
+let foundingRefused = false;
+/** The bodies of the foundings received, refused ones included. */
+const foundings = [];
 
 /** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
 const PEOPLE = {
@@ -67,11 +74,12 @@ function parseState(body) {
   const nextIdentity = state.identityAvailable ?? true;
   const nextPerson = state.person ?? "none";
   const nextSeconds = state.tokenSeconds ?? 600;
-  if (typeof nextAvailable !== "boolean" || typeof nextIdentity !== "boolean") return null;
+  const nextRefused = state.foundingRefused ?? false;
+  if (typeof nextAvailable !== "boolean" || typeof nextIdentity !== "boolean" || typeof nextRefused !== "boolean") return null;
   if (!Number.isSafeInteger(nextDelay) || nextDelay < 0 || nextDelay > MAX_DELAY_MS) return null;
   if (typeof nextPerson !== "string" || !Object.hasOwn(PEOPLE, nextPerson)) return null;
   if (!Number.isSafeInteger(nextSeconds) || nextSeconds < 1 || nextSeconds > 600) return null;
-  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity, person: nextPerson, tokenSeconds: nextSeconds };
+  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity, person: nextPerson, tokenSeconds: nextSeconds, foundingRefused: nextRefused };
 }
 
 const identityHost = createFakeIdentityHost({
@@ -96,6 +104,17 @@ function readOfApi(path, headers) {
   const found = PEOPLE[caller].find((_, index) => path === `/api/v1/organizations/${id(index)}`);
   if (found?.company === 401) return { status: 401 };
   return found?.company ? { status: 200, body: { id: path.split("/").at(-1), name: shown(found.company), status: "declared" } } : { status: 404 };
+}
+
+/** The API's answer to a founding, kept in `foundings`. */
+async function foundingAnswer(req) {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const body = JSON.parse(text);
+  foundings.push(body);
+  if (!available) return { status: 503 };
+  if (foundingRefused || identityHost.apiCaller(new Headers(req.headers)) === undefined) return { status: 401 };
+  return { status: 201, body: { id: body.organizationId, name: body.organizationName, status: "declared" } };
 }
 
 async function toIdentityHost(req, res) {
@@ -128,7 +147,7 @@ createServer((req, res) => {
         res.writeHead(400).end();
         return;
       }
-      ({ available, delayMs, identityAvailable, person, tokenSeconds } = state);
+      ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused } = state);
       res.writeHead(204).end();
     });
     return;
@@ -139,6 +158,22 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && req.url === "/__stub/api-requests") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(apiRequests));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/__stub/foundings") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(foundings));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/__stub/secrets") {
+    const secrets = { issued: identityHost.issued, accounts: Object.keys(PEOPLE).map(accountOf) };
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(secrets));
+    return;
+  }
+  if (req.method === "POST" && req.url === "/api/v1/organizations") {
+    foundingAnswer(req).then(
+      ({ status, body }) => res.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body)),
+      () => res.writeHead(400).end(),
+    );
     return;
   }
   // A page's data whose connection is lost on the way.

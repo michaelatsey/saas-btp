@@ -82,10 +82,10 @@ async function refreshed(
     if (refreshToken === undefined) return "ended";
 
     const scope = target === "identity" ? "identity" : undefined;
-    let answer: Grant | GrantFailure = await tokens.refresh(refreshToken, scope);
-    // The identity host may have rotated the token before its answer was lost: within its 30 s, the
-    // same token still serves. Never past the lease, when it could end the session.
-    if (isLost(answer) && store.holdsLease(session.id, holder)) answer = await tokens.refresh(refreshToken, scope);
+    const { answer } = await askedAgainWhenLost(
+      () => tokens.refresh(refreshToken, scope),
+      () => store.holdsLease(session.id, holder),
+    );
 
     if ("failure" in answer) {
       if (answer.failure === "refused") {
@@ -110,8 +110,103 @@ async function refreshed(
   }
 }
 
-function isLost(answer: Grant | GrantFailure): boolean {
-  return "failure" in answer && answer.failure === "lost";
+/** How long a founding waits for the lease (ADR-ARCH-090 point 6). */
+const FOUNDING_WAIT_MS = 5000;
+
+/**
+ * The session with the token this very call obtained, and when, on the monotonic clock, the refresh that
+ * was answered was sent. `unavailable`: why there is none, in fixed words for the log.
+ */
+export type FoundingRefresh = { session: Session; askedAt: number } | "ended" | { unavailable: string };
+
+export type FoundingRefreshDependencies = Pick<RefreshDependencies, "store" | "tokens"> & {
+  /** The process's monotonic clock, in milliseconds. */
+  monotonic: () => number;
+  /** Whether what the token is for can still be sent: asked under the lease, before each refresh. */
+  stillWanted: () => boolean;
+};
+
+/**
+ * The founding's own rule (ADR-ARCH-090 point 6): always a refresh for the API, whatever token the session
+ * holds, and never a token that another request obtained, since its age would not be known. The new tokens
+ * are written while the lease lives or not at all, and nothing falls back to an older one.
+ */
+export async function refreshForFounding(session: Session, deps: FoundingRefreshDependencies): Promise<FoundingRefresh> {
+  const { store, monotonic } = deps;
+  const tokens = deps.tokens();
+  const holder = randomUUID();
+  const waitUntil = monotonic() + FOUNDING_WAIT_MS;
+  const endedOr = (unavailable: string): FoundingRefresh => (store.read(session.id) ? { unavailable } : "ended");
+  const left = () => waitUntil - monotonic();
+  let obtained = false;
+  try {
+    while (!obtained) {
+      if (left() <= 0) return endedOr("the session's lease was not obtained in time");
+      // The store's own wait for the file's lock counts too.
+      obtained = store.acquireLease(session.id, holder, LEASE_MS, left());
+      if (obtained) break;
+      if (!store.read(session.id)) return "ended";
+      await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_MS, Math.max(0, left()))));
+    }
+    // One that comes too late starts no refresh.
+    if (left() <= 0) return endedOr("the session's lease was not obtained in time");
+    if (!deps.stillWanted()) return { unavailable: "the request arrived too long ago" };
+
+    // Read under the lease: the previous holder rotated the refresh token.
+    const current = store.read(session.id);
+    const refreshToken = current?.data.refreshToken;
+    if (!current || refreshToken === undefined) return "ended";
+
+    const { answer, askedAt } = await askedAgainWhenLost(
+      () => tokens.refresh(refreshToken),
+      () => deps.stillWanted() && store.holdsLease(session.id, holder),
+      monotonic,
+    );
+    if ("failure" in answer) {
+      if (answer.failure !== "refused") return { unavailable: "the refresh failed" };
+      let deleted = true;
+      try {
+        deleted = twice(() => store.deleteHeld(session.id, holder));
+      } catch {
+        // Over all the same: its next refresh is refused too.
+        console.error("Founding: the session, refused by the identity host, could not be deleted.");
+      }
+      return deleted ? "ended" : endedOr("the session's lease was lost");
+    }
+
+    const data = { ...current.data, api: answer.accessToken, refreshToken: answer.refreshToken ?? refreshToken };
+    let written: boolean;
+    try {
+      written = twice(() => store.completeLiveRefresh(session.id, holder, data));
+    } catch {
+      return { unavailable: "the new tokens could not be written" };
+    }
+    return written ? { session: { ...current, data }, askedAt } : endedOr("the session's lease was lost");
+  } finally {
+    // As above: changes nothing once the lease is given back or taken over, and never fails the request.
+    try {
+      if (obtained) store.releaseLease(session.id, holder);
+    } catch {}
+  }
+}
+
+/**
+ * A refresh, sent once more when its answer is lost, and when the one that was answered was sent. The
+ * identity host may have rotated the token before its answer was lost: within its 30 s, the same token still
+ * serves. Only while `mayAskAgain`: never past the lease, when it could end the session.
+ */
+async function askedAgainWhenLost(
+  ask: () => Promise<Grant | GrantFailure>,
+  mayAskAgain: () => boolean,
+  monotonic: () => number = () => performance.now(),
+): Promise<{ answer: Grant | GrantFailure; askedAt: number }> {
+  let askedAt = monotonic();
+  let answer = await ask();
+  if ("failure" in answer && answer.failure === "lost" && mayAskAgain()) {
+    askedAt = monotonic();
+    answer = await ask();
+  }
+  return { answer, askedAt };
 }
 
 /** A write of the store, tried again once when it fails. */

@@ -62,7 +62,8 @@ pnpm --filter @saas-btp/web run test:e2e
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
   CSRF header and forwarding (`tests/server/session-store.test.ts`, `session-cookie.test.ts`,
   `csrf.test.ts`, `forward.test.ts`), its sign-in, its calls to the token endpoint and its refreshes
-  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`), and the browser's address, its proof
+  (`sign-in.test.ts`, `token-endpoint.test.ts`, `refresh.test.ts`), a founding's routes
+  (`founding.test.ts`), and the browser's address, its proof
   and the limit on sign-ins (`browser-address.test.ts`, `client-address-proof.test.ts`,
   `sign-in-starts.test.ts`). A test that calls a Route Handler needing the address runs it in
   `fromConnection` (`tests/support/connection.ts`).
@@ -211,7 +212,9 @@ CSRF header and forwarding are ADR-ARCH-064's.
   readable and writable by the previous release: additive only.
 - The browser holds only the session's identifier, in the cookie `__Host-Http-session`
   (`src/server/session/cookie.ts`). Never put a token, or anything from the session but its
-  identifier, in a cookie, a page or an answer.
+  identifier, in a cookie, a page or an answer. One exception (ADR-ARCH-090 point 2): a founding page holds
+  the `author`, a digest of the account's identifier, which `GET /bff/founding/author` answers. Never the
+  identifier itself.
 - Every request whose method is not GET, HEAD or OPTIONS carries `X-CSRF: 1`, or `src/proxy.ts`
   refuses it with a 403 before any route runs. A state-changing Route Handler checks it again
   (`csrfRefusal`, `src/server/bff/csrf.ts`). Server Functions and form actions send no such header,
@@ -223,7 +226,15 @@ CSRF header and forwarding are ADR-ARCH-064's.
   `Accept`. A body of 10 MiB or more is refused 413: past that size the proxy passes it on cut short.
   Its answer is JSON only, checked for the session's tokens; anything else is a 502.
 - The identity host's `sign-in` paths are refused (`REFUSED_IDENTITY_PATHS`): they carry no session, so
-  the host would count them under this server's address.
+  the host would count them under this server's address. So are the API's `POST organizations` and
+  `POST founding-references` (`REFUSED_API_POSTS`): a founding goes through its own routes only.
+- A founding is `POST /bff/founding` (`src/server/bff/founding.ts`, ADR-ARCH-090 point 6): the body, the
+  session, then the `author`, a 412 when it is not the session's. It always refreshes, by
+  `refreshForFounding`, and sends only the token that refresh gave: 5 s for the lease, 30 s since the
+  refresh was asked, 21 s since Node.js received the request
+  (`requestArrivedAt`, `src/server/browser-address.ts`), 10 s for the API. Past one of the first three, 503 and nothing
+  sent; the API's 401 is logged and answered 503. Never fall back to the token held, nor await anything
+  between the check of the time and the sending.
 - Every request to the identity host's `/api/v1` carries the browser's address in a signed proof,
   `X-SaasBtp-Client-Address` (`src/server/bff/client-address-proof.ts`, ADR-ARCH-086 decision 1); the host
   refuses a web session without it. `browserAddress()` (`src/server/browser-address.ts`) is the only way to
@@ -242,7 +253,8 @@ CSRF header and forwarding are ADR-ARCH-064's.
   cookie whose rows are gone it fails, whatever session the browser holds: it may be someone else's.
 - Every way to sign in is the component `SignInButton` (`src/features/access-platform/`), never a link
   to a page: without a connection it shows the text of BP-002's contract §7 and sends nothing.
-- A session's tokens are refreshed by `freshSession` (`src/server/bff/refresh.ts`) only, one refresh at
+- A session's tokens are refreshed by `freshSession` (`src/server/bff/refresh.ts`) only, but for a founding's
+  own rule, `refreshForFounding`, beside it: one refresh at
   a time per session, under a lease in the store that the two containers of a rolling update share.
   `scope=identity` gives the identity host's token, no scope the API's. Only a refused refresh
   (`invalid_grant`) ends the session, answered 401; any other failure keeps it, answered 503 once the

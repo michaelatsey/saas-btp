@@ -37,6 +37,10 @@ const TARGETS: ReadonlySet<string> = new Set<ForwardTarget>(["api", "identity"])
 // BFF's: they carry no session, so the host would count them under the BFF's address (ADR-ARCH-086).
 const REFUSED_IDENTITY_PATHS: readonly (readonly string[])[] = [["sign-in"]];
 
+// The API's operations of a founding, which goes through its own routes only (./founding.ts): the generic
+// forward would check neither its author nor its token's age (ADR-ARCH-090). Compared in the same way.
+const REFUSED_API_POSTS: readonly string[] = ["organizations", "founding-references"];
+
 const REQUEST_HEADERS = ["content-type", "accept"];
 // Next.js buffers a request's body for the proxy up to `proxyClientMaxBodySize`, 10 MiB by default,
 // and past it hands the Route Handler the first 10 MiB without an error (its proxyClientMaxBodySize
@@ -45,20 +49,30 @@ const REQUEST_HEADERS = ["content-type", "accept"];
 export const PROXY_BODY_LIMIT = 10 * 1024 * 1024;
 const JSON_TYPES = new Set(["application/json", "application/problem+json"]);
 
-function answer(status: number): Response {
+export function answer(status: number): Response {
   return new Response(null, { status, headers: { "cache-control": "no-store" } });
 }
 
 // ASP.NET Core compares route literals ignoring case, which maps letters by their upper case: `ſ`
 // (U+017F) matches `S` and `ı` (U+0131) matches `I`, although neither lowers to ASCII. A segment is
 // compared by its lower case and by its upper case.
+function sameLiteral(segment: string | undefined, literal: string): boolean {
+  return segment !== undefined && (segment.toLowerCase() === literal || segment.toUpperCase() === literal.toUpperCase());
+}
+
 function refusedIdentityPath(segments: readonly string[]): boolean {
-  return REFUSED_IDENTITY_PATHS.some((refused) =>
-    refused.every((part, index) => {
-      const segment = segments[index];
-      return segment !== undefined && (segment.toLowerCase() === part || segment.toUpperCase() === part.toUpperCase());
-    }),
-  );
+  return REFUSED_IDENTITY_PATHS.some((refused) => refused.every((part, index) => sameLiteral(segments[index], part)));
+}
+
+function refusedApiPost(method: string, segments: readonly string[]): boolean {
+  return method.toUpperCase() === "POST" && segments.length === 1 && REFUSED_API_POSTS.some((literal) => sameLiteral(segments[0], literal));
+}
+
+/** The request's whole body, or undefined when it may have been cut short (`PROXY_BODY_LIMIT`). */
+export async function wholeBody(request: NextRequest): Promise<ArrayBuffer | undefined> {
+  const body = await request.arrayBuffer();
+  const declared = request.headers.get("content-length");
+  return body.byteLength >= PROXY_BODY_LIMIT || (declared !== null && Number(declared) !== body.byteLength) ? undefined : body;
 }
 
 /**
@@ -133,7 +147,7 @@ function jsonTextHoldsToken(text: string, tokens: readonly string[]): boolean {
  * `Set-Cookie` included. The upstreams' `/api/v1` issues no token (the token endpoint is outside the
  * allowlist): this is a defence in depth (ADR-ARCH-064).
  */
-async function relay(upstream: Response, tokens: readonly string[]): Promise<Response> {
+export async function relay(upstream: Response, tokens: readonly string[]): Promise<Response> {
   const headers = new Headers({ "cache-control": "no-store" });
   const retryAfter = upstream.headers.get("retry-after");
   if (retryAfter !== null && /^\d{1,10}$/.test(retryAfter) && !holdsToken(retryAfter, tokens)) {
@@ -158,7 +172,7 @@ async function relay(upstream: Response, tokens: readonly string[]): Promise<Res
 }
 
 /** 500 for a setting refused, named in the log; 503 for any other fault. */
-function fault(error: unknown, what: string): Response {
+export function fault(error: unknown, what: string): Response {
   if (!(error instanceof ServerConfigError)) return answer(503);
   console.error(`${what}: ${error.message}`);
   return answer(500);
@@ -172,6 +186,7 @@ export async function forward(request: NextRequest, deps: ForwardDependencies): 
   if (!parsed) return answer(404);
   const { target, segments } = parsed;
   if (target === "identity" && refusedIdentityPath(segments)) return answer(404);
+  if (target === "api" && refusedApiPost(request.method, segments)) return answer(404);
   const url = destination(target, segments, new URL(request.url).search, deps.clients);
   if (!url) return answer(404);
 
@@ -219,9 +234,8 @@ export async function forward(request: NextRequest, deps: ForwardDependencies): 
   const method = request.method.toUpperCase();
   let body: ArrayBuffer | undefined;
   if (method !== "GET" && method !== "HEAD") {
-    body = await request.arrayBuffer();
-    const declared = request.headers.get("content-length");
-    if (body.byteLength >= PROXY_BODY_LIMIT || (declared !== null && Number(declared) !== body.byteLength)) return answer(413);
+    body = await wholeBody(request);
+    if (!body) return answer(413);
   }
 
   // Last, since the proof is short-lived and the body's arrival takes its own time.

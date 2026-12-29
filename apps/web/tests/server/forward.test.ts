@@ -114,7 +114,7 @@ describe("a forward", () => {
     const { calls, fetchImpl } = upstream(() => json({ id: "o1" }, { status: 201 }));
     const body = JSON.stringify({ name: "Chantier Nord" });
     const response = await forward(
-      request("/bff/api/organizations", { method: "POST", headers: { "content-type": "application/json" }, body }),
+      request("/bff/api/workspaces", { method: "POST", headers: { "content-type": "application/json" }, body }),
       deps(fetchImpl),
     );
     expect(response.status).toBe(201);
@@ -190,7 +190,7 @@ describe("the CSRF header, held again by the handler", () => {
   it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses a %s without it and forwards nothing", async (method) => {
     const { calls, fetchImpl } = upstream(() => json({}));
     const response = await forward(
-      new NextRequest("https://web.example.test/bff/api/organizations", { method, body: method === "DELETE" ? undefined : "{}" }),
+      new NextRequest("https://web.example.test/bff/api/workspaces", { method, body: method === "DELETE" ? undefined : "{}" }),
       deps(fetchImpl),
     );
     await expectNothingForwarded(response, calls, 403);
@@ -204,12 +204,12 @@ describe("a request body the proxy may have cut short", () => {
   it("is refused 413 when it reaches the proxy's buffer limit, and nothing is forwarded", async () => {
     const { calls, fetchImpl } = upstream(() => json({}));
     const body = "x".repeat(10 * 1024 * 1024);
-    await expectNothingForwarded(await forward(request("/bff/api/organizations", { method: "POST", body }), deps(fetchImpl)), calls, 413);
+    await expectNothingForwarded(await forward(request("/bff/api/workspaces", { method: "POST", body }), deps(fetchImpl)), calls, 413);
   });
 
   it("is refused 413 when it is shorter than its Content-Length, and nothing is forwarded", async () => {
     const { calls, fetchImpl } = upstream(() => json({}));
-    const truncated = request("/bff/api/organizations", { method: "POST", body: "{}" });
+    const truncated = request("/bff/api/workspaces", { method: "POST", body: "{}" });
     const lying = new NextRequest(truncated, { headers: { ...Object.fromEntries(truncated.headers), "content-length": "20" } });
     expect(lying.headers.get("content-length")).toBe("20");
     await expectNothingForwarded(await forward(lying, deps(fetchImpl)), calls, 413);
@@ -218,7 +218,7 @@ describe("a request body the proxy may have cut short", () => {
   it("is forwarded just under the limit", async () => {
     const { calls, fetchImpl } = upstream(() => json({}, { status: 201 }));
     const body = "x".repeat(10 * 1024 * 1024 - 1);
-    const response = await forward(request("/bff/api/organizations", { method: "POST", body }), deps(fetchImpl));
+    const response = await forward(request("/bff/api/workspaces", { method: "POST", body }), deps(fetchImpl));
     expect(response.status).toBe(201);
     expect((calls[0].init.body as ArrayBuffer).byteLength).toBe(body.length);
   });
@@ -353,6 +353,30 @@ describe("the requests of the identity host's sign-in pages", () => {
   });
 });
 
+// ADR-ARCH-090: a founding goes through its own routes only, with the author's check and a fresh token.
+describe("BP001_AC_18: the operations of a founding", () => {
+  it.each([
+    "/bff/api/organizations",
+    "/bff/api/Organizations",
+    "/bff/api/ORGANIZATIONS",
+    "/bff/api/organ%69zations",
+    "/bff/api/organ%C4%B1zation%C5%BF",
+    "/bff/api/organizations?x=1",
+    "/bff/api/founding-references",
+    "/bff/api/Founding-References",
+    "/bff/api/founding-reference%C5%BF",
+  ])("are refused by the generic forward: POST %s is a 404, nothing forwarded", async (path) => {
+    const { calls, fetchImpl } = upstream(() => json({}, { status: 201 }));
+    await expectNothingForwarded(await forward(request(path, { method: "POST", body: "{}" }), deps(fetchImpl)), calls, 404);
+  });
+
+  it("leave the reads of an organization forwarded", async () => {
+    const { calls, fetchImpl } = upstream(() => json({ id: "o1" }));
+    expect((await forward(request("/bff/api/organizations/o1"), deps(fetchImpl))).status).toBe(200);
+    expect(calls.map((call) => call.url)).toEqual([`${API}/api/v1/organizations/o1`]);
+  });
+});
+
 describe("the answer", () => {
   it("keeps the status and the JSON body, sets its own content type and no-store, and copies no other header", async () => {
     const { fetchImpl } = upstream(() =>
@@ -362,7 +386,7 @@ describe("the answer", () => {
         "application/problem+json",
       ),
     );
-    const response = await forward(request("/bff/api/organizations", { method: "POST", body: "{}" }), deps(fetchImpl));
+    const response = await forward(request("/bff/api/workspaces", { method: "POST", body: "{}" }), deps(fetchImpl));
     expect(response.status).toBe(422);
     expect(response.headers.get("content-type")).toBe("application/problem+json");
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -511,7 +535,7 @@ describe("the route handler", () => {
       );
       expect(unknown.status).toBe(401);
       const withoutHeader = await route.POST(
-        new NextRequest(`https://web.example.test/bff/api/organizations`, {
+        new NextRequest(`https://web.example.test/bff/api/workspaces`, {
           method: "POST",
           body: "{}",
           headers: { cookie: `__Host-Http-session=${created.id}` },
