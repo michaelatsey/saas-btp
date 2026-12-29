@@ -92,6 +92,28 @@ public sealed class SessionRecheckTests(AccessDatabase database) : IClassFixture
             "select id from access.founding_references where user_id = @id", ("id", person)));
     }
 
+    /// <summary>A 409 with <c>replacementId</c> records the next reference in a second unit of work: here the session ends before it.</summary>
+    [Fact]
+    public async Task ADR_ARCH_054_Decision4_A409WhoseSessionEndsBeforeTheNextReferenceIsRecordedIsAnswered401()
+    {
+        var (person, reference) = (Guid.NewGuid(), Guid.CreateVersion7());
+        await using (var before = await FoundingApi.StartAsync(database.Api))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await before.ReferenceAsync(person, reference)).Status);
+            Assert.Equal(HttpStatusCode.Created, (await before.FoundAsync(Guid.NewGuid(), reference, "Kouassi BTP", "Siège")).Status);
+        }
+
+        var rechecks = await CountedRechecksAsync();
+        await using var api = await FoundingApi.StartAsync(
+            database.Api, recheck: $"select nextval('{rechecks}') = 1 and @session is not null");
+
+        AssertEnded(api, await api.FoundAsync(person, reference, "Kouassi BTP", "Siège", Guid.CreateVersion7()));
+
+        Assert.Equal(2L, await database.CountAsSuperuserAsync($"select last_value from {rechecks}"));
+        Assert.Equal([reference], await database.IdentifiersAsSuperuserAsync(
+            "select id from access.founding_references where user_id = @id", ("id", person)));
+    }
+
     [Theory]
     [InlineData("workspaces")]
     [InlineData("organization")]
@@ -134,6 +156,8 @@ public sealed class SessionRecheckTests(AccessDatabase database) : IClassFixture
                  {
                      () => store.FoundAsync(request.Reference, request.OrganizationName, request.WorkspaceName, request.Founder, Token),
                      () => store.FindOwnedAsync(request.Reference, request.Founder, Token),
+                     () => store.FoundUnderTheirsAsync(request.Reference, request.OrganizationName, request.WorkspaceName, request.Founder, Token),
+                     () => store.FindOwnedOrGiveNextAsync(request.Reference, new OrganizationId(Guid.CreateVersion7()), request.Founder, Token),
                      () => references.GiveAsync(request.Reference, follows: null, request.Founder, Token),
                      () => references.IsTheirsAsync(request.Reference, request.Founder, Token),
                      () => queries.ListEnterableWorkspacesAsync(Token),

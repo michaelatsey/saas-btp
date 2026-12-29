@@ -262,6 +262,13 @@
           },
           "workspaceName": {
             "type": "string"
+          },
+          "replacementId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

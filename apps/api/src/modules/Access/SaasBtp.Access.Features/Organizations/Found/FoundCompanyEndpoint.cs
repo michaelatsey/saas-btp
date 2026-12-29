@@ -40,6 +40,7 @@ internal static partial class FoundCompanyEndpoint
         [FoundCompanyField.OrganizationId] = "The reference must be a UUIDv7.",
         [FoundCompanyField.OrganizationName] = "The company name must hold 1 to 200 characters.",
         [FoundCompanyField.WorkspaceName] = "The first workspace name must hold 1 to 200 characters.",
+        [FoundCompanyField.ReplacementId] = "The replacement must be a UUIDv7 other than the reference.",
     };
 
     private const string ContactMustBeConfirmed = "The contact must be confirmed.";
@@ -95,7 +96,8 @@ internal static partial class FoundCompanyEndpoint
             // Resolved here, so that a host without the module's persistence answers this 500 too.
             var handler = context.RequestServices.GetRequiredService<FoundCompanyHandler>();
             var outcome = await handler.HandleAsync(
-                request.OrganizationId!.Value, request.OrganizationName, request.WorkspaceName, cancellationToken).ConfigureAwait(false);
+                request.OrganizationId!.Value, request.OrganizationName, request.WorkspaceName, request.ReplacementId, cancellationToken)
+                .ConfigureAwait(false);
 
             switch (outcome)
             {
@@ -153,7 +155,8 @@ internal static partial class FoundCompanyEndpoint
 
     /// <summary>
     /// The body, or why it cannot be read or bound (contract.md §2, 400): not JSON, not a JSON object,
-    /// a property of the wrong type, or an <c>organizationId</c> that is not a UUID, absent included.
+    /// a property of the wrong type, an <c>organizationId</c> that is not a UUID, absent included, or a
+    /// <c>replacementId</c> that is neither absent, null nor a UUID.
     /// </summary>
     private static async Task<(ReceivedFoundCompanyRequest? Request, string Unreadable)> ReadAsync(HttpContext context, CancellationToken cancellationToken)
     {

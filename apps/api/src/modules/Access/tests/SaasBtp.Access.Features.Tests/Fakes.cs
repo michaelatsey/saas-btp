@@ -3,6 +3,7 @@ using SaasBtp.Access.Domain.FoundingReferences;
 using SaasBtp.Access.Domain.Organizations;
 using SaasBtp.Access.Domain.Profiles;
 using SaasBtp.Access.Domain.Workspaces;
+using SaasBtp.Access.Features.Organizations.Found;
 using SaasBtp.Access.Features.Ports;
 
 namespace SaasBtp.Access.Features.Tests;
@@ -29,6 +30,10 @@ internal sealed class FakeFoundingStore : IFoundingStore
     private readonly List<(OrganizationId Reference, OrganizationName OrganizationName, WorkspaceName WorkspaceName, UserId Founder)> _calls = [];
 
     private readonly List<(OrganizationId Reference, UserId Owner)> _ownedReads = [];
+
+    private readonly List<(OrganizationId Reference, OrganizationName OrganizationName, WorkspaceName WorkspaceName, UserId Founder)> _callsUnderTheirs = [];
+
+    private readonly List<(OrganizationId Reference, OrganizationId Replacement, UserId Owner)> _nextGiven = [];
 
     public IReadOnlyList<(OrganizationId Reference, OrganizationName OrganizationName, WorkspaceName WorkspaceName, UserId Founder)> Calls => _calls;
 
@@ -70,6 +75,42 @@ internal sealed class FakeFoundingStore : IFoundingStore
         _ownedReads.Add((reference, owner));
         return ReadFailure is not null ? Task.FromException<Organization?>(ReadFailure) : Task.FromResult(Owned);
     }
+
+    /// <summary>The foundings asked for under a reference that must be the founder's; <see cref="Calls"/> does not hold them.</summary>
+    public IReadOnlyList<(OrganizationId Reference, OrganizationName OrganizationName, WorkspaceName WorkspaceName, UserId Founder)> CallsUnderTheirs => _callsUnderTheirs;
+
+    /// <summary>The next references asked for, in order.</summary>
+    public IReadOnlyList<(OrganizationId Reference, OrganizationId Replacement, UserId Owner)> NextGiven => _nextGiven;
+
+    /// <summary>What a founding under a reference that must be the founder's comes to.</summary>
+    public FoundingAttempt? AttemptUnderTheirs { get; init; }
+
+    public Task<FoundingAttempt> FoundUnderTheirsAsync(
+        OrganizationId reference,
+        OrganizationName organizationName,
+        WorkspaceName workspaceName,
+        UserId founder,
+        CancellationToken cancellationToken = default)
+    {
+        _callsUnderTheirs.Add((reference, organizationName, workspaceName, founder));
+        return Task.FromResult(AttemptUnderTheirs ?? new FoundingAttempt.Founded(
+            CompanyFounding.Found(reference, organizationName, workspaceName, founder, founderProfile: null, TimeProvider.System)));
+    }
+
+    public Task<Organization?> FindOwnedOrGiveNextAsync(
+        OrganizationId reference, OrganizationId replacement, UserId owner, CancellationToken cancellationToken = default)
+    {
+        _nextGiven.Add((reference, replacement, owner));
+        return ReadFailure is not null ? Task.FromException<Organization?>(ReadFailure) : Task.FromResult(Owned);
+    }
+}
+
+/// <summary>The founding as a client that sends no <c>replacementId</c> asks for it.</summary>
+internal static class FoundCompanyHandlerExtensions
+{
+    public static Task<FoundCompanyOutcome> HandleAsync(
+        this FoundCompanyHandler handler, Guid reference, string? organizationName, string? workspaceName, CancellationToken cancellationToken) =>
+        handler.HandleAsync(reference, organizationName, workspaceName, replacementId: null, cancellationToken);
 }
 
 /// <summary>The founding references' port: it records every call, and gives an account's first reference unless the test says otherwise.</summary>

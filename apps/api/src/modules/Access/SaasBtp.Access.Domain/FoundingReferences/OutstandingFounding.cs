@@ -77,6 +77,32 @@ public static class OutstandingFounding
             : null;
     }
 
+    /// <summary>
+    /// The reference to record after <paramref name="inUse"/>, under which someone else's organization exists (contract.md §3):
+    /// <paramref name="replacement"/> at the rank just after it, unless that rank exists.
+    /// </summary>
+    /// <param name="user">The person.</param>
+    /// <param name="recorded">Every reference given to them.</param>
+    /// <param name="inUse">The reference in use, one of theirs.</param>
+    /// <param name="replacement">The reference to record: a UUIDv7, refused otherwise.</param>
+    /// <param name="clock">The injected clock.</param>
+    /// <returns>The reference to record, or null when the next rank already has one.</returns>
+    /// <exception cref="ArgumentException"><paramref name="inUse"/> is not one of theirs, or the replacement is not a UUIDv7.</exception>
+    public static FoundingReference? GiveNext(
+        UserId user, IReadOnlyCollection<FoundingReference> recorded, OrganizationId inUse, OrganizationId replacement, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        var previous = recorded.SingleOrDefault(reference => reference.Id == inUse)
+            ?? throw new ArgumentException("The reference in use must be one of the account's.", nameof(inUse));
+
+        var nextRank = previous.Rank + 1;
+        return recorded.Any(reference => reference.Rank == nextRank)
+            ? null
+            : FoundingReference.Give(replacement, user, nextRank, clock);
+    }
+
     private static GivenReference Answer(
         FoundingReference reference, bool isNew, IReadOnlyCollection<FoundingReference> recorded, IReadOnlyCollection<Organization> owned) =>
         new(

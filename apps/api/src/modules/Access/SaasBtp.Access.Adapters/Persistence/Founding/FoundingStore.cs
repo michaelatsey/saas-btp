@@ -1,6 +1,8 @@
 using MicroKit.Persistence.Abstractions;
 using MicroKit.Persistence.EntityFrameworkCore;
+using SaasBtp.Access.Adapters.Persistence.FoundingReferences;
 using SaasBtp.Access.Domain.Founding;
+using SaasBtp.Access.Domain.FoundingReferences;
 using SaasBtp.Access.Domain.Memberships;
 using SaasBtp.Access.Domain.Organizations;
 using SaasBtp.Access.Domain.Ownerships;
@@ -56,6 +58,11 @@ namespace SaasBtp.Access.Adapters.Persistence.Founding;
 /// organization's primary key is a reference in use too; a second profile conflict is thrown.
 /// </para>
 /// <para>
+/// A founding sent with a replacement (contract.md §2 and §3) first reads, in the same unit of work, that the reference is
+/// the founder's; the retried attempt reads it again. Its next reference is recorded by
+/// <see cref="FindOwnedOrGiveNextAsync"/>, in the new transaction that reads the ownership, never in the one that rolled back.
+/// </para>
+/// <para>
 /// The caller founds for the signed-in person, who is also the unit of work's subject (BP001-R2).
 /// </para>
 /// </remarks>
@@ -67,6 +74,7 @@ internal sealed class FoundingStore(
     IMembershipRepository memberships,
     IWorkspaceAccessRepository accesses,
     IWorkspaceRepository workspaces,
+    IFoundingReferenceRepository references,
     TimeProvider clock) : IFoundingStore
 {
     /// <summary>The organization's primary key (<c>0001__access__create_tables.sql</c>): the reference in use.</summary>
@@ -92,22 +100,55 @@ internal sealed class FoundingStore(
     /// rolled back and nothing was committed.
     /// </exception>
     /// <exception cref="SessionEndedException">The founder's session has ended: nothing was committed.</exception>
-    public async Task<FoundingAttempt> FoundAsync(
+    public Task<FoundingAttempt> FoundAsync(
         OrganizationId reference,
         OrganizationName organizationName,
         WorkspaceName workspaceName,
         UserId founder,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AttemptAsync(
+            async ct => new FoundingAttempt.Founded(
+                await FoundInTransactionAsync(reference, organizationName, workspaceName, founder, ct).ConfigureAwait(false)),
+            cancellationToken);
+
+    /// <exception cref="PersistenceException">A database failure other than the reference in use, as for <see cref="FoundAsync"/>.</exception>
+    /// <exception cref="SessionEndedException">The founder's session has ended: nothing was committed.</exception>
+    public Task<FoundingAttempt> FoundUnderTheirsAsync(
+        OrganizationId reference,
+        OrganizationName organizationName,
+        WorkspaceName workspaceName,
+        UserId founder,
+        CancellationToken cancellationToken = default) =>
+        AttemptAsync(
+            async ct =>
+            {
+                var recorded = await references.ListOfAsync(founder, ct).ConfigureAwait(false);
+                if (!recorded.Any(own => own.Id == reference))
+                {
+                    // The same reads whatever exists under the reference: only an organization of theirs changes the answer.
+                    return await organizations.FindCurrentlyOwnedByAsync(reference, founder, ct).ConfigureAwait(false) is { } owned
+                        ? new FoundingAttempt.AlreadyOwned(owned)
+                        : new FoundingAttempt.ReferenceNotTheirs();
+                }
+
+                return new FoundingAttempt.Founded(
+                    await FoundInTransactionAsync(reference, organizationName, workspaceName, founder, ct).ConfigureAwait(false));
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="found"/> as one unit of work, once more after a conflict on the profile, and classifies the
+    /// reference in use.
+    /// </summary>
+    private async Task<FoundingAttempt> AttemptAsync(
+        Func<CancellationToken, Task<FoundingAttempt>> found, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                var founded = await unitOfWork.ExecuteAsync(
-                    static (state, ct) => state.Founding.FoundInTransactionAsync(state.Reference, state.OrganizationName, state.WorkspaceName, state.Founder, ct),
-                    (Founding: this, Reference: reference, OrganizationName: organizationName, WorkspaceName: workspaceName, Founder: founder),
-                    cancellationToken).OrSessionEnded().ConfigureAwait(false);
-                return new FoundingAttempt.Founded(founded);
+                return await unitOfWork.ExecuteAsync(static (found, ct) => found(ct), found, cancellationToken)
+                    .OrSessionEnded().ConfigureAwait(false);
             }
             catch (PersistenceException failure) when (IsUniqueViolation(failure, OrganizationKey))
             {
@@ -133,6 +174,28 @@ internal sealed class FoundingStore(
             (Organizations: organizations, Reference: reference, Owner: owner),
             cancellationToken).OrSessionEnded();
 
+    /// <exception cref="PersistenceException">A database failure other than the references' two unique keys: nothing was recorded.</exception>
+    /// <exception cref="SessionEndedException">The owner's session has ended: nothing was recorded.</exception>
+    public async Task<Organization?> FindOwnedOrGiveNextAsync(
+        OrganizationId reference, OrganizationId replacement, UserId owner, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await unitOfWork.ExecuteAsync(
+                static (state, ct) => state.Founding.FindOwnedOrGiveNextInTransactionAsync(state.Reference, state.Replacement, state.Owner, ct),
+                (Founding: this, Reference: reference, Replacement: replacement, Owner: owner),
+                cancellationToken).OrSessionEnded().ConfigureAwait(false);
+        }
+        catch (PersistenceException failure) when (
+            IsUniqueViolation(failure, FoundingReferenceConfiguration.PrimaryKey)
+            || IsUniqueViolation(failure, FoundingReferenceConfiguration.RankKey))
+        {
+            // The person owns nothing under the reference, as read before the insert. Another transaction recorded the next rank
+            // first, or the replacement is already another reference: nothing is recorded, and the reference stays in use.
+            return null;
+        }
+    }
+
     /// <summary>Whether <paramref name="failure"/> comes from a unique violation (23505) of <paramref name="constraint"/>.</summary>
     internal static bool IsUniqueViolation(PersistenceException failure, string constraint)
     {
@@ -145,6 +208,24 @@ internal sealed class FoundingStore(
         }
 
         return false;
+    }
+
+    private async Task<Organization?> FindOwnedOrGiveNextInTransactionAsync(
+        OrganizationId reference, OrganizationId replacement, UserId owner, CancellationToken cancellationToken)
+    {
+        if (await organizations.FindCurrentlyOwnedByAsync(reference, owner, cancellationToken).ConfigureAwait(false) is { } owned)
+        {
+            return owned;
+        }
+
+        var recorded = await references.ListOfAsync(owner, cancellationToken).ConfigureAwait(false);
+        if (OutstandingFounding.GiveNext(owner, recorded, reference, replacement, clock) is { } next)
+        {
+            await references.AddAsync(next, cancellationToken).ConfigureAwait(false);
+            await unitOfWork.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return null;
     }
 
     private async Task<FoundedCompany> FoundInTransactionAsync(
