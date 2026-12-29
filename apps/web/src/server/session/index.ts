@@ -12,14 +12,15 @@ export type { Session, SessionData, SessionStore } from "./store";
 // old and the new container of a rolling update each open their own on the same file.
 let store: { path: string; store: SessionStore } | undefined;
 
-export function sessionStore(): SessionStore {
+/** `waitMs`: what is left to wait for the other container's lock, when this call is the one that opens the store. */
+export function sessionStore(waitMs?: () => number): SessionStore {
   const path = readServerConfig().sessionDatabasePath;
   if (store?.path !== path) {
     // Forget the former store before opening the new one: an open that fails leaves none behind,
     // and the next call tries again.
     closeSessionStore();
     mkdirSync(dirname(path), { recursive: true });
-    store = { path, store: openSessionStore(path) };
+    store = { path, store: openSessionStore(path, { waitMs }) };
   }
   return store.store;
 }

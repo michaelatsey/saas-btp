@@ -240,6 +240,42 @@ describe("a session's refresh lease", () => {
     expect(store.acquireLease(id, "a", 1000, 50)).toBe(true);
   });
 
+  // Every wait of a founding's route takes what is left of its time (ADR-ARCH-090 point 6).
+  it("is written, given back and read, and its session deleted, without waiting longer than asked", () => {
+    let now = 1_700_000_000_000;
+    const store = open(() => now);
+    const { id } = store.create(data);
+    const over = store.create(data);
+    store.acquireLease(id, "a", SESSION_LIFETIME_MS * 2);
+    const other = new DatabaseSync(file);
+    other.exec("begin immediate");
+    const waited = (ask: () => unknown) => {
+      const from = performance.now();
+      expect(ask).toThrow("locked");
+      return performance.now() - from;
+    };
+    /** The shortest of three: the machine can only make a wait longer. */
+    const shortest = (ask: () => unknown) => Math.min(waited(ask), waited(ask), waited(ask));
+    for (const [wait, most] of [[50, 100], [0, 30], [-1, 30]]) {
+      expect(shortest(() => store.completeLiveRefresh(id, "a", data, wait))).toBeLessThan(most);
+      expect(shortest(() => store.deleteHeld(id, "a", wait))).toBeLessThan(most);
+      expect(shortest(() => store.releaseLease(id, "a", wait))).toBeLessThan(most);
+    }
+    // A read waits for no writer.
+    expect(store.holdsLease(id, "a", 0)).toBe(true);
+    expect(store.read(id, 0)?.data).toEqual(data);
+    expect(waited(() => store.releaseLease(id, "a"))).toBeGreaterThan(BUSY_TIMEOUT_MS / 2);
+    // One that finds an expired session deletes it, so it waits.
+    now += SESSION_LIFETIME_MS;
+    expect(shortest(() => store.read(over.id, 0))).toBeLessThan(30);
+    const asked = shortest(() => store.read(over.id, 50));
+    expect(asked).toBeGreaterThan(30);
+    expect(asked).toBeLessThan(100);
+    expect(waited(() => store.read(over.id))).toBeGreaterThan(BUSY_TIMEOUT_MS / 2);
+    other.close();
+    expect(store.read(over.id, 50)).toBeUndefined();
+  });
+
   // A founding's write (ADR-ARCH-090 point 6): never under a lease that is over, even when nobody took it.
   it("lets a founding write its tokens only while it lives, taken over or not", () => {
     let now = 1_700_000_000_000;
@@ -268,6 +304,28 @@ describe("a session's refresh lease", () => {
     expect(store.acquireLease("A".repeat(43), "a", 1000)).toBe(false);
     now += SESSION_LIFETIME_MS;
     expect(store.acquireLease(id, "a", 1000)).toBe(false);
+  });
+});
+
+describe("opening the store", () => {
+  it("waits for the other container's lock no longer than what is left, asked again at each statement, then as before", () => {
+    const other = new DatabaseSync(file);
+    other.exec("pragma journal_mode = wal; begin immediate");
+    const from = performance.now();
+    expect(() => openSessionStore(file, { waitMs: () => 50 })).toThrow("locked");
+    expect(performance.now() - from).toBeLessThan(BUSY_TIMEOUT_MS / 2);
+    other.exec("commit");
+
+    const left = vi.fn(() => 50);
+    const store = openSessionStore(file, { waitMs: left });
+    opened.push(store);
+    expect(left.mock.calls.length).toBeGreaterThan(5);
+    const { id } = store.create(data);
+    other.exec("begin immediate");
+    const write = performance.now();
+    expect(() => store.update(id, data)).toThrow("locked");
+    expect(performance.now() - write).toBeGreaterThan(BUSY_TIMEOUT_MS / 2);
+    other.close();
   });
 });
 

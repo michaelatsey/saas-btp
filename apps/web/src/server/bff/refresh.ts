@@ -122,51 +122,57 @@ export type FoundingRefresh = { session: Session; askedAt: number } | "ended" | 
 export type FoundingRefreshDependencies = Pick<RefreshDependencies, "store" | "tokens"> & {
   /** The process's monotonic clock, in milliseconds. */
   monotonic: () => number;
-  /** Whether what the token is for can still be sent: asked under the lease, before each refresh. */
+  /** Whether what the token is for can still be sent: asked before each try for the lease, and last before each refresh. */
   stillWanted: () => boolean;
+  /** How long the store may be waited for now, within what is left to the request: asked again before each of its calls. */
+  storeWaitMs: () => number;
 };
 
 /**
  * The founding's own rule (ADR-ARCH-090 point 6): always a refresh for the API, whatever token the session
  * holds, and never a token that another request obtained, since its age would not be known. The new tokens
- * are written while the lease lives or not at all, and nothing falls back to an older one.
+ * are written while the lease lives or not at all, and nothing falls back to an older one. They are written even
+ * when it is too late to send anything: the identity host has rotated the refresh token.
  */
 export async function refreshForFounding(session: Session, deps: FoundingRefreshDependencies): Promise<FoundingRefresh> {
-  const { store, monotonic } = deps;
+  const { store, monotonic, stillWanted, storeWaitMs } = deps;
   const tokens = deps.tokens();
   const holder = randomUUID();
   const waitUntil = monotonic() + FOUNDING_WAIT_MS;
-  const endedOr = (unavailable: string): FoundingRefresh => (store.read(session.id) ? { unavailable } : "ended");
+  const endedOr = (unavailable: string): FoundingRefresh => (store.read(session.id, storeWaitMs()) ? { unavailable } : "ended");
+  const tooOld: FoundingRefresh = { unavailable: "the request arrived too long ago" };
   const left = () => waitUntil - monotonic();
   let obtained = false;
   try {
     while (!obtained) {
       if (left() <= 0) return endedOr("the session's lease was not obtained in time");
+      if (!stillWanted()) return tooOld;
       // The store's own wait for the file's lock counts too.
-      obtained = store.acquireLease(session.id, holder, LEASE_MS, left());
+      obtained = store.acquireLease(session.id, holder, LEASE_MS, Math.min(left(), storeWaitMs()));
       if (obtained) break;
-      if (!store.read(session.id)) return "ended";
+      if (!store.read(session.id, storeWaitMs())) return "ended";
       await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_MS, Math.max(0, left()))));
     }
     // One that comes too late starts no refresh.
     if (left() <= 0) return endedOr("the session's lease was not obtained in time");
-    if (!deps.stillWanted()) return { unavailable: "the request arrived too long ago" };
 
     // Read under the lease: the previous holder rotated the refresh token.
-    const current = store.read(session.id);
+    const current = store.read(session.id, storeWaitMs());
     const refreshToken = current?.data.refreshToken;
     if (!current || refreshToken === undefined) return "ended";
 
+    // Last, since the read can wait: a refresh that begins in time leaves some for the write of its tokens.
+    if (!stillWanted()) return tooOld;
     const { answer, askedAt } = await askedAgainWhenLost(
       () => tokens.refresh(refreshToken),
-      () => deps.stillWanted() && store.holdsLease(session.id, holder),
+      () => store.holdsLease(session.id, holder, storeWaitMs()) && stillWanted(),
       monotonic,
     );
     if ("failure" in answer) {
       if (answer.failure !== "refused") return { unavailable: "the refresh failed" };
       let deleted = true;
       try {
-        deleted = twice(() => store.deleteHeld(session.id, holder));
+        deleted = twice(() => store.deleteHeld(session.id, holder, storeWaitMs()));
       } catch {
         // Over all the same: its next refresh is refused too.
         console.error("Founding: the session, refused by the identity host, could not be deleted.");
@@ -177,7 +183,7 @@ export async function refreshForFounding(session: Session, deps: FoundingRefresh
     const data = { ...current.data, api: answer.accessToken, refreshToken: answer.refreshToken ?? refreshToken };
     let written: boolean;
     try {
-      written = twice(() => store.completeLiveRefresh(session.id, holder, data));
+      written = twice(() => store.completeLiveRefresh(session.id, holder, data, storeWaitMs()));
     } catch {
       return { unavailable: "the new tokens could not be written" };
     }
@@ -185,7 +191,7 @@ export async function refreshForFounding(session: Session, deps: FoundingRefresh
   } finally {
     // As above: changes nothing once the lease is given back or taken over, and never fails the request.
     try {
-      if (obtained) store.releaseLease(session.id, holder);
+      if (obtained) store.releaseLease(session.id, holder, storeWaitMs());
     } catch {}
   }
 }
