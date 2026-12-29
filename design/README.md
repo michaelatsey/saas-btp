@@ -84,13 +84,21 @@ A person who has a company works in the layout of shadcn/ui's `dashboard-01`, us
 mark (ADR-ARCH-093): `apps/web/src/components/app-sidebar.tsx`, `site-header.tsx` and `ui/sidebar.tsx`. Its sizes are
 shadcn's and are written in no other place.
 
-- **The menu** (`Sidebar`, `icon`, `inset`): the company at the top, as the team switcher of `sidebar-07`, without a menu while
-  a person has one company; the groups; « Paramètres » at the bottom; « Votre compte » last. « Sécurité » unfolds as in
-  `sidebar-07`. On a phone the menu is a sheet.
-- **The menu folded** shows the mark, the entries' icons, each with its tooltip, and the account's icon. « Sécurité » is shown as
+- **The menu** (`Sidebar`, `icon`, `inset`): at the top the mark and « Rocelis », alone on their line, as the first line of
+  `dashboard-01`; under it the company's place; the groups; « Votre compte » last. « Sécurité » unfolds as in `sidebar-07`. On a
+  phone the menu is a sheet.
+- **The company's place** is the team switcher of `sidebar-07`: the company's initials in the square, its name, and a menu that
+  holds « Mes entreprises » and no name. Without one company to name (several, none read), it says « Mes entreprises » and the
+  square has that entry's icon. While the name of one company is read again, on a change of page or a return to the tab, its
+  place is kept empty and the initials give way to the icon. The menu's item has a focus ring.
+- **What concerns the company** is in « Organisation »: « Informations », « Membres et équipes », « Rôles », « Réglages ». **What
+  concerns the person** is in « Votre compte »: « Mon profil », « Compte et sécurité », « Préférences », then the appearance and
+  the session's two actions.
+- **The menu folded** shows the mark, the company's initials, the entries' icons and the account's icon, each but the mark with its
+  tooltip; the one of the initials is « Mes entreprises ». « Sécurité » is shown as
   current for the pages under it, and a press on it opens the menu and unfolds it.
 - **The colours of the menu**: `sidebar` has the value of `muted` in light and of `card` in dark, so that the page stands out from
-  the menu; `sidebar-accent`, behind the current entry, has the value of `border`. On its filled square the mark has one colour.
+  the menu; `sidebar-accent`, behind the current entry, has the value of `border`.
 - **The site header**: the button that folds the menu, or opens it on a phone, then the page's title. On « Vue d'ensemble » only,
   « Nouveau chantier » is on the right; under 23rem its icon alone, with the same accessible name.
 - **A page**: one sentence that says what it is for, then its content. What the account's actions answered, and the

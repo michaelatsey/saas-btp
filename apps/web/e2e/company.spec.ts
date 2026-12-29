@@ -1,6 +1,6 @@
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { accountButton, apiStatus, axeDefects, choose, closeMenu, expectCompany, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, apiStatus, axeDefects, choose, closeMenu, companyButton, companyInitials, expectCompany, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, interactive, itemFocusDefects } from "./rules";
 import { test } from "./test";
 
@@ -60,14 +60,14 @@ type Screen = {
   message?: string;
   /** The statement's sentence, on a computer: never an invitation for whoever may have a company (BP001-AC-26). */
   sentence?: string;
-  /** The product's layout: its menu, with the company's name there, and then the workspace's when it differs. */
-  product?: { company?: string[] };
+  /** The product's layout: its menu, with the company's name there, then the workspace's when it differs, and its initials. */
+  product?: { company: string[]; initials: string } | { company?: undefined };
   /** What the account's menu holds; without it, the header holds the product alone. */
   menu?: { connected: boolean; items: string[] };
   sessionsAway?: boolean;
 };
 const ACCOUNT = ["Votre compte"];
-const PAGES = ["Mon profil", "Compte et sécurité", "Mes entreprises", "Préférences de notification", "Langue"];
+const PAGES = ["Mon profil", "Compte et sécurité", "Préférences"];
 const ACTIONS = ["Se déconnecter", "Déconnecter mes autres appareils"];
 const CONNECTED = { connected: true, items: ACTIONS };
 
@@ -107,9 +107,9 @@ const screens: Screen[] = [
     primary: ["Réessayer"],
     others: ACCOUNT,
   },
-  { name: "company", product: { company: [COMPANY, "Chantier Nord"] }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
-  { name: "company-same-name", product: { company: ["Kouassi BTP"] }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
-  { name: "company-not-read", product: { company: ["Chantier Nord"] }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-same-name", product: { company: ["Kouassi BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
   {
     name: "several", product: {},
     open: (page) => signInAs(page, "several"),
@@ -184,6 +184,9 @@ for (const { name: size, viewport } of VIEWPORTS) {
             // No name stays there without one to show; a workspace named as its company is said once.
             await openMenu(page);
             await expect(menuCompany(page).locator("p")).toHaveText(screen.product.company ?? []);
+            await expect(companyInitials(page)).toHaveText(screen.product.company ? [screen.product.initials] : []);
+            if (!screen.product.company) await expect(companyButton(page)).toHaveText("Mes entreprises");
+            await expect(page.locator("[data-side-menu]").getByText("Rocelis", { exact: true })).toBeVisible();
             await closeMenu(page);
           }
           const primary = page.locator('[data-slot="button"].bg-primary');

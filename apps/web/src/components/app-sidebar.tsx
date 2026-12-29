@@ -28,7 +28,7 @@ import { Mark } from "./mark";
 import { isFold, type MenuEntry, type MenuFold, shownMenu } from "./menu-entries";
 import { WHILE_INSIDE_MENU } from "./outside-menu";
 
-// The composition of shadcn/ui's `dashboard-01` (header, groups, second group at the bottom, account) and, for the
+// The composition of shadcn/ui's `dashboard-01` (header, groups, account) and, for the
 // company, what unfolds and the menu folded to its icons, of its `sidebar-07` (ADR-ARCH-093), filled from the menu's
 // one list.
 
@@ -108,7 +108,7 @@ function Fold({ fold: { label, Icon, entries }, path, unfolded, onUnfold }: { fo
 
 type Parts = {
   path: string;
-  /** The company's name, once it may be shown. */
+  /** The company's place, under the product's name. */
   company: ReactNode;
   account: ReactNode;
   /** Whether « Sécurité » is unfolded, kept above the menu, which a phone takes away when it closes. */
@@ -117,24 +117,21 @@ type Parts = {
 };
 
 export function AppSidebar({ path, company, account, unfolded, onUnfold }: Parts) {
-  const { groups, secondary } = shownMenu();
+  const { groups } = shownMenu();
   return (
     <Sidebar collapsible="icon" variant="inset" className={WHILE_INSIDE_MENU}>
       <nav aria-label="Menu principal" data-side-menu="" className="flex min-h-0 flex-1 flex-col">
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              {/* The team switcher of `sidebar-07`, which opens nothing while a person cannot change company: it takes no press. */}
-              <SidebarMenuButton size="lg" className="pointer-events-none" render={<div />}>
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <Mark plain />
-                </div>
-                {/* In the place of the company's name when there is none to show, or several. */}
-                <span className="truncate font-medium [&:has(~[data-kept-place])]:hidden">{PRODUCT_NAME}</span>
-                {company}
+              {/* As `dashboard-01` draws its first line, but no link: it takes no press. */}
+              <SidebarMenuButton className="pointer-events-none data-[slot=sidebar-menu-button]:p-1.5!" render={<div />}>
+                <Mark className="size-5!" />
+                <span className="text-base font-semibold">{PRODUCT_NAME}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          {company}
         </SidebarHeader>
         <SidebarContent>
           {groups.map(({ title, items }, index) => (
@@ -154,15 +151,6 @@ export function AppSidebar({ path, company, account, unfolded, onUnfold }: Parts
               </SidebarGroupContent>
             </SidebarGroup>
           ))}
-          <SidebarGroup className="mt-auto">
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {secondary.map((entry) => (
-                  <Entry key={entry.path} entry={entry} path={path} />
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>{account}</SidebarFooter>
       </nav>

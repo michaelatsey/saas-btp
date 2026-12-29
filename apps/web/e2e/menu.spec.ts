@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 
 import { entriesOf, MENU, type MenuEntry, shownMenu } from "../src/components/menu-entries";
-import { accountButton, axeDefects, choose, closeMenu, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, axeDefects, choose, closeMenu, companyButton, companyInitials, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openCompany, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, itemFocusDefects, settled, targetSizes } from "./rules";
 import { fromEdge, test } from "./test";
 
@@ -44,10 +44,12 @@ async function signIn(page: Page, person = "one") {
   await page.waitForLoadState("networkidle");
 }
 
-/** Opens an entry as a person does: from the menu, unfolded if need be, or from the account's. */
+/** Opens an entry as a person does: from the menu, unfolded if need be, or from the account's or the company's. */
 async function press(page: Page, { path, label }: Pick<MenuEntry, "path" | "label">) {
   if (MENU.account.some((entry) => entry.path === path)) {
     await (await openAccount(page)).getByRole("menuitem", { name: label, exact: true }).click();
+  } else if (MENU.company.some((entry) => entry.path === path)) {
+    await (await openCompany(page)).getByRole("menuitem", { name: label, exact: true }).click();
   } else {
     await openMenu(page);
     if (!(await link(page, label).isVisible())) await fold(page).click();
@@ -65,10 +67,10 @@ async function meetsTheRules(page: Page) {
   await page.setViewportSize({ width, height });
 }
 
-/** The texts of the side menu that a person can see, whole or in part. */
+/** The texts of the side menu that a person can see, whole or in part, but the company's initials, which are drawn as an icon is. */
 const seenInMenu = (page: Page) =>
   nav(page).evaluate((menu) =>
-    Array.from(menu.querySelectorAll<HTMLElement>("*"))
+    Array.from(menu.querySelectorAll<HTMLElement>("*:not([data-company-initials])"))
       .filter((el) => Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
       .filter((el) => {
         const { left, right } = el.getBoundingClientRect();
@@ -89,7 +91,7 @@ for (const { size, viewport } of VIEWPORTS) {
       { name: "home", person: "one", path: "/", unfolded: false },
       { name: "several", person: "several", path: "/", unfolded: false },
       { name: "not-ready", person: "one", path: "/constats", unfolded: true },
-      { name: "settings", person: "one", path: "/parametres", unfolded: false },
+      { name: "settings", person: "one", path: "/reglages", unfolded: false },
       { name: "companies", person: "several", path: "/mes-entreprises", unfolded: false },
       { name: "long-name", person: "long-name", path: "/", unfolded: false },
       // Whole there, where the menu ends them by an ellipsis.
@@ -126,7 +128,8 @@ for (const { size, viewport } of VIEWPORTS) {
         const still = await frozen(page, reading);
         await expect(still.locator(reading)).toBeVisible();
         if (open || size === "desktop") await expect(link(still, "Chantiers")).toBeVisible();
-        await expect(still.locator("[data-menu-company]")).toHaveCount(0);
+        await expect(still.locator("[data-menu-company], [data-company-initials]")).toHaveCount(0);
+        if (open || size === "desktop") await expect(companyButton(still)).toHaveText("Mes entreprises");
         await shot(still, testInfo.project.name, open ? "reading-open" : "reading");
         await meetsTheRules(still);
         await still.close();
@@ -138,7 +141,8 @@ for (const { size, viewport } of VIEWPORTS) {
       await expect(title(page)).toHaveText(HOME);
       await openMenu(page);
       await expect(link(page, "Chantiers")).toBeVisible();
-      await expect(page.locator("[data-menu-company]")).toHaveCount(0);
+      await expect(page.locator("[data-menu-company], [data-company-initials]")).toHaveCount(0);
+      await expect(companyButton(page)).toHaveText("Mes entreprises");
       await shot(page, testInfo.project.name, "unreadable");
       if (size === "desktop") {
         // The service's state is at the top of the content, under the site header and above what the page says.
@@ -162,7 +166,7 @@ for (const { size, viewport } of VIEWPORTS) {
         await expect(page).toHaveTitle(one.path === "/" ? "Rocelis" : `${one.label} - Rocelis`);
         const main = page.getByRole("main");
         await expect(main.getByText("En préparation", { exact: true }).filter({ visible: true })).toHaveCount(one.state === "coming" ? 1 : 0);
-        for (const line of [...(one.path === "/" ? [] : [one.sentence!]), ...(one.lines ?? []), ...(one.groups ?? []).flatMap((group) => [group.title, ...group.lines])]) {
+        for (const line of [...(one.path === "/" ? [] : [one.sentence!]), ...(one.lines ?? [])]) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
         // Nothing there to press that would do nothing.
@@ -171,11 +175,11 @@ for (const { size, viewport } of VIEWPORTS) {
         await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
         const current = page.locator('[data-side-menu] [aria-current="page"]');
-        const inAccount = menu.account.includes(one);
+        const opener = menu.account.includes(one) ? openAccount : menu.company.includes(one) ? openCompany : undefined;
         await openMenu(page);
-        await expect(current).toHaveText(inAccount ? [] : [one.label]);
-        if (inAccount) {
-          await expect((await openAccount(page)).locator('[aria-current="page"]')).toHaveText([one.label]);
+        await expect(current).toHaveText(opener ? [] : [one.label]);
+        if (opener) {
+          await expect((await opener(page)).locator('[aria-current="page"]')).toHaveText([one.label]);
           await page.keyboard.press("Escape");
           await expect(page.getByRole("menu")).toHaveCount(0);
         }
@@ -185,6 +189,46 @@ for (const { size, viewport } of VIEWPORTS) {
       await page.getByRole("banner").getByRole("link", { name: menu.create.label }).click();
       await expect(page).toHaveURL(menu.create.path);
       await expect(title(page)).toHaveText("Chantiers");
+    });
+
+    test("the company's place opens « Mes entreprises » by the keyboard, and its menu meets the rules", async ({ page }, testInfo) => {
+      await signIn(page);
+      await openMenu(page);
+      await expect(companyInitials(page)).toHaveText("ET");
+      await expect(nav(page).getByRole("button", { name: "Entreprise Entreprise de test Chantier Nord", exact: true })).toHaveCount(1);
+      // The product's line, then the company's, each alone on its own.
+      const [product, company] = await Promise.all([nav(page).getByText("Rocelis", { exact: true }).boundingBox(), companyButton(page).boundingBox()]);
+      expect(company!.y).toBeGreaterThanOrEqual(product!.y + product!.height);
+      await companyButton(page).focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await expect(companyButton(page)).toBeFocused();
+      const place = await focusIndicatorRatio(companyButton(page));
+      expect(place.ratio, place.detail).toBeGreaterThanOrEqual(3);
+      await page.keyboard.press("Enter");
+      const menu = page.locator('[role="menu"][data-open]');
+      await expect(menu).toBeVisible();
+      await expect(menu).toHaveText("Mes entreprises");
+      await page.keyboard.press("Home");
+      const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
+      await expect(item).toBeFocused();
+      await settled(page);
+      await shot(page, testInfo.project.name, "company-place");
+      const { ratio, detail } = await focusIndicatorRatio(item);
+      expect(ratio, detail).toBeGreaterThanOrEqual(3);
+      expect(await itemFocusDefects(item)).toEqual([]);
+      expect(await ruleDefects(page)).toEqual([]);
+      expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(companyButton(page)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(item).toBeVisible();
+      await page.keyboard.press("Home");
+      await expect(item).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(title(page)).toHaveText("Mes entreprises");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
     });
 
     test("a page of the menu opened by its address is that of the person who opens it", async ({ page }) => {
@@ -268,16 +312,22 @@ for (const { size, viewport } of VIEWPORTS) {
         expect(await targetSizes(page)).toEqual([]);
         await openAccount(page);
         expect(await targetSizes(page)).toEqual([]);
-        await page.getByRole("menuitem", { name: "Langue" }).tap();
-        await expect(title(page)).toHaveText("Langue");
+        await page.getByRole("menuitem", { name: "Préférences" }).tap();
+        await expect(title(page)).toHaveText("Préférences");
+        await openMenu(page);
+        await companyButton(page).tap();
+        await expect(page.getByRole("menuitem", { name: "Mes entreprises" })).toBeVisible();
+        expect(await targetSizes(page)).toEqual([]);
+        await page.getByRole("menuitem", { name: "Mes entreprises" }).tap();
+        await expect(title(page)).toHaveText("Mes entreprises");
       });
     });
 
-    for (const [person, heading] of [
+    for (const [opener, open, item] of [["account", openAccount, "Mon profil"], ["company", openCompany, "Mes entreprises"]] as const) for (const [person, heading] of [
       ["none", "Vous n'avez pas encore d'entreprise sur Rocelis."],
       ["ended-meanwhile", "Connexion"],
     ]) {
-      test(`a menu opened during the first read leaves with the layout: ${person}`, async ({ page }) => {
+      test(`a menu opened during the first read leaves with the layout: the ${opener}'s, ${person}`, async ({ page }) => {
         // One read, or two one after the other, within the 5s the server gives them.
         await setStub({ person, delayMs: person === "none" ? 4000 : 2000 });
         await page.goto("/");
@@ -285,7 +335,7 @@ for (const { size, viewport } of VIEWPORTS) {
         await expect(state(page, "signed-in")).toContainText("Lecture en cours");
         await openMenu(page);
         // The product's menu, open before the read ends.
-        await expect((await openAccount(page)).getByRole("menuitem", { name: "Mon profil" })).toBeVisible();
+        await expect((await open(page)).getByRole("menuitem", { name: item })).toBeVisible();
         await expect(title(page)).toHaveText(heading, { timeout: 10_000 });
         await expect(page.getByRole("menu")).toHaveCount(0);
         await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -422,6 +472,20 @@ test("the layout has the measures of shadcn/ui's dashboard-01", async ({ page })
   await expect(current).toHaveCSS("font-weight", "500");
   expect((await current.locator("svg").boundingBox())!.width).toBe(16);
 
+  // The product's line as there, and the company's place as in sidebar-07.
+  expect(await box("[data-side-menu] [data-mark]")).toEqual({ x: 22, y: 22, width: 20, height: 20 });
+  expect((await box("[data-company-place]")).height).toBe(48);
+  // Its third bar in the brand's colour, the others in the text's.
+  const fills = await page.locator("[data-side-menu] [data-mark]").evaluate((mark) => {
+    const probe = mark.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "rect"));
+    const fillOf = (element: Element) => getComputedStyle(element).fill;
+    const wanted = ["currentColor", "currentColor", "var(--brand)"].map((fill) => ((probe.style.fill = fill), fillOf(probe)));
+    probe.remove();
+    return { drawn: Array.from(mark.querySelectorAll("rect"), fillOf), wanted };
+  });
+  expect(fills.drawn).toEqual(fills.wanted);
+  expect(fills.wanted[2]).not.toBe(fills.wanted[0]);
+
   // Folded: 48px and its margins, and the page takes the room.
   await menuButton(page).click();
   await settled(page);
@@ -432,11 +496,13 @@ test("the layout has the measures of shadcn/ui's dashboard-01", async ({ page })
 
   // The entries alone scroll, in a low window; the menu stays while the page scrolls.
   await page.setViewportSize({ width: 1280, height: 420 });
-  await link(page, "Paramètres").scrollIntoViewIfNeeded();
+  await link(page, "Réglages").scrollIntoViewIfNeeded();
   await expect(menuCompany(page)).toBeInViewport({ ratio: 1 });
   await expect(accountButton(page)).toBeInViewport({ ratio: 1 });
-  await link(page, "Paramètres").click();
-  await expect(title(page)).toHaveText("Paramètres");
+  await link(page, "Réglages").click();
+  await expect(title(page)).toHaveText("Réglages");
+  // Lower than that page.
+  await page.setViewportSize({ width: 1280, height: 280 });
   await page.mouse.move(900, 200);
   await page.mouse.wheel(0, 200);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
@@ -473,12 +539,14 @@ test.describe("folded to its icons", () => {
     await page.mouse.move(700, 500);
     await settled(page);
   };
-  const ICONS = shownMenu().groups.flatMap(({ items }) => items.map(({ label }) => label)).concat(shownMenu().secondary.map(({ label }) => label), "Votre compte");
-  const icon = (page: Page, label: string) => nav(page).getByRole("link", { name: label, exact: true }).or(nav(page).getByRole("button", { name: label, exact: true }));
+  const PLACE = "Mes entreprises";
+  const ICONS = [PLACE, ...shownMenu().groups.flatMap(({ items }) => items.map(({ label }) => label)), "Votre compte"];
+  const icon = (page: Page, label: string) => label === PLACE ? companyButton(page) : nav(page).getByRole("link", { name: label, exact: true }).or(nav(page).getByRole("button", { name: label, exact: true }));
 
   for (const [name, person, path, current] of [
     ["home", "one", "/", HOME],
     ["long-name", "long-name", "/", HOME],
+    ["wide-initials", "wide-initials", "/", HOME],
     ["not-ready", "one", "/constats", "Sécurité"],
     ["last-of-a-group", "several", "/documents", "Documents"],
   ]) {
@@ -490,6 +558,14 @@ test.describe("folded to its icons", () => {
       await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-${name}.png` });
       expect(await seenInMenu(page)).toEqual([]);
       await expect(nav(page).locator("[data-mark]")).toBeInViewport({ ratio: 1 });
+      await expect(companyInitials(page)).toHaveText(person === "several" ? [] : [{ one: "ET", "long-name": "SC", "wide-initials": "WF" }[person]!]);
+      // Whole in their square, which cuts what is wider.
+      for (const initials of await companyInitials(page).all()) {
+        const [text, square] = await initials.evaluate((element) => [element, element.parentElement!].map((one) => one.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+        expect(text.left).toBeGreaterThanOrEqual(square.left);
+        expect(text.right).toBeLessThanOrEqual(square.right);
+      }
+      await expect(person === "several" ? companyButton(page).locator("svg").first() : companyInitials(page)).toBeInViewport({ ratio: 1 });
       await expect(accountButton(page).locator("svg").first()).toBeInViewport({ ratio: 1 });
       // One entry alone is marked, for the eye and for a screen reader.
       await expect(nav(page).locator("[aria-current]")).toHaveCount(1);
@@ -530,6 +606,18 @@ test.describe("folded to its icons", () => {
       const { ratio, detail } = await focusIndicatorRatio(icon(page, label));
       expect(ratio, `${label}: ${detail}`).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  test("the company's place opens « Mes entreprises »", async ({ page }, testInfo) => {
+    await signIn(page);
+    await foldMenu(page);
+    const menu = await openCompany(page);
+    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-company.png` });
+    expect(await ruleDefects(page)).toEqual([]);
+    expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+    await menu.getByRole("menuitem", { name: "Mes entreprises" }).click();
+    await expect(title(page)).toHaveText("Mes entreprises");
+    await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);
   });
 
   test("« Sécurité » opens the menu on its entries, by a press and by the keyboard", async ({ page }) => {
@@ -588,7 +676,7 @@ test.describe("folded to its icons", () => {
       await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);
       await settled(page);
       expect(await targetSizes(page)).toEqual([]);
-      for (const label of ["Mes tâches", "Documents", "Rapports", "Équipes"]) {
+      for (const label of ["Mes tâches", "Documents", "Rapports", "Membres et équipes"]) {
         await icon(page, label).tap();
         await expect(title(page)).toHaveText(label);
       }
@@ -615,6 +703,13 @@ test("the appearance is chosen in the account's menu, and kept on the device wit
   await (await openAccount(page)).getByRole("menuitemradio", { name: "Comme l'appareil" }).click();
   await expect.poll(scheme).toBe(device);
   expect(await cookies()).toEqual(before);
+});
+
+test("an address that left the menu is not found", async ({ page }) => {
+  await signIn(page);
+  for (const path of ["/equipes", "/parametres", "/langue", "/preferences-de-notification"]) {
+    expect((await page.request.get(path)).status(), path).toBe(404);
+  }
 });
 
 async function withTouch(browser: Browser, options: Parameters<Browser["newContext"]>[0], run: (page: Page) => Promise<void>) {
