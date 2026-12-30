@@ -957,14 +957,14 @@ describe("BP001_AC_25: the opening of a founding", () => {
     const session = await signedIn(web.store);
     // A first page is read before a late commit; another page then goes on to the next reference, twice.
     const { reference: one } = (await answered(await web.open(session))) as { reference: string };
-    references.commit("amina", one, "Kouassi BTP");
+    references.commit("amina", one, "Kouadio BTP");
     const { reference: two } = (await answered(await web.open(session, { shown: [one] }))) as { reference: string };
     references.commit("amina", two, "Yao Bâtiment");
     const { reference: three } = (await answered(await web.open(session, { shown: [two, one] }))) as { reference: string };
     expect(new Set([one, two, three]).size).toBe(3);
 
-    expect(await answered(await web.open(session))).toEqual({ organizations: [company(two, "Yao Bâtiment"), company(one, "Kouassi BTP")] });
-    expect(await answered(await web.open(session, { shown: [two] }))).toEqual({ organizations: [company(one, "Kouassi BTP")] });
+    expect(await answered(await web.open(session))).toEqual({ organizations: [company(two, "Yao Bâtiment"), company(one, "Kouadio BTP")] });
+    expect(await answered(await web.open(session, { shown: [two] }))).toEqual({ organizations: [company(one, "Kouadio BTP")] });
     // Shown both, in any letter case: the unused reference, still the same.
     expect(await answered(await web.open(session, { shown: [one.toUpperCase(), two] }))).toMatchObject({ reference: three });
   });
@@ -973,8 +973,8 @@ describe("BP001_AC_25: the opening of a founding", () => {
     const web = container();
     const session = await signedIn(web.store);
     const { reference } = (await answered(await web.open(session))) as { reference: string };
-    references.commit("amina", reference, "Kouassi BTP");
-    expect(await answered(await web.open(session))).toEqual({ organizations: [company(reference, "Kouassi BTP")] });
+    references.commit("amina", reference, "Kouadio BTP");
+    expect(await answered(await web.open(session))).toEqual({ organizations: [company(reference, "Kouadio BTP")] });
     sent.length = 0;
     const next = await answered(await web.open(session, { shown: [reference] }));
     expect(next).toEqual({ reference: expect.stringMatching(UUID_V7), author: await web.authorOf(session) });
@@ -987,7 +987,7 @@ describe("BP001_AC_25: the opening of a founding", () => {
     const web = container();
     const session = await signedIn(web.store);
     references.give("amina", { proposedId: REFERENCE });
-    references.commit("amina", REFERENCE, "Kouassi BTP");
+    references.commit("amina", REFERENCE, "Kouadio BTP");
     api = (call, caller) => {
       if (call.body.follows) {
         references.give(caller, { proposedId: OTHER, follows: REFERENCE });
@@ -1004,7 +1004,7 @@ describe("BP001_AC_25: the opening of a founding", () => {
     references.give("amina", { proposedId: REFERENCE });
     // Nothing recorded after it: the same reference, whose founding is still outstanding.
     expect(await answered(await web.open(session, { follows: REFERENCE }))).toMatchObject({ reference: REFERENCE });
-    references.commit("amina", REFERENCE, "Kouassi BTP");
+    references.commit("amina", REFERENCE, "Kouadio BTP");
     references.give("amina", { proposedId: OTHER, follows: REFERENCE });
     references.commit("amina", OTHER, "Yao Bâtiment");
     references.give("amina", { proposedId: THIRD, follows: OTHER });
@@ -1030,13 +1030,13 @@ describe("BP001_AC_25: the opening of a founding", () => {
     ["a reference that is no UUIDv7", json({ ...valid, id: "01890a5d-ac96-474b-bcce-b302099a8057" })],
     ["no reference", json({ ...valid, id: undefined })],
     ["no organization, neither one nor null", json({ ...valid, organization: undefined })],
-    ["a company under another reference", json({ ...valid, organization: company(THIRD, "Kouassi BTP") })],
+    ["a company under another reference", json({ ...valid, organization: company(THIRD, "Kouadio BTP") })],
     ["no earlier companies, not even an empty list", json({ ...valid, previousOrganizations: undefined })],
     ["earlier companies that are no list", json({ ...valid, previousOrganizations: {} })],
     ["an earlier company without a name", json({ ...valid, previousOrganizations: [{ id: THIRD, status: "declared" }] })],
-    ["an earlier company of an unknown status", json({ ...valid, previousOrganizations: [{ ...company(THIRD, "Kouassi BTP"), status: "closed" }] })],
-    ["its own reference as an earlier company, shown already", json({ ...valid, previousOrganizations: [company(OTHER.toUpperCase(), "Kouassi BTP")] })],
-    ["the same earlier company twice, shown already", json({ ...valid, id: THIRD, previousOrganizations: [company(OTHER, "Kouassi BTP"), company(OTHER.toUpperCase(), "Yao Bâtiment")] })],
+    ["an earlier company of an unknown status", json({ ...valid, previousOrganizations: [{ ...company(THIRD, "Kouadio BTP"), status: "closed" }] })],
+    ["its own reference as an earlier company, shown already", json({ ...valid, previousOrganizations: [company(OTHER.toUpperCase(), "Kouadio BTP")] })],
+    ["the same earlier company twice, shown already", json({ ...valid, id: THIRD, previousOrganizations: [company(OTHER, "Kouadio BTP"), company(OTHER.toUpperCase(), "Yao Bâtiment")] })],
     ["the token", (call) => Response.json({ ...valid, previousOrganizations: [company(THIRD, call.token)] })],
     ["the account's identifier", json({ ...valid, previousOrganizations: [company(THIRD, accountOf("amina"))] })],
   ];
@@ -1052,7 +1052,7 @@ describe("BP001_AC_25: the opening of a founding", () => {
   it.each(failures)("gives no reference when the second call is answered %s", async (_, failure) => {
     const web = container();
     const session = await signedIn(web.store);
-    api = (call) => (call.body.follows ? failure(call) : Response.json({ ...valid, id: REFERENCE, organization: company(REFERENCE, "Kouassi BTP") }));
+    api = (call) => (call.body.follows ? failure(call) : Response.json({ ...valid, id: REFERENCE, organization: company(REFERENCE, "Kouadio BTP") }));
     await expectNoAnswer(await web.open(session, { shown: [REFERENCE, OTHER] }), 502);
     expect(sent).toHaveLength(2);
   });
@@ -1060,7 +1060,7 @@ describe("BP001_AC_25: the opening of a founding", () => {
   it("ends when the API answers the same company again and again", async () => {
     const web = container();
     const session = await signedIn(web.store);
-    api = json({ ...valid, id: REFERENCE, organization: company(REFERENCE, "Kouassi BTP") });
+    api = json({ ...valid, id: REFERENCE, organization: company(REFERENCE, "Kouadio BTP") });
     await expectNoAnswer(await web.open(session, { shown: [REFERENCE] }), 502);
     expect(sent).toHaveLength(2);
   });
@@ -1068,18 +1068,18 @@ describe("BP001_AC_25: the opening of a founding", () => {
   it("gives no reference under which it has just been told of a company", async () => {
     const web = container();
     const session = await signedIn(web.store);
-    api = ({ body }) => Response.json({ ...valid, id: REFERENCE, organization: body.follows ? null : company(REFERENCE, "Kouassi BTP") });
+    api = ({ body }) => Response.json({ ...valid, id: REFERENCE, organization: body.follows ? null : company(REFERENCE, "Kouadio BTP") });
     await expectNoAnswer(await web.open(session, { shown: [REFERENCE] }), 502);
     expect(sent).toHaveLength(2);
   });
 
   it.each([
     ["unused", null],
-    ["with its company", company(REFERENCE, "Kouassi BTP")],
+    ["with its company", company(REFERENCE, "Kouadio BTP")],
   ])("gives no reference when the second call answers an earlier company of the first, %s", async (_, organization) => {
     const web = container();
     const session = await signedIn(web.store);
-    const first = { id: OTHER, organization: company(OTHER, "Yao Bâtiment"), previousOrganizations: [company(REFERENCE, "Kouassi BTP")] };
+    const first = { id: OTHER, organization: company(OTHER, "Yao Bâtiment"), previousOrganizations: [company(REFERENCE, "Kouadio BTP")] };
     // A third call would be given a reference: the second answer must end the opening.
     api = ({ body }) => Response.json(body.follows === undefined ? first : body.follows === OTHER ? { ...valid, id: REFERENCE, organization } : { ...valid, id: THIRD });
     await expectNoAnswer(await web.open(session, { shown: [REFERENCE, OTHER] }), 502);
@@ -1176,9 +1176,9 @@ describe("BP001_AC_24: the read of a founding's outcome", () => {
     const web = container();
     const session = await signedIn(web.store);
     await expectNoAnswer(await web.read(session, REFERENCE), 404);
-    references.commit("amina", REFERENCE, "Kouassi BTP");
-    expect(await answered(await web.read(session, REFERENCE))).toEqual(company(REFERENCE, "Kouassi BTP"));
-    expect(await answered(await web.read(session, REFERENCE.toUpperCase()))).toEqual(company(REFERENCE, "Kouassi BTP"));
+    references.commit("amina", REFERENCE, "Kouadio BTP");
+    expect(await answered(await web.read(session, REFERENCE))).toEqual(company(REFERENCE, "Kouadio BTP"));
+    expect(await answered(await web.read(session, REFERENCE.toUpperCase()))).toEqual(company(REFERENCE, "Kouadio BTP"));
     api = () => new Response(null, { status: 503 });
     await expectNoAnswer(await web.read(session, REFERENCE), 502);
     expect(sent.map(({ url, init }) => [init.method, url, init.body])).toEqual(Array(4).fill(["GET", `${API}/api/v1/organizations/${REFERENCE}`, undefined]));
@@ -1191,7 +1191,7 @@ describe("BP001_AC_24: the read of a founding's outcome", () => {
     ["no answer", () => Promise.reject(new TypeError("fetch failed"))],
     ["a 200 without a body", () => new Response(null)],
     ["a 204", () => new Response(null, { status: 204 })],
-    ["another company", () => Response.json(company(OTHER, "Kouassi BTP"))],
+    ["another company", () => Response.json(company(OTHER, "Kouadio BTP"))],
     ["a company without a name", () => Response.json({ id: REFERENCE, status: "declared" })],
     ["a company named by the token", ({ token }) => Response.json(company(REFERENCE, token))],
   ])("could not be read when the API gives %s", async (_, failure) => {
@@ -1264,14 +1264,14 @@ describe("BP001_AC_18: the account's identifier, in any letter case, in place of
     const nothing = { organization: null, previousOrganizations: [] };
     for (const value of [
       { ...nothing, id },
-      { ...nothing, id, organization: company(id, "Kouassi BTP") },
-      { ...nothing, id: OTHER, previousOrganizations: [company(id, "Kouassi BTP")] },
+      { ...nothing, id, organization: company(id, "Kouadio BTP") },
+      { ...nothing, id: OTHER, previousOrganizations: [company(id, "Kouadio BTP")] },
       { ...nothing, id: OTHER, previousOrganizations: [company(THIRD, `Chez ${id}`)] },
     ]) {
       answering(value);
       await expectWithheld(await web.open(held));
     }
-    answering(company(id, "Kouassi BTP"));
+    answering(company(id, "Kouadio BTP"));
     await expectWithheld(await web.read(held, id));
     answering(company(REFERENCE, id));
     await expectWithheld(await web.read(held, REFERENCE));

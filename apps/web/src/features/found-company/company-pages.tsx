@@ -1,13 +1,9 @@
 "use client";
 
-import Link from "next/link";
-
 import { useReadAgain } from "@/components/fresh-names";
 import { KeptPlace } from "@/components/kept-place";
-import { MENU } from "@/components/menu-entries";
 import { ShownText } from "@/components/shown-text";
 import { StatusBadge } from "@/components/status-badge";
-import { buttonVariants } from "@/components/ui/button";
 import type { Workspace } from "@/server/data/found-company";
 
 import { useWorkspaces } from "./workspaces-context";
@@ -59,19 +55,10 @@ export function HomeContent({ path }: { path: string }) {
 /** What a company's first page holds while it has no site. No name is in it: the founding page shows it too (`./seen-product.tsx`). */
 export function NoSite() {
   return (
-    <>
-      <div className="flex max-w-xl flex-col gap-1">
-        <p className="font-semibold">Aucun chantier pour le moment.</p>
-        <p>Vos chantiers et vos contrôles sécurité s&apos;afficheront ici.</p>
-      </div>
-      {/* A link with the look of `Button`, as in the site header. */}
-      <div>
-        <Link href={MENU.example.path} prefetch={false} data-slot="button" className={buttonVariants({ variant: "outline" })}>
-          <MENU.example.Icon aria-hidden="true" data-icon="inline-start" />
-          {MENU.example.label}
-        </Link>
-      </div>
-    </>
+    <div className="flex max-w-xl flex-col gap-1">
+      <p className="font-semibold">Aucun chantier pour le moment.</p>
+      <p>Vos chantiers et vos contrôles sécurité s&apos;afficheront ici.</p>
+    </div>
   );
 }
 

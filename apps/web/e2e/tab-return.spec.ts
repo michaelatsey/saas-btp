@@ -9,7 +9,7 @@ import { fromEdge, test } from "./test";
 const WEB = "http://127.0.0.1:3100";
 const STUB = "http://127.0.0.1:4010";
 const FIRST = ["Entreprise de test", "Chantier Nord"];
-const SECOND = "Kouassi BTP";
+const SECOND = "Kouadio BTP";
 const NO_COMPANY = "Vous n'avez pas encore d'entreprise sur Rocelis.";
 
 const VIEWPORTS = [
@@ -228,7 +228,7 @@ for (const { size, viewport } of VIEWPORTS) {
       const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
       expect(await held(page)).toContain("initials: ET");
-      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprisesVoir un exemple");
+      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprises");
       const { open: release, opened } = gate();
       const reads = await readsOf(page, () => opened.then(() => "real" as const));
       expect(await comeBack(page, "focus")).toEqual([]);
@@ -239,7 +239,7 @@ for (const { size, viewport } of VIEWPORTS) {
       release();
       await expect(menuCompany(page)).toHaveText(SECOND);
       await expect(companyInitials(page)).toHaveText("KB");
-      await expect(menu).toHaveText("Mes entreprisesVoir un exemple");
+      await expect(menu).toHaveText("Mes entreprises");
       await expect(item).toBeFocused();
       await noneSeen(page);
     });

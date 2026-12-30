@@ -13,7 +13,7 @@ const CLOSED = "http://127.0.0.1:3103";
 const STUB = "http://127.0.0.1:4010";
 const PATH = "/creer-mon-entreprise";
 
-const COMPANY = "Kouassi BTP";
+const COMPANY = "Kouadio BTP";
 const WORKSPACE = "Siège Abidjan";
 const NAMES = [COMPANY, WORKSPACE];
 const FOUNDED = "Votre entreprise est créée sur Rocelis.";
@@ -213,13 +213,13 @@ test("BP001_AC_02_the_workspace_takes_the_company_name_until_it_is_changed", asy
   await openForm(page);
   const line = page.getByText("Vos chantiers seront rangés sous");
   await expect(line).toContainText("Vos chantiers seront rangés sous le nom de l'entreprise.");
-  await companyField(page).fill("Kouassi");
-  await expect(line).toContainText("Vos chantiers seront rangés sous Kouassi.");
+  await companyField(page).fill("Kouadio");
+  await expect(line).toContainText("Vos chantiers seront rangés sous Kouadio.");
 
   // Its own name, then the company's again: it follows it as before.
   await button(page, "Changer").click();
   await expect(workspaceField(page)).toBeFocused();
-  await expect(workspaceField(page)).toHaveValue("Kouassi");
+  await expect(workspaceField(page)).toHaveValue("Kouadio");
   await workspaceField(page).fill(WORKSPACE);
   await button(page, "Reprendre le nom de l'entreprise").click();
   await expect(button(page, "Changer")).toBeFocused();
@@ -506,12 +506,12 @@ test("a company founded before under another name is told as it is, without a co
   await foundElsewhere(context, "Yao Bâtiment");
   await create(page).click();
   await expect(title(page)).toHaveText(HAS_ONE);
-  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouassi BTP n'a pas été créée.")).toBeVisible();
+  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouadio BTP n'a pas été créée.")).toBeVisible();
   await expect(page.getByText(FOUNDED)).toHaveCount(0);
   await expect(companyField(page)).toHaveCount(0);
   // Still told to a person who looked elsewhere first.
   expect(await leaveAndReturn(page)).toEqual([[], []]);
-  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouassi BTP n'a pas été créée.")).toBeVisible();
+  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouadio BTP n'a pas été créée.")).toBeVisible();
   // With every other company that the account has by then.
   await foundByCall(page, "Travaux de la rive sud");
   await leaveAndReturn(page);
@@ -519,7 +519,7 @@ test("a company founded before under another name is told as it is, without a co
   await expect(links).toHaveCount(2);
   expect((await links.allTextContents()).sort()).toEqual(["Ouvrir Travaux de la rive sud", "Ouvrir Yao Bâtiment"]);
   for (const link of await links.all()) await expect(link).toHaveAttribute("href", "/");
-  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouassi BTP n'a pas été créée.")).toBeVisible();
+  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouadio BTP n'a pas été créée.")).toBeVisible();
   await expect(page.locator("main input")).toHaveCount(0);
   await links.filter({ hasText: "Yao Bâtiment" }).click();
   await expect(page).toHaveURL("/");
@@ -581,7 +581,7 @@ test("BP001_AC_25_two_pages_two_names_one_company_and_a_second_one_only_by_choic
   await foundElsewhere(context, "Yao Bâtiment");
   const before = (await foundings()).length;
   await create(page).click();
-  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouassi BTP n'a pas été créée.")).toBeVisible();
+  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouadio BTP n'a pas été créée.")).toBeVisible();
   await expect(ways(page)).toHaveText(["Ouvrir Yao Bâtiment"]);
   expect(await foundings()).toHaveLength(before + 1);
 
@@ -591,14 +591,14 @@ test("BP001_AC_25_two_pages_two_names_one_company_and_a_second_one_only_by_choic
   await expect(companyField(page)).toHaveValue("");
   await expect(title(page)).toBeFocused();
   expect(await foundings()).toHaveLength(before + 1);
-  await companyField(page).fill("Kouassi Maintenance");
+  await companyField(page).fill("Kouadio Maintenance");
   await create(page).click();
   await expect(page.getByText(FOUNDED)).toBeVisible();
   const [first, second] = (await foundings()).slice(before);
   expect(second.organizationId).not.toBe(first.organizationId);
   await page.goto(PATH);
   await expect(ways(page)).toHaveCount(2);
-  expect((await ways(page).allTextContents()).sort()).toEqual(["Ouvrir Kouassi Maintenance", "Ouvrir Yao Bâtiment"]);
+  expect((await ways(page).allTextContents()).sort()).toEqual(["Ouvrir Kouadio Maintenance", "Ouvrir Yao Bâtiment"]);
 });
 
 test("BP001_AC_25_a_name_that_differs_by_its_white_space_only_is_not_told", async ({ page, context }) => {
@@ -1598,8 +1598,8 @@ for (const { size, viewport } of VIEWPORTS) {
     // An icon stands for the company until it has initials; the other one is the place's own.
     const icons = seen(page).locator("[data-seen-company] svg");
     await expect(icons).toHaveCount(2);
-    await field.pressSequentially("Kouassi B");
-    await expect(seenName(page)).toHaveText("Kouassi B");
+    await field.pressSequentially("Kouadio B");
+    await expect(seenName(page)).toHaveText("Kouadio B");
     await expect(seenInitials(page)).toHaveText("KB");
     // A name of a usual length is drawn whole there, not shortened.
     await field.fill(COMPANY);

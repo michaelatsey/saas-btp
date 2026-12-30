@@ -18,8 +18,6 @@ const ENDED = "Votre session est terminée. Connectez-vous à nouveau.";
 const HOME = "Vue d'ensemble";
 /** The first thing to do, in the site header of that page. */
 const CREATE = "Nouveau chantier";
-/** On « Vue d'ensemble » alone, while the company has no site. */
-const EXAMPLE = "Voir un exemple";
 const NEXT = ["Aucun chantier pour le moment.", "Vos chantiers et vos contrôles sécurité s'afficheront ici."];
 const INVITATION = "Créez votre entreprise pour centraliser les contrôles, les non-conformités et les actions à mener, chantier par chantier.";
 const OWN = "Vos contrôles, vos non-conformités et vos actions à mener, chantier par chantier.";
@@ -110,13 +108,13 @@ const screens: Screen[] = [
     others: ACCOUNT,
   },
   { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
-  { name: "company-same-name", product: { company: ["Kouassi BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-same-name", product: { company: ["Kouadio BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
   { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
   {
     name: "several", product: {},
     open: (page) => signInAs(page, "several"),
     title: HOME,
-    texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouassi BTP", "Travaux de la rive sud", ...NEXT],
+    texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouadio BTP", "Travaux de la rive sud", ...NEXT],
     primary: [],
     others: [],
   },
@@ -191,13 +189,12 @@ for (const { name: size, viewport } of VIEWPORTS) {
             await expect(page.locator("[data-side-menu]").getByText("Rocelis", { exact: true })).toBeVisible();
             await closeMenu(page);
           }
-          const example = screen.product && screen.title === HOME ? [EXAMPLE] : [];
           const primary = page.locator('[data-slot="button"].bg-primary');
           await expect(primary).toHaveText([...(screen.product ? [CREATE] : []), ...screen.primary]);
           if (screen.product) {
-            await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText([...example, ...screen.others]);
+            await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(screen.others);
             await expect(size === "phone" ? menuButton(page) : accountButton(page)).toBeVisible();
-            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE, ...example]);
+            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE]);
           } else {
             await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
             await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);
@@ -313,8 +310,8 @@ test("two persons in two browsers each see their own company", async ({ page, br
   for (let round = 0; round < 2; round++) {
     await Promise.all([page.reload(), other.reload()]);
     await expectCompany(page, COMPANY);
-    await expectCompany(other, "Kouassi BTP", { whole: true });
-    expect(await page.content()).not.toContain("Kouassi BTP");
+    await expectCompany(other, "Kouadio BTP", { whole: true });
+    expect(await page.content()).not.toContain("Kouadio BTP");
     expect(await other.content()).not.toContain(COMPANY);
   }
   await context.close();
@@ -367,10 +364,10 @@ test("the page of a person is stored by no cache, and leaves with them", async (
 
   // Another person, in the same browser.
   await signInAs(page, "same-name");
-  await expectCompany(page, "Kouassi BTP", { whole: true });
+  await expectCompany(page, "Kouadio BTP", { whole: true });
   await page.goto("/sign-in");
   await page.goBack();
-  await expectCompany(page, "Kouassi BTP", { whole: true });
+  await expectCompany(page, "Kouadio BTP", { whole: true });
   // As far back as the browser goes in this application, then forward again.
   for (const go of ["goBack", "goBack", "goBack", "goForward", "goForward", "goForward"] as const) {
     await page[go]().catch(() => null);
@@ -379,7 +376,7 @@ test("the page of a person is stored by no cache, and leaves with them", async (
     expect(await page.content(), page.url()).not.toContain(COMPANY);
   }
   await page.goto("/");
-  await expectCompany(page, "Kouassi BTP", { whole: true });
+  await expectCompany(page, "Kouadio BTP", { whole: true });
 });
 
 test("no token reaches the browser, even in a name, and the browser calls the web application only", async ({ page }) => {

@@ -5,7 +5,7 @@ import { initialsOf } from "../../src/lib/initials";
 describe("the initials of a company's name", () => {
   it.each([
     ["Entreprise de test", "ET"],
-    ["Kouassi BTP", "KB"],
+    ["Kouadio BTP", "KB"],
     ["Rocelis", "R"],
     ["  bâtiments   du nord ", "BN"],
     ["écluses et ouvrages", "ÉO"],

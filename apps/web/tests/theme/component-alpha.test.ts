@@ -19,7 +19,7 @@ function sources(dir: string): string[] {
 
 // shadcn/ui's files, kept as they ship for the pages after signing in (ADR-ARCH-093). What the other pages
 // take from them is drawn opaque there, and measured on the page (e2e/checks.ts).
-const SHIPPED = ["command.tsx", "dialog.tsx", "dropdown-menu.tsx", "input-group.tsx", "input.tsx", "popover.tsx", "textarea.tsx"].map((file) => join(SRC, "components/ui", file));
+const SHIPPED = ["dropdown-menu.tsx", "input.tsx"].map((file) => join(SRC, "components/ui", file));
 
 describe("boundaries and focus indicators are drawn as measured", () => {
   it("draws no boundary or focus token with an alpha in src/", () => {

@@ -5,8 +5,8 @@ import { askNext, askOpening, FOUNDING_LIMIT_MS, OPENING_LIMIT_MS, sendFounding 
 // What a founding page understands of each answer of the web application's server (BP-001 contract.md §6).
 const AUTHOR = "a".repeat(43);
 const REFERENCE = "01890a5d-ac96-774b-bcce-b302099a8057";
-const COMPANY = { id: REFERENCE, name: "Kouassi BTP", status: "declared" };
-const REQUEST = { author: AUTHOR, organizationId: REFERENCE, organizationName: "Kouassi BTP ", workspaceName: "Siège Abidjan" };
+const COMPANY = { id: REFERENCE, name: "Kouadio BTP", status: "declared" };
+const REQUEST = { author: AUTHOR, organizationId: REFERENCE, organizationName: "Kouadio BTP ", workspaceName: "Siège Abidjan" };
 
 type Call = { path: string; init: RequestInit };
 let calls: Call[];
@@ -42,7 +42,7 @@ describe("the opening", () => {
 
   it("gives the companies the person was not shown", async () => {
     answering({ "/bff/founding/author": author(), "/bff/founding/opening": Response.json({ organizations: [COMPANY] }) });
-    expect(await askOpening(never())).toEqual({ kind: "companies", companies: [{ id: REFERENCE, name: "Kouassi BTP" }], author: AUTHOR });
+    expect(await askOpening(never())).toEqual({ kind: "companies", companies: [{ id: REFERENCE, name: "Kouadio BTP" }], author: AUTHOR });
   });
 
   it("says which companies the person was shown, to the account that was shown them alone", async () => {
@@ -100,7 +100,7 @@ describe("the opening after a 409", () => {
   });
 
   it.each<[string, Answer, object]>([
-    ["companies", Response.json({ organizations: [COMPANY] }), { kind: "companies", companies: [{ id: REFERENCE, name: "Kouassi BTP" }], author: AUTHOR }],
+    ["companies", Response.json({ organizations: [COMPANY] }), { kind: "companies", companies: [{ id: REFERENCE, name: "Kouadio BTP" }], author: AUTHOR }],
     ["401", status(401), { kind: "ended" }],
     ["412", status(412), { kind: "another" }],
     ["502", status(502), { kind: "failed" }],
@@ -116,7 +116,7 @@ describe("the founding", () => {
 
   it.each([200, 201])("a %d gives the company's name", async (code) => {
     answering({ "/bff/founding": Response.json(COMPANY, { status: code }) });
-    expect(await sendFounding(REQUEST, never())).toEqual({ kind: "founded", name: "Kouassi BTP" });
+    expect(await sendFounding(REQUEST, never())).toEqual({ kind: "founded", name: "Kouadio BTP" });
     expect(calls).toHaveLength(1);
     expect(calls[0].init).toMatchObject({ method: "POST", headers: { "X-CSRF": "1" }, body: JSON.stringify(REQUEST) });
   });

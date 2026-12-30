@@ -169,11 +169,10 @@ for (const { size, viewport } of VIEWPORTS) {
         for (const line of [...(one.path === "/" ? [] : [one.sentence!]), ...(one.lines ?? [])]) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
-        // Nothing there to press that would do nothing: the first page alone offers the example.
-        const example = one.path === "/" ? [menu.example.label] : [];
-        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(example);
+        // Nothing there to press that would do nothing.
+        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveCount(0);
         // The first thing to do is on the first page only, and leads to an entry's page.
-        await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label, ...example] : []);
+        await expect(main.getByRole("link")).toHaveText(one.path === "/" ? [menu.create.label] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
         const current = page.locator('[data-side-menu] [aria-current="page"]');
         const opener = menu.account.includes(one) ? openAccount : menu.company.includes(one) ? openCompany : undefined;
@@ -209,7 +208,7 @@ for (const { size, viewport } of VIEWPORTS) {
       await page.keyboard.press("Enter");
       const menu = page.locator('[role="menu"][data-open]');
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem")).toHaveText(["Mes entreprises", "Voir un exemple"]);
+      await expect(menu.getByRole("menuitem")).toHaveText(["Mes entreprises"]);
       await page.keyboard.press("Home");
       const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
@@ -374,7 +373,7 @@ for (const { size, viewport } of VIEWPORTS) {
       await openMenu(page);
       expect(await held(page)).toEqual([]);
       open();
-      await expect(menuCompany(page)).toHaveText("Kouassi BTP");
+      await expect(menuCompany(page)).toHaveText("Kouadio BTP");
       expect(await held(page)).toEqual([]);
     });
 

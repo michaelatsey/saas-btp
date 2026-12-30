@@ -39,7 +39,7 @@ export function NotSignedIn({ state }: { state: SignInState }) {
   );
 }
 
-type Parts = { company: ReactNode; service?: ReactNode; children: ReactNode };
+type Parts = { company: ReactNode; service: ReactNode; children: ReactNode };
 
 /**
  * The layout with the person's account, and what the page is for them: `children`, `company` in the menu,

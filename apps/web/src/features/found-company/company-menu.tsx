@@ -17,13 +17,13 @@ import { DropdownMenuGroup, DropdownMenuItem } from "@/components/ui/dropdown-me
 export function CompanyMenu({ children }: { children: ReactNode }) {
   const path = usePathname();
   const chosen = useMenuChoice();
-  const { company, example } = shownMenu();
+  const { company } = shownMenu();
   return (
     <CompanyPlace
       label={COMPANIES.label}
       items={
         <DropdownMenuGroup>
-          {[...company, example].map(({ path: to, label, Icon }) => (
+          {company.map(({ path: to, label, Icon }) => (
             <DropdownMenuItem key={to} className={ITEM_FOCUS} aria-current={to === path ? "page" : undefined} render={<Link href={to} prefetch={false} />} onClick={chosen}>
               <Icon aria-hidden="true" />
               {label}
