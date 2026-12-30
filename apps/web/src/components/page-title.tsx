@@ -2,6 +2,15 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
+/** Gives the page's title the focus when it appears and nothing else has it. The title needs `tabIndex={-1}`. */
+export function useTitleFocus() {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+  }, []);
+  return title;
+}
+
 /**
  * The page's one title, under a short word that says where the person is when no menu does. It takes the focus when it
  * appears and nothing else has it: a screen reader then starts there, on arriving as after an action whose
@@ -9,10 +18,7 @@ import { type ReactNode, useEffect, useRef } from "react";
  * what a page says under the title that its header already has.
  */
 export function PageTitle({ step, inHeader = false, level: Level = "h1", children }: { step?: string; inHeader?: boolean; level?: "h1" | "h2"; children: ReactNode }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
-  }, []);
+  const title = useTitleFocus();
   if (inHeader) {
     return (
       <h1 ref={title} tabIndex={-1} className="truncate text-base font-medium outline-none">

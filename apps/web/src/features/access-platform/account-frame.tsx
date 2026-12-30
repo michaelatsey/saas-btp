@@ -1,9 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { AppSidebar } from "@/components/app-sidebar";
+import { AppSidebar, MEASURES } from "@/components/app-sidebar";
 import { isFold } from "@/components/menu-entries";
 import { OutsideMenuContext } from "@/components/outside-menu";
 import { PageColumns, PageFrame, PageHeader } from "@/components/page-layout";
@@ -15,9 +15,6 @@ import type { SignInState } from "@/server/data/access-platform";
 
 import { AccountMenu } from "./account-menu";
 import { SessionMenu, useSessionActions } from "./session-actions";
-
-/** The measures of shadcn/ui's `dashboard-01`. */
-const MEASURES = { "--sidebar-width": "calc(var(--spacing) * 72)", "--header-height": "calc(var(--spacing) * 12)" } as CSSProperties;
 
 type Parts = { state: SignInState; menuOpen: boolean; company: ReactNode; service?: ReactNode; children: ReactNode };
 

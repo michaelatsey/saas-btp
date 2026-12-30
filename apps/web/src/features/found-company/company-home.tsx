@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
 import { readWorkspacesForPage } from "@/server/data/found-company";
 
+import { FoundedMessage } from "./founded-message";
 import { WorkspacesProvider } from "./workspaces-context";
 
 type Parts = { sessionEnded: ReactNode; children: ReactNode };
@@ -45,8 +46,12 @@ async function Company({ sessionEnded, children }: Parts) {
  */
 export function CompanyHome(parts: Parts) {
   return (
-    <Suspense fallback={<StatusBadge status="waiting">Lecture en cours</StatusBadge>}>
-      <Company {...parts} />
-    </Suspense>
+    <>
+      {/* Above whatever the read gives: the founder knows it already. */}
+      <FoundedMessage />
+      <Suspense fallback={<StatusBadge status="waiting">Lecture en cours</StatusBadge>}>
+        <Company {...parts} />
+      </Suspense>
+    </>
   );
 }

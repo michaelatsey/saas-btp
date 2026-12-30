@@ -51,6 +51,15 @@ export function HomeContent({ path }: { path: string }) {
   return (
     <>
       {several && <List several workspaces={workspaces} />}
+      <NoSite />
+    </>
+  );
+}
+
+/** What a company's first page holds while it has no site. No name is in it: the founding page shows it too (`./seen-product.tsx`). */
+export function NoSite() {
+  return (
+    <>
       <div className="flex max-w-xl flex-col gap-1">
         <p className="font-semibold">Aucun chantier pour le moment.</p>
         <p>Vos chantiers et vos contrôles sécurité s&apos;afficheront ici.</p>

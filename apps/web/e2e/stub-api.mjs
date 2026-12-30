@@ -11,8 +11,9 @@
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
 // browser's address each one proved.
 // POST /api/v1/organizations founds for a token the API accepts, whatever the reference; `foundingRefused`
-// (default false) makes it answer 401. POST /api/v1/founding-references gives each person their references
-// (tests/support/fake-founding-references.mjs); a founding under one of them is then a company they can read.
+// (default false) makes it answer 401, and a name that BP001-R7 refuses, the API's 422. POST /api/v1/founding-references gives each person their references
+// (tests/support/fake-founding-references.mjs); a founding under one of them is then a company they can read,
+// with its workspace.
 // Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
 // each person's account identifier.
@@ -39,6 +40,25 @@ let foundingRefused = false;
 /** The bodies of the foundings received, refused ones included. */
 const foundings = [];
 const references = createFakeFoundingReferences();
+/** The first workspace of each company founded under a reference, and who founded it. */
+let foundedWorkspaces = [];
+
+/** The two names of a founding, each with the one message the API has for it (ADR-ARCH-040). */
+const NAME_MESSAGES = {
+  organizationName: "The company name must hold 1 to 200 characters.",
+  workspaceName: "The first workspace name must hold 1 to 200 characters.",
+};
+
+/** The API's refusal of the names that BP001-R7 refuses, if there is one. */
+function nameRefusal(body) {
+  const refused = Object.entries(NAME_MESSAGES).filter(([field]) => {
+    const length = [...String(body[field] ?? "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")].length;
+    return length === 0 || length > 200;
+  });
+  if (refused.length === 0) return undefined;
+  const errors = Object.fromEntries(refused.map(([field, message]) => [field, [message]]));
+  return { status: 422, body: { type: "https://tools.ietf.org/html/rfc4918#section-11.2", title: "One or more validation errors occurred.", status: 422, errors } };
+}
 
 /** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
 const PEOPLE = {
@@ -103,7 +123,8 @@ function readOfApi(path, headers) {
   const shown = (name) => name.replace("TOKEN", token);
   const id = (index) => `${caller}-${index}`;
   if (path === "/api/v1/workspaces") {
-    return { status: 200, body: PEOPLE[caller].map(({ name }, index) => ({ id: id(index), name: shown(name), organizationId: id(index) })) };
+    const founded = foundedWorkspaces.filter(({ founder }) => founder === caller).map(({ organizationId, name }) => ({ id: `${organizationId}-1`, name, organizationId }));
+    return { status: 200, body: [...PEOPLE[caller].map(({ name }, index) => ({ id: id(index), name: shown(name), organizationId: id(index) })), ...founded] };
   }
   const founded = references.read(caller, path.split("/").at(-1));
   if (founded.status === 200) return founded;
@@ -132,10 +153,15 @@ async function foundingAnswer(req) {
   if (!available) return { status: 503 };
   const caller = identityHost.apiCaller(new Headers(req.headers));
   if (foundingRefused || caller === undefined) return { status: 401 };
+  const refusal = nameRefusal(body);
+  if (refusal) return refusal;
   // A replay: the company as it was founded, whatever the names sent (contract.md §3).
   const founded = references.read(caller, body.organizationId);
   if (founded.status === 200) return founded;
-  if (references.isReference(caller, body.organizationId)) references.commit(caller, body.organizationId, body.organizationName);
+  if (references.isReference(caller, body.organizationId)) {
+    references.commit(caller, body.organizationId, body.organizationName);
+    foundedWorkspaces.push({ founder: caller, organizationId: body.organizationId, name: body.workspaceName });
+  }
   return { status: 201, body: { id: body.organizationId, name: body.organizationName, status: "declared" } };
 }
 
@@ -171,6 +197,7 @@ createServer((req, res) => {
       }
       ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused } = state);
       references.clear();
+      foundedWorkspaces = [];
       res.writeHead(204).end();
     });
     return;
@@ -194,7 +221,7 @@ createServer((req, res) => {
   }
   if (req.method === "POST" && ["/api/v1/organizations", "/api/v1/founding-references"].includes(req.url)) {
     (req.url.endsWith("/organizations") ? foundingAnswer : referenceAnswer)(req).then(
-      ({ status, body }) => res.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body)),
+      ({ status, body }) => res.writeHead(status, body && { "content-type": status === 422 ? "application/problem+json" : "application/json" }).end(body && JSON.stringify(body)),
       () => res.writeHead(400).end(),
     );
     return;

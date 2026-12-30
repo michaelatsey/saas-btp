@@ -7,29 +7,16 @@ import { PageTitle } from "@/components/page-title";
 import { RefreshButton } from "@/components/refresh-button";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
-import { readPageNumber, readSignInState } from "@/server/data/access-platform";
+import { readPageNumber, readSignInState, type SignInState } from "@/server/data/access-platform";
 
 import { AccountFrame } from "./account-frame";
 import { SessionEnded } from "./session-ended";
 import { SignInButton } from "./sign-in-button";
 
-type Parts = { company: ReactNode; service?: ReactNode; children: ReactNode };
-
-/**
- * The layout with the person's account, and what the page is for them: `children`, `company` in the menu,
- * when they are signed in, rendered in no other state, so nothing is read for a person who is not. A person
- * whose account cannot be read may have a company: nothing suggests that they have none.
- */
-async function Account({ company, service, children }: Parts) {
-  const state = await readSignInState();
-  // The page is read again as soon as it opens, by a request of this site's, which carries the session's cookie.
-  if (state === "unknown") return <AccountPending />;
-  // The cookie in which shadcn/ui's sidebar keeps whether it is folded away.
-  const menuOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+/** What the page is for a person who is not signed in, or whose account cannot be read. */
+export function NotSignedIn({ state }: { state: SignInState }) {
   return (
-    <AccountFrame state={state} menuOpen={menuOpen} company={state === "signed-in" && company} service={service}>
-      <ReadFor number={await readPageNumber()} />
-      {state === "signed-in" && children}
+    <>
       {state === "signed-out" && (
         <>
           <PageTitle step="Accueil">Bienvenue</PageTitle>
@@ -48,6 +35,28 @@ async function Account({ company, service, children }: Parts) {
           <RefreshButton>Réessayer</RefreshButton>
         </>
       )}
+    </>
+  );
+}
+
+type Parts = { company: ReactNode; service?: ReactNode; children: ReactNode };
+
+/**
+ * The layout with the person's account, and what the page is for them: `children`, `company` in the menu,
+ * when they are signed in, rendered in no other state, so nothing is read for a person who is not. A person
+ * whose account cannot be read may have a company: nothing suggests that they have none.
+ */
+async function Account({ company, service, children }: Parts) {
+  const state = await readSignInState();
+  // The page is read again as soon as it opens, by a request of this site's, which carries the session's cookie.
+  if (state === "unknown") return <AccountPending />;
+  // The cookie in which shadcn/ui's sidebar keeps whether it is folded away.
+  const menuOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+  return (
+    <AccountFrame state={state} menuOpen={menuOpen} company={state === "signed-in" && company} service={service}>
+      <ReadFor number={await readPageNumber()} />
+      {state === "signed-in" && children}
+      <NotSignedIn state={state} />
     </AccountFrame>
   );
 }
