@@ -152,6 +152,12 @@ cites it. The MicroKit behaviour it relies on was read on `main` at
   workspace check (ADR-ARCH-033), and the user reaches each
   transaction through `app.user_id`, set transaction-locally by the API (ADR-ARCH-032). A policy
   never reads another module's tables and never calls `auth.uid()`.
+- Taking part in a workspace does not say what a person may do there: a policy that admits an act asks
+  its permission through the module's own `<module>.may_in_workspace(permission, workspace_id)`, which
+  delegates to `access.may_in_workspace`, and an act takes the lock on the person's rights through
+  `<module>.hold_rights()`, which delegates to `access.hold_rights` (ADR-ARCH-095 section 5,
+  ADR-ARCH-096 decision 1). These functions are `security invoker` and granted to `saasbtp_api` only. No
+  policy of a table that `access.may_in_workspace` reads calls it: it would call itself.
 - The .NET domain is the write authority, but RLS applies to it: the API connects as
   `saasbtp_api`, which owns nothing and does not bypass RLS (ADR-ARCH-028), and every table that
   enables RLS also forces it (`alter table ... force row level security`, ADR-ARCH-027). A table
@@ -165,7 +171,9 @@ cites it. The MicroKit behaviour it relies on was read on `main` at
 - A data script (a backfill) runs as `saasbtp_migrator`, which owns the table, but forced RLS
   subjects it to the policies too: an `UPDATE` or `DELETE` they block affects zero rows without an
   error, and DbUp still journals the script as applied, so it never runs again. Such a script
-  checks its affected row count and fails when it is not the expected one.
+  checks its affected row count and fails when it is not the expected one. The scripts that write the
+  offered roles have a policy for `saasbtp_migrator` on `access.roles` and `access.role_permissions`,
+  limited to the roles that belong to no company (ADR-ARCH-095, Consequences).
 - RLS enabled with NO policy denies every role without `bypassrls`, the table owner included,
   since every table that enables RLS also forces it (ADR-ARCH-027). That is correct only when no
   such role reads or writes the table. A table read by a role without `bypassrls` needs an

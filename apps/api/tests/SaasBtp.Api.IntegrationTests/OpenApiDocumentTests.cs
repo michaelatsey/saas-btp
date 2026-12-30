@@ -128,6 +128,26 @@ public sealed class OpenApiDocumentTests
         Assert.Contains("null", answer.GetProperty("properties").GetProperty("organization").GetRawText(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The listing's two later fields are optional, additive under ADR-ARCH-018 decision 3, and the workspace holds nothing
+    /// else (contract.md BP-006 §2).
+    /// </summary>
+    [Fact]
+    public void AListedWorkspaceDescribesItsPermissionsAndItsCreationAsOptional()
+    {
+        using var document = ReadDocument();
+
+        var schema = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("WorkspaceResponse");
+        var properties = schema.GetProperty("properties");
+
+        Assert.Equal(["id", "name", "organizationId"], schema.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal(
+            ["id", "name", "organizationId", "permissions", "createdAt"],
+            properties.EnumerateObject().Select(property => property.Name));
+        Assert.Equal("string", properties.GetProperty("permissions").GetProperty("items").GetProperty("type").GetString());
+        Assert.Equal("date-time", properties.GetProperty("createdAt").GetProperty("format").GetString());
+    }
+
     /// <summary>Every 201 of the document describes its <c>Location</c> header (contract.md §2 for the founding).</summary>
     [Fact]
     public void Every201DescribesItsLocationHeader()

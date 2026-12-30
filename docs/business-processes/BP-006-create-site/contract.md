@@ -13,7 +13,7 @@ What creating a site introduces in software, and what guarantees each invariant 
 `process.md` and `acceptance.md` in production. Rules are referenced by identifier, never restated.
 ADR-ARCH-032 applies except its §2 call path and its §4 creation order, which ADR-ARCH-033 replaces.
 
-**Nothing of it is built yet.** Every element below is new unless its path is given, and every proof of
+**What is not built yet is an open sub-issue of BP-006.** Every element below is new unless its path is given, and every proof of
 §7 is to be written by the sub-issue that builds what it proves. "The design" is the record of #167:
 https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8209703938.
 
@@ -100,7 +100,8 @@ is a 500, never an empty list.
 
 Each workspace gains `permissions`, an optional list of the tokens asked of a workspace that the caller holds there
 (ADR-ARCH-095 section 5, Screens). Today that is `create_site` or nothing. When the permissions cannot be read and
-the workspaces can, the list is answered without `permissions`. The rest of the operation is
+the workspaces can, the list is answered without `permissions`. It also gains `createdAt`, optional: the instant at which the
+workspace was created, in UTC. The rest of the operation is
 BP-001 `contract.md` §2's.
 
 ## 3. One creation, one site
@@ -222,6 +223,9 @@ The addresses are in English and the words shown in French: `/sites` for « Chan
 
 - « Chantiers » shows every site of the list, grouped by company when the person has several workspaces, with its name and
   the day and time of its creation in the time zone of the browser.
+- When two companies of a person have the same name, the name of their workspace is shown beside it wherever the two must be told
+  apart; when these are the same too, the date of creation is added, « Créée le 30/12/2026 à 14:05 », in the browser's time
+  zone, without the word « espace ».
 - **A part that could not be read** hides nothing else. The sites, the workspaces and each company are read apart. Without the
   workspaces, or without a company's name, the sites that were read are still shown, those of each workspace together, with a
   sentence saying that the name of their company could not be read. The product's layout, which today replaces a page when the

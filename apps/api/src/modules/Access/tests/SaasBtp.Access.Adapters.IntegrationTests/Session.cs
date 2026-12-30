@@ -77,6 +77,12 @@ internal sealed class Session : IAsyncDisposable
     public Task<bool> MayActInAsync(Guid workspaceId) =>
         ScalarAsync<bool>("select access.may_act_in(@id)", ("id", workspaceId));
 
+    public Task<bool> MayInWorkspaceAsync(string? permission, Guid? workspaceId) =>
+        ScalarAsync<bool>("select access.may_in_workspace(@permission::text, @id::uuid)", ("permission", permission), ("id", workspaceId));
+
+    /// <summary>Takes the lock on the subject's rights, and says whether they have a profile (ADR-ARCH-096 decision 1).</summary>
+    public Task<bool> HoldRightsAsync() => ScalarAsync<bool>("select access.hold_rights()");
+
     public Task CommitAsync() => Transaction.CommitAsync(Token);
 
     public Task RollbackAsync() => Transaction.RollbackAsync(Token);

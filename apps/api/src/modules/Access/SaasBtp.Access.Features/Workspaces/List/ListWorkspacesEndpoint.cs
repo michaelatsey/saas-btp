@@ -16,7 +16,8 @@ namespace SaasBtp.Access.Features.Workspaces.List;
 /// <remarks>
 /// A session that ended since the host authenticated the caller is answered 401 with a bare <c>Bearer</c>
 /// challenge. Any other failure is answered 500 with no body (ADR-ARCH-040) and logged once with its class, never
-/// a value or an exception message (ADR-ARCH-032 §5).
+/// a value or an exception message (ADR-ARCH-032 §5). When the permissions alone could not be read, the workspaces are
+/// answered 200 without them, and that failure is logged the same way (contract.md BP-006 §2).
 /// </remarks>
 internal static partial class ListWorkspacesEndpoint
 {
@@ -44,10 +45,13 @@ internal static partial class ListWorkspacesEndpoint
         {
             // Resolved here, so that a host without the module's persistence answers this 500 too.
             var handler = context.RequestServices.GetRequiredService<ListWorkspacesHandler>();
-            var workspaces = await handler.HandleAsync(cancellationToken).ConfigureAwait(false);
+            var listing = await handler.HandleAsync(cancellationToken).ConfigureAwait(false);
+            if (listing.PermissionsFailure is { } unread)
+            {
+                WithoutPermissions(logger, StatusCodes.Status200OK, EndpointFailure.ClassOf(unread));
+            }
 
-            return TypedResults.Ok<IReadOnlyList<WorkspaceResponse>>(
-                [.. workspaces.Select(workspace => new WorkspaceResponse(workspace.Id, workspace.Name, workspace.OrganizationId))]);
+            return TypedResults.Ok<IReadOnlyList<WorkspaceResponse>>([.. listing.Workspaces.Select(Response)]);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -70,9 +74,15 @@ internal static partial class ListWorkspacesEndpoint
         }
     }
 
+    private static WorkspaceResponse Response(ListedWorkspace listed) =>
+        new(listed.Workspace.Id, listed.Workspace.Name, listed.Workspace.OrganizationId, listed.Permissions, listed.Workspace.CreatedAt);
+
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Workspace listing failed, answered {Status}: {Class}")]
     private static partial void Failed(ILogger logger, int status, string @class);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "Workspace listing refused, answered {Status}: {Class}")]
     private static partial void Refused(ILogger logger, int status, string @class);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Workspaces listed without their permissions, answered {Status}: {Class}")]
+    private static partial void WithoutPermissions(ILogger logger, int status, string @class);
 }

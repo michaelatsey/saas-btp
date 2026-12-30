@@ -1,4 +1,5 @@
 using SaasBtp.Access.Domain.Organizations;
+using SaasBtp.Access.Domain.Permissions;
 
 namespace SaasBtp.Access.Features.Ports;
 
@@ -17,6 +18,17 @@ internal interface IAccessQueries
     /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
     Task<IReadOnlyList<EnterableWorkspace>> ListEnterableWorkspacesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The pairs of a workspace and a token, among <paramref name="permissions"/>, for which <c>access.may_in_workspace</c> is
+    /// true for the subject (ADR-ARCH-095 section 5). A read apart from the listing, so that its failure loses no workspace.
+    /// </summary>
+    /// <param name="permissions">The permissions to ask, each of the level of a workspace.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The pairs, ordered by workspace, then token; none for a workspace where the subject may do none of these acts.</returns>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
+    Task<IReadOnlyList<HeldPermission>> ListWorkspacePermissionsAsync(
+        IReadOnlyList<PermissionKind> permissions, CancellationToken cancellationToken = default);
+
     /// <summary>The organization <paramref name="id"/> identifies, when the select policies let the subject see it.</summary>
     /// <param name="id">The organization's identifier.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -29,4 +41,10 @@ internal interface IAccessQueries
 /// <param name="Id">The workspace's identifier.</param>
 /// <param name="Name">The workspace's name.</param>
 /// <param name="OrganizationId">The identifier of the workspace's organization.</param>
-internal sealed record EnterableWorkspace(Guid Id, string Name, Guid OrganizationId);
+/// <param name="CreatedAt">The instant at which the workspace was created, in UTC.</param>
+internal sealed record EnterableWorkspace(Guid Id, string Name, Guid OrganizationId, DateTimeOffset CreatedAt);
+
+/// <summary>A permission the subject holds in a workspace, as the SQL row reads it, its properties named after its columns.</summary>
+/// <param name="WorkspaceId">The workspace's identifier.</param>
+/// <param name="Token">The permission's token.</param>
+internal sealed record HeldPermission(Guid WorkspaceId, string Token);
