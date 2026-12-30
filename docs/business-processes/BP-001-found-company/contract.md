@@ -254,7 +254,7 @@ proves; what it must show is under the table.
 | BP001-AC-06 | No founder read from the body; the subject from the validated token (ADR-ARCH-032 §3, ADR-ARCH-038 decision 3); the insert policies of §5 | Integration (relations naming another profile refused); Host, under ADR-ARCH-038 decision 9 (a body carrying a `founderId` ignored) |
 | BP001-AC-07 | The 422 of §2, nothing written; the description kept by the open page (§6) | Features (no write); Host, as ADR-ARCH-038 decision 9 states; Web |
 | BP001-AC-08 | The 422 of §2, nothing written | Features (no write); Host, as ADR-ARCH-038 decision 9 states; Web |
-| BP001-AC-09 | The identity-level check before the unit of work (403, ADR-ARCH-038 decision 7), on the claim of ADR-ARCH-038 decision 5; the description kept by the open page (§6) | Host, as ADR-ARCH-038 decision 9 states; Web (to deliver) |
+| BP001-AC-09 | The identity-level check before the unit of work (403, ADR-ARCH-038 decision 7), on the claim of ADR-ARCH-038 decision 5; the description kept by the open page (§6) | Host, as ADR-ARCH-038 decision 9 states; Web |
 | BP001-AC-10 | The level checked on every submission (§4); the request kept by the open page, and a token refreshed for each founding (§6) | Host, as ADR-ARCH-038 decision 9 states; Web (to deliver) |
 | BP001-AC-11 | Authentication of the API host (401, ADR-ARCH-038 decisions 1 and 4) | Host, as ADR-ARCH-038 decision 9 states |
 | BP001-AC-12 | The founding page (§6) | Web (to deliver) |
@@ -266,11 +266,11 @@ proves; what it must show is under the table.
 | BP001-AC-18 | The author's check of the web application's server and the page's check (§6); the subject from the validated token | Web (to deliver) |
 | BP001-AC-19 | No unique key on the organization name (BP001-R5); the select policies of §5 | Integration |
 | BP001-AC-20 | The select policies of §5; the 404 of §2; no operation exposes an owner | Integration |
-| BP001-AC-21 | The primary key and the current-ownership read of §3; no `UPDATE` policy. From the web application, which sends `replacementId`, a reference that is not the caller's is refused before it is compared with any organization (§2) | Integration, including a member who does not own it and a caller holding an ownership row that is not the current one, each without `replacementId`; the cases of §2's second table with it; Web (to deliver): a 422 on the reference is told and not sent again, a 409 is followed by the next reference |
+| BP001-AC-21 | The primary key and the current-ownership read of §3; no `UPDATE` policy. From the web application, which sends `replacementId`, a reference that is not the caller's is refused before it is compared with any organization (§2) | Integration, including a member who does not own it and a caller holding an ownership row that is not the current one, each without `replacementId`; the cases of §2's second table with it; Web: a 422 on the reference is told and not sent again, a 409 is followed by the next reference |
 | BP001-AC-22 | The founding page (§6); the payload of a replay not compared (§3) | Server part as AC-13; Web (to deliver) |
 | BP001-AC-23 | The measure of §2; the 422 of §2, nothing written; the description kept by the open page (§6) | Features, for each of the two names: no write over the limit; the founding at the limit once trimmed; the limit reached with characters that each take two UTF-16 code units; a name over the limit in Unicode scalar values but within it in text elements, made of letters each written with a separate accent, refused; padding with tab, U+00A0 and U+200B, the first two removed and U+200B kept and counted. Integration (each name written trimmed); Host, under ADR-ARCH-038 decision 9 (422 and field); Web |
 | BP001-AC-24 | The founding page and the read of §6; the outstanding reference, which giving up never frees (§2) | Integration, Web (to deliver) |
-| BP001-AC-25 | The unique keys of §5; the operation of §2; the opening of §6 | Integration, Host, Web (to deliver) |
+| BP001-AC-25 | The unique keys of §5; the operation of §2; the opening of §6 | Integration, Host, Web |
 | BP001-AC-26 | The first page and its reads (§6) | Web (to deliver) |
 
 What the proofs to deliver must show. They carry the checks of the design signed for ADR-ARCH-090, named

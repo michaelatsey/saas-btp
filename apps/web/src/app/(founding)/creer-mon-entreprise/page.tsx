@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { FoundingAccount } from "@/features/access-platform/founding-account";
 import { AccountLine, SeenAccount, SessionMessage, SignOutButton } from "@/features/access-platform/founding-session";
 import { SessionEnded } from "@/features/access-platform/session-ended";
+import { SignInButton } from "@/features/access-platform/sign-in-button";
 import { FoundingGate } from "@/features/found-company/founding-gate";
 import { FoundingPage } from "@/features/found-company/founding-page";
 import { PRODUCT_NAME } from "@/lib/product";
@@ -19,6 +20,7 @@ export default function CreateCompanyPage() {
           message={<SessionMessage />}
           seenAccount={<SeenAccount />}
           sessionEnded={<SessionEnded />}
+          signIn={<SignInButton />}
         />
       </FoundingAccount>
     </FoundingGate>

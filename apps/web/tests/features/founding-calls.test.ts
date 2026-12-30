@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { askOpening, FOUNDING_LIMIT_MS, OPENING_LIMIT_MS, sendFounding } from "../../src/features/found-company/founding-calls";
+import { askNext, askOpening, FOUNDING_LIMIT_MS, OPENING_LIMIT_MS, sendFounding } from "../../src/features/found-company/founding-calls";
 
 // What a founding page understands of each answer of the web application's server (BP-001 contract.md §6).
 const AUTHOR = "a".repeat(43);
@@ -42,7 +42,16 @@ describe("the opening", () => {
 
   it("gives the companies the person was not shown", async () => {
     answering({ "/bff/founding/author": author(), "/bff/founding/opening": Response.json({ organizations: [COMPANY] }) });
-    expect(await askOpening(never())).toEqual({ kind: "companies", companies: [{ id: REFERENCE, name: "Kouassi BTP" }] });
+    expect(await askOpening(never())).toEqual({ kind: "companies", companies: [{ id: REFERENCE, name: "Kouassi BTP" }], author: AUTHOR });
+  });
+
+  it("says which companies the person was shown, to the account that was shown them alone", async () => {
+    const opening = { "/bff/founding/opening": Response.json({ organizations: [COMPANY] }) };
+    answering({ "/bff/founding/author": author(), ...opening });
+    await askOpening(never(), { author: AUTHOR, ids: [REFERENCE] });
+    answering({ "/bff/founding/author": Response.json({ author: "b".repeat(43) }), ...opening });
+    await askOpening(never(), { author: AUTHOR, ids: [REFERENCE] });
+    expect([calls[1], calls[3]].map(({ init }) => init.body)).toEqual([JSON.stringify({ author: AUTHOR, shown: [REFERENCE] }), JSON.stringify({ author: "b".repeat(43), shown: [] })]);
   });
 
   it.each(["/bff/founding/author", "/bff/founding/opening"])("a 401 of %s: the session is over", async (path) => {
@@ -80,6 +89,28 @@ describe("the opening", () => {
   });
 });
 
+describe("the opening after a 409", () => {
+  const NEXT = "01890a5d-ac96-774b-bcce-b302099a8058";
+
+  it("asks for the reference that follows, for the request's own author", async () => {
+    answering({ "/bff/founding/opening": Response.json({ reference: NEXT, author: AUTHOR }) });
+    expect(await askNext(REQUEST, ["a"], never())).toEqual({ kind: "form", reference: NEXT, author: AUTHOR });
+    expect(calls.map(({ path }) => path)).toEqual(["/bff/founding/opening"]);
+    expect(calls[0].init.body).toBe(JSON.stringify({ author: AUTHOR, shown: ["a"], follows: REFERENCE }));
+  });
+
+  it.each<[string, Answer, object]>([
+    ["companies", Response.json({ organizations: [COMPANY] }), { kind: "companies", companies: [{ id: REFERENCE, name: "Kouassi BTP" }], author: AUTHOR }],
+    ["401", status(401), { kind: "ended" }],
+    ["412", status(412), { kind: "another" }],
+    ["502", status(502), { kind: "failed" }],
+    ["no connection", "refused", { kind: "failed" }],
+  ])("tells %s", async (_, answer, told) => {
+    answering({ "/bff/founding/opening": answer });
+    expect(await askNext(REQUEST, [], never())).toEqual(told);
+  });
+});
+
 describe("the founding", () => {
   const refusal = (errors: object) => Response.json({ type: "about:blank", title: "One or more validation errors occurred.", status: 422, errors }, { status: 422 });
 
@@ -95,16 +126,31 @@ describe("the founding", () => {
     expect(await sendFounding(REQUEST, never())).toEqual({ kind: "refused", fields: ["organizationName", "workspaceName"] });
   });
 
+  /** The status came, and the connection was lost before the body was whole. */
+  const cut = (code: number) => new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }), { status: code });
+
+  it.each<[string, Answer, string]>([
+    ["409", status(409), "in-use"],
+    ["403", status(403), "contact"],
+    ["401", status(401), "ended"],
+    ["412", status(412), "another"],
+    ["400", status(400), "defect"],
+    ["404", status(404), "defect"],
+    ["413", status(413), "defect"],
+    ["429", status(429), "defect"],
+    ["a 422 on the reference", refusal({ organizationId: ["The reference must be a UUIDv7."] }), "defect"],
+    ["a 422 on a name and on the reference", refusal({ organizationName: ["x"], organizationId: ["x"] }), "defect"],
+    ["a 422 on nothing", refusal({}), "defect"],
+    ["a 422 without a body", status(422), "defect"],
+    ["a 422 whose body is lost", cut(422), "defect"],
+    ["a 403 whose body is lost", cut(403), "contact"],
+  ])("%s has its own meaning", async (_, answer, kind) => {
+    answering({ "/bff/founding": answer });
+    expect(await sendFounding(REQUEST, never())).toEqual({ kind });
+  });
+
   it.each<[string, Answer]>([
-    ["a 422 on the reference", refusal({ organizationId: ["The reference must be a UUIDv7."] })],
-    ["a 422 on a name and on the reference", refusal({ organizationName: ["x"], organizationId: ["x"] })],
-    ["a 422 on nothing", refusal({})],
-    ["a 422 without a body", status(422)],
-    ["400", status(400)],
-    ["401", status(401)],
-    ["403", status(403)],
-    ["409", status(409)],
-    ["412", status(412)],
+    ["a 201 whose body is lost", cut(201)],
     ["502", status(502)],
     ["503", status(503)],
     ["another company than the one asked", Response.json({ ...COMPANY, id: "01890a5d-ac96-774b-bcce-b302099a8058" }, { status: 201 })],
