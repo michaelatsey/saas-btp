@@ -38,8 +38,20 @@ export function nameError(name: Name, text: string): string | undefined {
   return defect === "too-long" ? `Ce nom a ${length} caractères. Le maximum est de ${MAX_NAME_LENGTH}.` : undefined;
 }
 
-/** How the form is: `editing`; `sending`, the names cannot be changed; `unconfirmed`, neither: the same request alone can go again. */
-export type FormState = "editing" | "sending" | "unconfirmed";
+/**
+ * How the form is. The names can be changed while `editing` alone (BP-001 TSK-1). The same request can go again from
+ * `unconfirmed`, `contact` and `interrupted`, whose next reference is still to be asked; from `ended` and `defect`, none can.
+ */
+export type FormState = "editing" | "sending" | "unconfirmed" | "contact" | "interrupted" | "ended" | "defect";
+
+/** What each answer means. None says that no company exists: a refusal does not tell it of an earlier request. */
+const TOLD: Partial<Record<FormState, string>> = {
+  unconfirmed: "Nous ne savons pas encore si votre entreprise est créée. Renvoyez la même demande : elle ne sera pas créée deux fois.",
+  contact: "Votre numéro de téléphone ou votre adresse e-mail doit d'abord être confirmé. Confirmez-le, puis réessayez : ce que vous avez écrit ici est gardé.",
+  interrupted: "La création de votre entreprise n'est pas terminée. Réessayez dans un instant : ce que vous avez écrit ici est gardé.",
+  ended: "Votre session est terminée. Connectez-vous à nouveau pour créer votre entreprise. Si vous vous connectez depuis cette page, vous devrez écrire à nouveau son nom.",
+  defect: "Votre demande n'a pas été acceptée, et la renvoyer n'y changerait rien. Pour recommencer, rechargez cette page : si votre entreprise existe déjà, elle s'affichera.",
+};
 
 type FieldProps = {
   ref: Ref<HTMLInputElement>;
@@ -127,10 +139,12 @@ type Props = {
   errors: NameErrors;
   state: FormState;
   onSubmit: () => void;
+  /** The way to sign in, once the session is over. */
+  signIn: ReactNode;
 };
 
 /** The one thing asked: the company's name, and under it the first workspace's, which takes it until it is changed (BP-001 TSK-1). */
-export function FoundingForm({ names, onNames, errors, state, onSubmit }: Props) {
+export function FoundingForm({ names, onNames, errors, state, onSubmit, signIn }: Props) {
   const id = useId();
   const title = useTitleFocus();
   const company = useRef<HTMLInputElement>(null);
@@ -138,6 +152,14 @@ export function FoundingForm({ names, onNames, errors, state, onSubmit }: Props)
   const change = useRef<HTMLButtonElement>(null);
   const editing = state === "editing";
   const sending = state === "sending";
+  const told = TOLD[state];
+  const stopped = state === "ended" || state === "defect";
+  const message = useRef<HTMLDivElement>(null);
+
+  // The button pressed is gone: the focus goes to what is said in its place.
+  useEffect(() => {
+    if (stopped && document.activeElement === document.body) message.current?.focus();
+  }, [stopped]);
 
   useEffect(() => {
     if (errors.focus) (errors.focus === "company" ? company : workspace).current?.focus();
@@ -215,23 +237,24 @@ export function FoundingForm({ names, onNames, errors, state, onSubmit }: Props)
         </div>
       )}
 
-      {state === "unconfirmed" && (
-        <div role="alert">
-          <StatusMessage>
-            Nous ne savons pas encore si votre entreprise est créée. Renvoyez la même demande : elle ne sera pas créée deux fois.
-          </StatusMessage>
+      {told && (
+        <div key={state} ref={message} role="alert" tabIndex={-1} className="outline-none">
+          <StatusMessage>{told}</StatusMessage>
         </div>
       )}
 
       <div className="flex flex-col gap-4">
-        <Button type="submit" aria-busy={sending} className="h-11 w-full rounded-[10px] text-base lg:h-13">
-          {state === "unconfirmed" ? "Réessayer" : "Créer mon entreprise"}
-          {sending ? (
-            <LoaderCircle aria-hidden="true" data-icon="inline-end" className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <ChevronRight aria-hidden="true" data-icon="inline-end" />
-          )}
-        </Button>
+        {state === "ended" && signIn}
+        {!stopped && (
+          <Button type="submit" aria-busy={sending} className="h-11 w-full rounded-[10px] text-base lg:h-13">
+            {told ? "Réessayer" : "Créer mon entreprise"}
+            {sending ? (
+              <LoaderCircle aria-hidden="true" data-icon="inline-end" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <ChevronRight aria-hidden="true" data-icon="inline-end" />
+            )}
+          </Button>
+        )}
         <p className="text-[0.8125rem] text-muted-foreground">
           Votre entreprise utilise déjà Rocelis ? Ne la créez pas une seconde fois : demandez une invitation à son responsable.
         </p>

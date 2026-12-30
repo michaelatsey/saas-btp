@@ -47,6 +47,19 @@ export function createFakeFoundingReferences() {
       const company = owned(person, id);
       return company ? { status: 200, body: company } : { status: 404 };
     },
+    /**
+     * A founding under a reference that identifies someone else's company: the next reference is recorded before the
+     * 409 (contract.md §3). @param {string} person @param {string} id @param {string} replacementId @returns {Answer}
+     */
+    refuse(person, id, replacementId) {
+      const mine = referencesOf(person);
+      if (mine.indexOf(id) === mine.length - 1) mine.push(replacementId);
+      return { status: 409, body: { title: "Conflict", status: 409 } };
+    },
+    /** Whether a company of anyone else is under it. @param {string} person @param {string} id */
+    isOthers: (person, id) => companies.has(id) && companies.get(id)?.owner !== person,
+    /** @param {string} person */
+    hasReferences: (person) => referencesOf(person).length > 0,
     /** @param {string} person @param {string} id */
     isReference: (person, id) => referencesOf(person).includes(id),
     clear() {

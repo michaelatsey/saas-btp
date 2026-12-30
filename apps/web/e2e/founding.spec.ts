@@ -25,6 +25,11 @@ const WORKSPACE_MISSING = "Écrivez le nom sous lequel ranger vos chantiers.";
 const TOO_LONG = "Ce nom a 201 caractères. Le maximum est de 200.";
 const UNCONFIRMED = "Nous ne savons pas encore si votre entreprise est créée. Renvoyez la même demande : elle ne sera pas créée deux fois.";
 const NOT_OPENED = "Cette page n'a pas pu s'ouvrir";
+const CONTACT = "Votre numéro de téléphone ou votre adresse e-mail doit d'abord être confirmé. Confirmez-le, puis réessayez : ce que vous avez écrit ici est gardé.";
+const INTERRUPTED = "La création de votre entreprise n'est pas terminée. Réessayez dans un instant : ce que vous avez écrit ici est gardé.";
+const ENDED = "Votre session est terminée. Connectez-vous à nouveau pour créer votre entreprise. Si vous vous connectez depuis cette page, vous devrez écrire à nouveau son nom.";
+const DEFECT = "Votre demande n'a pas été acceptée, et la renvoyer n'y changerait rien. Pour recommencer, rechargez cette page : si votre entreprise existe déjà, elle s'affichera.";
+const OTHERS = "Société d'une autre personne";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -49,6 +54,8 @@ const companyField = (page: Page) => page.getByLabel("Nom de l'entreprise", { ex
 const workspaceField = (page: Page) => page.getByLabel("Vos chantiers seront rangés sous", { exact: true });
 const create = (page: Page) => button(page, "Créer mon entreprise");
 const again = (page: Page) => button(page, "Réessayer");
+const another = (page: Page) => button(page, "Créer une autre entreprise");
+const ways = (page: Page) => page.getByRole("main").getByRole("link");
 const signOut = (page: Page) => button(page, "Se déconnecter").filter({ visible: true });
 const seen = (page: Page) => page.locator("[data-seen-product]");
 const seenName = (page: Page) => seen(page).locator("[data-menu-company]");
@@ -59,6 +66,10 @@ const saidOf = (field: ReturnType<typeof companyField>) =>
 
 async function setStub(data: { person?: string; available?: boolean } = {}) {
   expect((await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify(data) })).status).toBe(204);
+}
+/** Changes what the next foundings meet, without forgetting what was founded (e2e/stub-api.mjs). */
+async function setFounding(data: { contactConfirmed?: boolean; othersCompany?: string; othersNext?: number }) {
+  expect((await fetch(`${STUB}/__stub/founding`, { method: "POST", body: JSON.stringify(data) })).status).toBe(204);
 }
 test.beforeEach(() => setStub());
 test.afterEach(() => setStub());
@@ -523,6 +534,441 @@ test("a company founded before under the same name, but for the white space arou
   await create(page).click();
   await expect(page.getByText(FOUNDED)).toBeVisible();
   await expect(page).toHaveURL("/");
+});
+
+/** The reference that the person's open form has. */
+const outstanding = (page: Page) =>
+  page.evaluate(async () => {
+    const { author } = (await (await fetch("/bff/founding/author")).json()) as { author: string };
+    const opening = await fetch("/bff/founding/opening", { method: "POST", headers: { "X-CSRF": "1", "Content-Type": "application/json" }, body: JSON.stringify({ author, shown: [] }) });
+    return ((await opening.json()) as { reference: string }).reference;
+  });
+
+/** Counts the requests that the page sends to found a company, and those that open a founding. */
+function counted(page: Page) {
+  const sent = { foundings: 0, openings: 0 };
+  page.on("request", (request) => {
+    if (request.url() === `${WEB}/bff/founding`) sent.foundings += 1;
+    if (request.url() === `${WEB}/bff/founding/opening`) sent.openings += 1;
+  });
+  return sent;
+}
+
+/** Both names are in their fields, which cannot be changed. */
+async function expectLocked(page: Page) {
+  for (const [field, value] of [[companyField(page), COMPANY], [workspaceField(page), WORKSPACE]] as const) {
+    await expect(field).not.toBeEditable();
+    await expect(field).toHaveValue(value);
+  }
+}
+
+/** Nothing on the form sends a founding any more, Enter in a field included. */
+async function expectNothingSent(page: Page, act: () => Promise<void>) {
+  const sent = counted(page);
+  await act();
+  await companyField(page).press("Enter");
+  await workspaceField(page).press("Enter");
+  await expect(create(page)).toHaveCount(0);
+  await expect(again(page)).toHaveCount(0);
+  // Longer than the first of the delays after which a request could go again.
+  await page.waitForTimeout(2500);
+  expect(sent.foundings).toBe(0);
+}
+
+test("BP001_AC_25_two_pages_two_names_one_company_and_a_second_one_only_by_choice", async ({ page, context }) => {
+  await openForm(page);
+  await companyField(page).fill(COMPANY);
+  await foundElsewhere(context, "Yao Bâtiment");
+  const before = (await foundings()).length;
+  await create(page).click();
+  await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouassi BTP n'a pas été créée.")).toBeVisible();
+  await expect(ways(page)).toHaveText(["Ouvrir Yao Bâtiment"]);
+  expect(await foundings()).toHaveLength(before + 1);
+
+  // From the choice: an empty form, for another founding.
+  await another(page).click();
+  await expect(companyField(page)).toBeEditable();
+  await expect(companyField(page)).toHaveValue("");
+  await expect(title(page)).toBeFocused();
+  expect(await foundings()).toHaveLength(before + 1);
+  await companyField(page).fill("Kouassi Maintenance");
+  await create(page).click();
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  const [first, second] = (await foundings()).slice(before);
+  expect(second.organizationId).not.toBe(first.organizationId);
+  await page.goto(PATH);
+  await expect(ways(page)).toHaveCount(2);
+  expect((await ways(page).allTextContents()).sort()).toEqual(["Ouvrir Kouassi Maintenance", "Ouvrir Yao Bâtiment"]);
+});
+
+test("BP001_AC_25_a_name_that_differs_by_its_white_space_only_is_not_told", async ({ page, context }) => {
+  await openForm(page);
+  await companyField(page).fill(`\u3000${COMPANY} `);
+  await foundElsewhere(context, COMPANY);
+  await create(page).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  await expect(page.getByText("Une demande précédente")).toHaveCount(0);
+});
+
+test("BP001_AC_25_a_company_whose_founding_was_believed_lost_is_shown_before_any_form", async ({ page }) => {
+  await openForm(page);
+  await companyField(page).fill(COMPANY);
+  await page.route(`${WEB}/bff/founding`, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await create(page).click();
+  await expect(page.getByText(UNCONFIRMED)).toBeVisible();
+  await page.unrouteAll();
+  await page.reload();
+  await expect(title(page)).toHaveText(HAS_ONE);
+  await expect(ways(page)).toHaveText([`Ouvrir ${COMPANY}`]);
+  await expect(page.locator("main input")).toHaveCount(0);
+  await expect(another(page)).toBeVisible();
+});
+
+test("BP001_AC_25_every_company_not_shown_comes_before_a_form_and_before_another_founding", async ({ page }) => {
+  await signIn(page);
+  await foundByCall(page, COMPANY);
+  await foundByCall(page, "Yao Bâtiment");
+  // A higher reference, unused.
+  const next = await page.evaluate(async () => {
+    const post = async (body: object) =>
+      (await (await fetch("/bff/founding/opening", { method: "POST", headers: { "X-CSRF": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) })).json()) as { reference?: string; organizations?: { id: string }[] };
+    const { author } = (await (await fetch("/bff/founding/author")).json()) as { author: string };
+    const { organizations } = await post({ author, shown: [] });
+    return post({ author, shown: organizations!.map(({ id }) => id) });
+  });
+  expect(next.reference).toBeTruthy();
+  const before = (await foundings()).length;
+  const sent = counted(page);
+  await page.goto(PATH);
+  await expect(ways(page)).toHaveCount(2);
+  expect((await ways(page).allTextContents()).sort()).toEqual([`Ouvrir ${COMPANY}`, "Ouvrir Yao Bâtiment"]);
+  await expect(page.locator("main input")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(sent.foundings).toBe(0);
+
+  // One more, founded between what is displayed and the choice: it is shown first, with the others.
+  await foundByCall(page, "Travaux de la rive sud");
+  await another(page).click();
+  await expect(ways(page)).toHaveCount(3);
+  await expect(ways(page).filter({ hasText: "Travaux de la rive sud" })).toBeVisible();
+  await expect(page.locator("main input")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(await foundings()).toHaveLength(before + 1);
+  // The test's own.
+  expect(sent.foundings).toBe(1);
+  await another(page).click();
+  await expect(companyField(page)).toBeEditable();
+  expect(sent.foundings).toBe(1);
+});
+
+/** The page's reference is someone else's company, and the person has founded one of their own under the next. */
+async function refusedWithACompany(page: Page, context: BrowserContext) {
+  await openForm(page);
+  await typeBoth(page);
+  await setFounding({ othersCompany: await outstanding(page) });
+  await foundElsewhere(context, "Yao Bâtiment");
+}
+
+test("BP001_AC_25_after_a_409_a_company_not_shown_is_shown_and_nothing_is_founded_before_the_choice", async ({ page, context }) => {
+  await refusedWithACompany(page, context);
+  const before = (await foundings()).length;
+  await create(page).click();
+  await expect(title(page)).toHaveText(HAS_ONE);
+  await expect(ways(page)).toHaveText(["Ouvrir Yao Bâtiment"]);
+  await expect(page.getByText("Une demande précédente")).toHaveCount(0);
+  await expect(page.locator("main input")).toHaveCount(0);
+  expect(await held(page)).toEqual([]);
+  await page.waitForTimeout(2500);
+  expect(await foundings()).toHaveLength(before + 1);
+
+  // The names typed are there again, and can be changed: it is another founding.
+  await another(page).click();
+  await expect(companyField(page)).toBeEditable();
+  await expect(companyField(page)).toHaveValue(COMPANY);
+  await expect(workspaceField(page)).toHaveValue(WORKSPACE);
+  expect(await foundings()).toHaveLength(before + 1);
+  await create(page).click();
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  expect(await foundings()).toHaveLength(before + 2);
+});
+
+/** From now on this browser is another person, who has founded `name`; the page is not told. */
+async function becomes(context: BrowserContext, name: string) {
+  await context.clearCookies();
+  await setStub({ person: "port" });
+  const tab = await context.newPage();
+  await signIn(tab);
+  await foundByCall(tab, name);
+  await tab.close();
+}
+
+test("after a 409, the names typed are not there for another person who has a company", async ({ page, context }) => {
+  await refusedWithACompany(page, context);
+  // The opening made after the one that follows the 409 is held until the other person is signed in.
+  let letGo!: () => void;
+  const changed = new Promise<void>((resolve) => (letGo = resolve));
+  let authors = 0;
+  await page.route(`${WEB}/bff/founding/author`, async (route) => {
+    authors += 1;
+    await changed;
+    await route.continue();
+  });
+  await create(page).click();
+  await expect.poll(() => authors).toBe(1);
+  await becomes(context, "Société du Port");
+  const before = (await foundings()).length;
+  letGo();
+  await expect(ways(page)).toHaveText(["Ouvrir Société du Port"]);
+  expect(await held(page)).toEqual([]);
+  await expect(page.getByText("n'a pas été créée")).toHaveCount(0);
+  await another(page).click();
+  await expect(companyField(page)).toBeEditable();
+  await expect(companyField(page)).toHaveValue("");
+  await expect(workspaceField(page)).toHaveCount(0);
+  expect(await held(page)).toEqual([]);
+  expect(await foundings()).toHaveLength(before);
+});
+
+test("the choice to found another is the person's who was shown the companies, not the next one's", async ({ page, context }) => {
+  await signIn(page);
+  await foundByCall(page, COMPANY);
+  await page.goto(PATH);
+  await expect(ways(page)).toHaveText([`Ouvrir ${COMPANY}`]);
+  await becomes(context, "Société du Port");
+  const before = (await foundings()).length;
+  const sent = counted(page);
+  const openings: { shown: string[] }[] = [];
+  page.on("request", (request) => void (request.url() === `${WEB}/bff/founding/opening` && openings.push(request.postDataJSON() as { shown: string[] })));
+  // Without the tab being left: nothing else tells the page of the change.
+  await another(page).click();
+  await expect(ways(page)).toHaveText(["Ouvrir Société du Port"]);
+  expect(openings.map(({ shown }) => shown)).toEqual([[]]);
+  await expect(page.locator("main input")).toHaveCount(0);
+  await another(page).click();
+  await expect(companyField(page)).toBeEditable();
+  await page.waitForLoadState("networkidle");
+  expect(await foundings()).toHaveLength(before);
+  expect(sent.foundings).toBe(0);
+});
+
+test("BP001_AC_21_a_409_is_followed_by_the_next_reference_and_nothing_is_told_of_the_other_company", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  const refused = await outstanding(page);
+  await setFounding({ othersCompany: refused });
+  const before = (await foundings()).length;
+  const opened = page.waitForResponse(`${WEB}/bff/founding/opening`);
+  await create(page).click();
+  const opening = await opened;
+  expect(opening.request().postDataJSON()).toMatchObject({ shown: [], follows: refused });
+  const { reference } = (await opening.json()) as { reference: string };
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  await expect(page.getByText(OTHERS)).toHaveCount(0);
+  const sent = (await foundings()).slice(before);
+  expect(reference).not.toBe(refused);
+  expect(sent.map(({ organizationId }) => organizationId)).toEqual([refused, reference]);
+  for (const body of sent) expect(body).toMatchObject({ organizationName: COMPANY, workspaceName: WORKSPACE });
+  await expectCompany(page, COMPANY);
+});
+
+test("BP001_AC_21_a_422_on_the_reference_is_told_and_not_sent_again", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  // A reference that is not the person's, put in on the way to the server, whose 422 is the API's.
+  await page.route(`${WEB}/bff/founding`, (route) =>
+    route.continue({ postData: JSON.stringify({ ...(route.request().postDataJSON() as object), organizationId: "01890a5d-ac96-774b-bcce-b302099a8057" }) }),
+  );
+  const answered = page.waitForResponse(`${WEB}/bff/founding`);
+  await create(page).click();
+  const answer = await answered;
+  expect(answer.status()).toBe(422);
+  expect(Object.keys(((await answer.json()) as { errors: object }).errors)).toEqual(["organizationId"]);
+  await expectNothingSent(page, () => expect(page.getByText(DEFECT)).toBeVisible());
+  await expectLocked(page);
+});
+
+test("BP001_AC_21_each_409_is_followed_by_the_reference_just_after_however_many", async ({ page, context }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await setFounding({ othersCompany: await outstanding(page), othersNext: 4 });
+  // Another page of the person goes through the five, and founds under the sixth.
+  const start = (await foundings()).length;
+  await foundElsewhere(context, "Yao Bâtiment");
+  const references = (await foundings()).slice(start).map(({ organizationId }) => organizationId);
+  expect(new Set(references).size).toBe(6);
+
+  // This one meets the same five, then the company, which is shown; nothing is sent under its reference.
+  await create(page).click();
+  await expect(ways(page)).toHaveText(["Ouvrir Yao Bâtiment"]);
+  await page.waitForLoadState("networkidle");
+  expect((await foundings()).slice(start + 6).map(({ organizationId }) => organizationId)).toEqual(references.slice(0, 5));
+});
+
+test("BP001_AC_21_a_409_after_the_choice_to_found_another_shows_the_same_company_no_second_time", async ({ page }) => {
+  await signIn(page);
+  await foundByCall(page, "Yao Bâtiment");
+  await page.goto(PATH);
+  await another(page).click();
+  await typeBoth(page);
+  // The reference that the form has, after the company shown.
+  const shown = await page.evaluate(async () => {
+    const post = async (body: object) =>
+      (await (await fetch("/bff/founding/opening", { method: "POST", headers: { "X-CSRF": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) })).json()) as { reference: string; organizations: { id: string }[] };
+    const { author } = (await (await fetch("/bff/founding/author")).json()) as { author: string };
+    const ids = (await post({ author, shown: [] })).organizations.map(({ id }) => id);
+    return { ids, reference: (await post({ author, shown: ids })).reference };
+  });
+  await setFounding({ othersCompany: shown.reference });
+  const opened = page.waitForRequest(`${WEB}/bff/founding/opening`);
+  await create(page).click();
+  expect((await opened).postDataJSON()).toMatchObject({ shown: shown.ids, follows: shown.reference });
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  expect((await foundings()).at(-1)).toMatchObject({ organizationName: COMPANY, workspaceName: WORKSPACE });
+});
+
+test("a refusal whose body is lost on the way is told and not sent again", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await page.route(`${WEB}/bff/founding`, (route) => route.continue({ url: `${STUB}/__stub/cut` }));
+  // Playwright gives the address it was sent on to.
+  const answered = page.waitForResponse((response) => response.status() === 422);
+  await create(page).click();
+  await answered;
+  await page.unrouteAll();
+  // Said well before the 35 s after which an answer is given up: the body did end, cut.
+  await expectNothingSent(page, () => expect(page.getByText(DEFECT)).toBeVisible());
+  await expectLocked(page);
+});
+
+test("the company that the person has is the main action, and another one comes second", async ({ page }) => {
+  await signIn(page);
+  await foundByCall(page, COMPANY);
+  await page.goto(PATH);
+  await expect(ways(page)).toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await settled(page);
+  const primary = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.backgroundColor = "var(--primary)";
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  await expect(ways(page)).toHaveCSS("background-color", primary);
+  await expect(another(page)).not.toHaveCSS("background-color", primary);
+});
+
+test("a 409 that gives no other reference ends, and the person asks again", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  const sent = counted(page);
+  await page.route(`${WEB}/bff/founding`, (route) => route.fulfill({ status: 409 }));
+  await create(page).click();
+  await expect(page.getByText(INTERRUPTED)).toBeVisible();
+  await expectLocked(page);
+  expect(sent).toEqual({ foundings: 3, openings: 3 });
+  await page.unrouteAll();
+  await again(page).click();
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  expect(sent).toEqual({ foundings: 4, openings: 4 });
+});
+
+test("an opening that fails after a 409 is alone asked again, until it gives a reference", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await setFounding({ othersCompany: await outstanding(page) });
+  const sent = counted(page);
+  await page.route(`${WEB}/bff/founding/opening`, (route) => route.abort());
+  await create(page).click();
+  for (const openings of [1, 2]) {
+    await expect(page.getByText(INTERRUPTED)).toBeVisible();
+    await expectLocked(page);
+    expect(sent).toEqual({ foundings: 1, openings });
+    if (openings === 1) await again(page).click();
+    await expect.poll(() => sent.openings).toBe(2);
+  }
+  await page.unrouteAll();
+  await again(page).click();
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  expect(sent).toEqual({ foundings: 2, openings: 3 });
+});
+
+test("BP001_AC_09_a_contact_to_confirm_is_told_with_both_names_kept_and_the_same_request_founds", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await setFounding({ contactConfirmed: false });
+  const before = (await foundings()).length;
+  await create(page).click();
+  await expect(page.getByText(CONTACT)).toBeVisible();
+  await expectLocked(page);
+  await page.waitForTimeout(2500);
+  expect(await foundings()).toHaveLength(before + 1);
+  await setFounding({ contactConfirmed: true });
+  await again(page).click();
+  await expect(page.getByText(FOUNDED)).toBeVisible();
+  const [first, second, ...more] = (await foundings()).slice(before);
+  expect(more).toEqual([]);
+  expect({ ...second, replacementId: "" }).toEqual({ ...first, replacementId: "" });
+});
+
+test("a session that is over is told with the way to sign in, and nothing is sent any more", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  expect((await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" })).status).toBe(204);
+  const answered = page.waitForResponse(`${WEB}/bff/founding`);
+  await create(page).click();
+  expect((await answered).status()).toBe(401);
+  await expectNothingSent(page, () => expect(page.getByText(ENDED)).toBeVisible());
+  await expectLocked(page);
+  // The way to sign in works, and the name is typed again.
+  await button(page, "Se connecter").click();
+  await expect(page).toHaveURL("/");
+  await expect(signedIn(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.goto(PATH);
+  await expect(companyField(page)).toHaveValue("");
+});
+
+test("a session found over by the opening that follows a 409 is told the same way", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await setFounding({ othersCompany: await outstanding(page) });
+  await page.route(`${WEB}/bff/founding/opening`, (route) => route.fulfill({ status: 401 }));
+  await create(page).click();
+  await expect(page.getByText(ENDED)).toBeVisible();
+  await expect(button(page, "Se connecter")).toBeVisible();
+  await expect(again(page)).toHaveCount(0);
+});
+
+for (const path of ["/bff/founding", "/bff/founding/opening"]) {
+  test(`the server's answer to another author, of ${path}, erases both names and sends nothing`, async ({ page }) => {
+    await openForm(page);
+    await typeBoth(page);
+    if (path !== "/bff/founding") await setFounding({ othersCompany: await outstanding(page) });
+    const sent = counted(page);
+    await page.route(`${WEB}${path}`, (route) => route.fulfill({ status: 412 }), { times: 1 });
+    await create(page).click();
+    await expect(companyField(page)).toHaveValue("");
+    await expect(companyField(page)).toBeEditable();
+    await expect(workspaceField(page)).toHaveCount(0);
+    expect(await held(page)).toEqual([]);
+    await page.waitForLoadState("networkidle");
+    expect(sent.foundings).toBe(1);
+  });
+}
+
+test("a request that is not accepted is told and not sent again", async ({ page }) => {
+  await openForm(page);
+  await typeBoth(page);
+  await page.route(`${WEB}/bff/founding`, (route) => route.fulfill({ status: 400 }));
+  await create(page).click();
+  await expectNothingSent(page, () => expect(page.getByText(DEFECT)).toBeVisible());
+  await expectLocked(page);
 });
 
 test("an opening that fails shows no form, and is asked again by itself and with the button", async ({ page }) => {
@@ -1032,6 +1478,16 @@ const screens: Screen[] = [
       await create(page).click();
     },
   },
+  ...([["contact", 403, CONTACT], ["ended", 401, ENDED], ["defect", 400, DEFECT], ["interrupted", 409, INTERRUPTED]] as const).map(([name, status, told]) => ({
+    name, title: QUESTION,
+    open: async (page: Page) => {
+      await openForm(page);
+      await typeBoth(page);
+      await page.route(`${WEB}/bff/founding`, (route) => route.fulfill({ status }));
+      await create(page).click();
+      await expect(page.getByText(told)).toBeVisible();
+    },
+  })),
   {
     name: "founded", title: "Vue d'ensemble",
     open: async (page) => {

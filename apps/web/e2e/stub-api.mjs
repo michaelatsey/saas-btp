@@ -10,10 +10,15 @@
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
 // browser's address each one proved.
-// POST /api/v1/organizations founds for a token the API accepts, whatever the reference; `foundingRefused`
+// POST /api/v1/organizations founds for a token the API accepts; once the person was given references, any other one is
+// the API's 422 on `organizationId`, and one that someone else's company has, its 409. `foundingRefused`
 // (default false) makes it answer 401, and a name that BP001-R7 refuses, the API's 422. POST /api/v1/founding-references gives each person their references
 // (tests/support/fake-founding-references.mjs); a founding under one of them is then a company they can read,
 // with its workspace.
+// POST /__stub/founding changes what the next foundings meet and forgets nothing: `contactConfirmed` (false: the API's
+// 403), `othersCompany`, the reference under which someone else's company now is, and `othersNext` (0 to 10), how many of
+// the references that the next 409s record are someone else's too.
+// POST /__stub/cut is a 422 whose body is lost on the way.
 // Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
 // each person's account identifier.
@@ -37,6 +42,8 @@ let person = "none";
 let tokenSeconds = 600;
 let apiRequests = 0;
 let foundingRefused = false;
+let contactConfirmed = true;
+let othersNext = 0;
 /** The bodies of the foundings received, refused ones included. */
 const foundings = [];
 const references = createFakeFoundingReferences();
@@ -155,14 +162,38 @@ async function foundingAnswer(req) {
   if (foundingRefused || caller === undefined) return { status: 401 };
   const refusal = nameRefusal(body);
   if (refusal) return refusal;
+  if (!contactConfirmed) return { status: 403, body: { title: "The contact must be confirmed.", status: 403 } };
   // A replay: the company as it was founded, whatever the names sent (contract.md §3).
   const founded = references.read(caller, body.organizationId);
   if (founded.status === 200) return founded;
+  if (references.hasReferences(caller) && !references.isReference(caller, body.organizationId)) {
+    return { status: 422, body: { title: "One or more validation errors occurred.", status: 422, errors: { organizationId: ["The reference is not one of the caller's."] } } };
+  }
+  if (references.isOthers(caller, body.organizationId)) {
+    const refused = references.refuse(caller, body.organizationId, body.replacementId);
+    if (othersNext > 0 && references.isReference(caller, body.replacementId)) {
+      othersNext -= 1;
+      references.commit("someone else", body.replacementId, "Société d'une autre personne");
+    }
+    return refused;
+  }
   if (references.isReference(caller, body.organizationId)) {
     references.commit(caller, body.organizationId, body.organizationName);
     foundedWorkspaces.push({ founder: caller, organizationId: body.organizationId, name: body.workspaceName });
   }
   return { status: 201, body: { id: body.organizationId, name: body.organizationName, status: "declared" } };
+}
+
+async function setFounding(req) {
+  const body = await jsonOf(req);
+  const confirmed = body.contactConfirmed ?? contactConfirmed;
+  if (typeof confirmed !== "boolean" || !["undefined", "string"].includes(typeof body.othersCompany)) return 400;
+  const next = body.othersNext ?? othersNext;
+  if (!Number.isSafeInteger(next) || next < 0 || next > 10) return 400;
+  contactConfirmed = confirmed;
+  othersNext = next;
+  if (body.othersCompany) references.commit("someone else", body.othersCompany, "Société d'une autre personne");
+  return 204;
 }
 
 async function toIdentityHost(req, res) {
@@ -197,9 +228,15 @@ createServer((req, res) => {
       }
       ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused } = state);
       references.clear();
+      contactConfirmed = true;
+      othersNext = 0;
       foundedWorkspaces = [];
       res.writeHead(204).end();
     });
+    return;
+  }
+  if (req.method === "POST" && req.url === "/__stub/founding") {
+    setFounding(req).then((status) => res.writeHead(status).end(), () => res.writeHead(400).end());
     return;
   }
   if (req.method === "GET" && req.url === "/__stub/person-requests") {
@@ -224,6 +261,11 @@ createServer((req, res) => {
       ({ status, body }) => res.writeHead(status, body && { "content-type": status === 422 ? "application/problem+json" : "application/json" }).end(body && JSON.stringify(body)),
       () => res.writeHead(400).end(),
     );
+    return;
+  }
+  if (req.method === "POST" && req.url === "/__stub/cut") {
+    res.writeHead(422, { "content-type": "application/problem+json", "content-length": "1000" });
+    res.write('{"errors":{', () => setTimeout(() => res.destroy(), 50));
     return;
   }
   // A page's data whose connection is lost on the way.
