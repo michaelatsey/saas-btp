@@ -6,8 +6,10 @@ Refs: issue #167; its design record (ADR-ORG-017):
 https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8209703938 (choices D1 to D4, checks V1 to
 V12) and https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8209704279 (rejected options, evidence,
 assumptions); the maintainer's answer to Q9:
-https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8210034241; BP-006 `process.md` and `contract.md`.
-Extends: ADR-ARCH-034 decision 4; ADR-ARCH-040 decision 1; ADR-ARCH-090 points 2 and 6; ADR-ARCH-095 sections 5 and 10.
+https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8210034241, and the comment that completes it:
+https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8210596727; BP-006 `process.md` and `contract.md`.
+Extends: ADR-ARCH-033 decisions 1 and 2; ADR-ARCH-034 decision 4; ADR-ARCH-040 decision 1; ADR-ARCH-064 decision 7; ADR-ARCH-090
+points 2 and 6; ADR-ARCH-095 sections 5 and 10.
 
 ## Context
 BP-006 creates the first site. Its contract says what the operation does. Four of its choices bind later work, or need
@@ -24,8 +26,10 @@ a decision record by an earlier decision, and are taken here:
   refreshes one for a founding only.
 
 Claude and Codex signed decisions 1 and 2 (choices D2 and D3 of the record). Decision 3 is the maintainer's: their answer to
-Q9, completed on 2026-12-30, while the contract was reviewed, by the limit on an answer to a creation.
-Decision 4 applies to a second operation what is decided for the first, with one difference. Nothing here is built.
+Q9, completed on 2026-12-30, while the contract was reviewed, by the limit on an answer to a creation (the second comment of Refs).
+How the pages keep that answer is not a new design: decisions 3 and 4 apply to a second form what ADR-ARCH-090 points 2 and 6 decide
+for the first, and say each difference with its reason. What the two models left unsigned, choice D4, is the coordination
+of the windows: it stays open, and nothing here settles it. Nothing here is built.
 
 ## Decision
 
@@ -85,13 +89,15 @@ the form of a creation, with these differences, which BP006-R10 asks for since i
 
 - **The pages compare the session, not the account.** The same person signing in again types the name again.
 - **What was typed is erased**, and not only hidden, when a check finds nobody signed in, and at a 401.
-- **The check asks the API**, so that a session ended from another device is found too.
-- **A successful read of the sites is itself an answered check.** The web application's server gives the sites with the digest of the
-  session that they were read under.
+- **The check asks the API**, so that a session ended from another device is found too. That call takes time, and somebody else can
+  sign in meanwhile. So the server reads the session in its own store once more after the API's answer, and answers with nothing awaited
+  in between. A session that is no longer there is not confirmed: a sign-in deletes the one that the browser had.
+- **Sites are shown under a check too.** The web application's server gives them with the digest of the session that they were read
+  under, and the page shows them once a check confirmed that same session. A read is not a check.
 - **An answer to a creation waits for a check.** It is shown when a check begun after it arrived was answered with the session that
   sent it, and the page noticed no newer message nor change of visibility since.
 
-The maintainer accepts the limit of that last rule. If somebody else signs in after the server answered the check, and the
+The maintainer accepts the limit of that last rule, in the comment that completes Q9. If somebody else signs in after the server answered the check, and the
 page missed the message, the answer to the first person's creation may be seen until the next answered check, as what was
 already on the screen may. Nothing is ever sent under the second person.
 
@@ -107,12 +113,16 @@ The creation of a site asks for an identity level, so the API accepts only a rec
 application's server refreshes one for each sending, with the steps and the limits of ADR-ARCH-090 point 6. Point 6's "every other
 operation keeps today's rule" now means every operation but these two.
 
-**One difference, for the creation of a site only.** When the API answers 401 to the creation, the server reads
-`GET /api/v1/workspaces` once, with the same token, within the time left of the route. That read accepts a token for its whole
-life, so its own 401 means that the session ended, and the page gets 401. Any other outcome, or no time left, is the 503 of
-point 6. The creation is not sent a second time. The reason: a creation of a site ends with its session (BP006-R10), and the person is
-then asked to sign in again (BP006-AC-16), while a token refused for its age must not be told as a session that ended. The API gives
-both the same 401, and that read tells them apart.
+This extends ADR-ARCH-064 decision 7: the generic forward also refuses `POST sites`, compared as it compares the two operations of a
+founding. A creation goes through its own route only, which compares the session and refreshes the token. The rest of that decision stands.
+
+**A 401 of the API does not say that the session ended.** The API gives the same one to a token that it refuses for another reason,
+such as its age or a clock set apart. Only a refused refresh says that the session is over, as point 6 has it. Point 6 leaves that refresh
+to the next sending. For the creation of a site, the server makes it at once, within the time left of the route: refused, the page gets
+401; any other outcome, or no time left, is the 503 of point 6. The creation is not sent a second time. The check of decision 3 treats
+a 401 of the API in the same way: a refused refresh is a session that ended, and anything else is a check without an answer. The
+reason: a creation of a site ends with its session (BP006-R10), and the person is then asked to sign in again (BP006-AC-16), while what
+they typed must not be erased when their session lives.
 
 ## Consequences
 - The first withdrawal (#164, #166) is tested with a creation held open, in both orders. Nothing in the database forces a

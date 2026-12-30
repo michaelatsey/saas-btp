@@ -1,7 +1,7 @@
 ---
 id: BP-006-contract
 status: validated
-validated_by: agreement of the two reviewers
+validated_by: michaelatsey
 validated_on: 2026-12-30
 issue: 167
 applies: [INV-SITE-01, INV-SITE-02, INV-SITE-03, INV-ACCESS-05, INV-ACCESS-09, INV-ACCESS-11, INV-ACCESS-12, INV-ACCESS-14, INV-ACCESS-18, ADR-ARCH-018, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-043, ADR-ARCH-054, ADR-ARCH-059, ADR-ARCH-064, ADR-ARCH-070, ADR-ARCH-090, ADR-ARCH-093, ADR-ARCH-095, ADR-ARCH-096, naming.md#aggregate-identifiers, sql.md#keys, sql.md#rls, sql.md#audit--lifecycle]
@@ -49,7 +49,7 @@ decision 7). Every signed-in person meets that level (BP002-R4): nobody is asked
 token for its whole life.
 
 **A site**, wherever it is answered: `id`, `workspaceId`, `name`, `state`, `createdAt` (an instant in
-UTC) and `createdByMe`, true for its creator only. No answer holds an identifier, a phone number or an
+UTC) and `isCreatedByMe`, true for its creator only. No answer holds an identifier, a phone number or an
 e-mail address of the creator.
 
 ### Create a site — `POST /api/v1/sites`
@@ -139,7 +139,8 @@ writes nothing. A failure is §4's.
 
 - **Failure.** The three rows commit together or not at all. A failure before the commit is rolled back. A failure during the
   commit, or after it while the answer is made or sent, can leave the three rows committed although the caller got a 500 or
-  nothing. The same reference, sent again, settles it: 200 if they are there, 201 otherwise.
+  nothing. The same reference, sent again, settles it, in the order of §3: 200 if they are there and the person reads the site; if they are not, 201, or the
+  refusal that §3 gives at that moment.
 - **The same creation twice, or at once.** The second insert of the receipt waits for the first transaction to end, then
   goes on from step 3 if it was committed, or creates the site if it was not. Both sendings get the same site.
 - **A right withdrawn meanwhile.** ADR-ARCH-096 decision 1: the creation holds the lock from step 1 to its commit, and a
@@ -185,7 +186,8 @@ writes nothing. A failure is §4's.
 - What a refusal reveals: §2. A 404 is the same whatever its cause. `reference-in-use` is said to someone who takes
   part in the workspace they named, whether or not they read the site (BP006-R9, INV-ACCESS-09).
 - `sql.md` (RLS) and `.claude-context/context/architecture/architecture.md` section 2 are brought up to date by the delivery that writes these policies
-  (ADR-ARCH-095, Consequences).
+  (ADR-ARCH-095, Consequences). `sql.md` (RLS) then also names the receipt, whose policies are limited to the subject's own rows and to no
+  workspace (choice D1 of the design).
 
 ## 6. The web application's part
 
@@ -197,13 +199,15 @@ and the CSRF header; ADR-ARCH-070 where a file goes; ADR-ARCH-093 the sizes.
 | Route | Carries | Does |
 |---|---|---|
 | `POST /bff/sites` | The session's digest; the body of §2 | Compares the digest with the session of the cookie. Different: 412, nothing sent. Otherwise refreshes the token for this sending and sends it, as ADR-ARCH-090 point 6 says, but for an API's 401 (below), and relays the API's answer |
-| `GET /bff/sites/session` | Nothing | Has the API check the session, by a read with the session's token: `GET /api/v1/workspaces` or, when that read fails, `GET /api/v1/sites`. 200, the digest, as soon as the API accepted one of them. 401 when nobody is signed in or the API answers 401, a session ended from another device included; no other failure gives it. 503, no answer to the check, when neither read answered |
+| `GET /bff/sites/session` | Nothing | Has the API check the session, by a read with the session's token: `GET /api/v1/workspaces` or, when that read fails, `GET /api/v1/sites`. Once the API accepted one of them, reads the session in the server's own store again: still there, 200 with the digest, nothing being awaited between that read and the answer. 401 when nobody is signed in, when that last read finds no session, or when the session ended (below), from another device included; no other failure gives it. 503, no answer to the check, in every other case |
 
-- **A 401 of the API to a creation**, whose token was just refreshed (ADR-ARCH-096 decision 4): the server reads
-  `GET /api/v1/workspaces` once, with the same token, within what is left of the route's 31 s. That read accepts a token for its
-  whole life, so its own 401 means that the session ended: the page gets 401. Any other outcome, or no time left: 503. The
-  creation is not sent a second time.
-- `/bff/api/*` refuses `POST sites`, as it does the founding's (`apps/web/src/server/bff/forward.ts`).
+- **A 401 of the API**, to a creation or to a check, does not say that the session ended (ADR-ARCH-096 decision 4): the API gives it
+  also to a token that it refuses for another reason. The server then asks for one more refresh, under the session's lease, and writes
+  the tokens that it gets (`apps/web/src/server/bff/refresh.ts`). Refused: the session is over, and the page gets 401. Any other
+  outcome: 503. For a creation, this fits in what is left of the route's 31 s: with no time for it, 503 without asking. The creation is not
+  sent a second time.
+- `/bff/api/*` refuses `POST sites`, as it does the founding's (ADR-ARCH-096 decision 4, which extends ADR-ARCH-064 decision 7;
+  `apps/web/src/server/bff/forward.ts`).
 - The digest is ADR-ARCH-096 decision 3's. The read that opens the form gives it too.
 - Sites and workspaces are read by the server for each page as `readWorkspaces` does
   (`apps/web/src/server/data/found-company.ts`): a read that failed is told apart from an empty one and from a session
@@ -213,7 +217,8 @@ and the CSRF header; ADR-ARCH-070 where a file goes; ADR-ARCH-093 the sizes.
 ### « Chantiers », and the page of a site
 
 The addresses are in English and the words shown in French: `/sites` for « Chantiers », `/sites/new` for the form,
-`/sites/{id}` for one site. `/sites` takes the place of the address that « Chantiers » has in the menu today.
+`/sites/{id}` for one site. `/sites` takes the place of `/chantiers`, the address that
+« Chantiers » has in the menu today, which is not redirected and answers 404 (#619). « Nouveau chantier », in the site header, leads to `/sites/new`.
 
 - « Chantiers » shows every site of the list, grouped by company when the person has several workspaces, with its name and
   the day and time of its creation in the time zone of the browser.
@@ -225,7 +230,7 @@ The addresses are in English and the words shown in French: `/sites` for « Chan
 - Creating is offered, here and in the site header, only for a workspace whose `permissions`, just read, hold `create_site`
   and whose company's name was read, since the creation always shows it (BP006-R5). `permissions` that are absent, a token that is
   not known and a read that failed offer nothing. A form whose company's name is not known sends nothing.
-- The page of a site shows its name, « En cours », and its date, with « par vous » when `createdByMe` is true. A 404 has
+- The page of a site shows its name, « En cours », and its date, with « par vous » when `isCreatedByMe` is true. A 404 has
   one text, whatever its cause.
 - The entry « Chantiers » of `apps/web/src/components/menu-entries.ts` becomes ready, and no longer announces what no process
   gives a site.
@@ -241,8 +246,12 @@ The addresses are in English and the words shown in French: `/sites` for « Chan
 - **The place.** With one workspace, the page shows the name of its company and asks nothing. With several, it asks the
   person to choose among those that offer creating, and none is chosen in advance. The place is the page's own: what another page
   shows does not change it.
-- **Sending** follows a press of the button, one sending at a time, never by itself (BP006-D3). Without a connection nothing
-  leaves the page. The page stops waiting after 35 s; the server's route ends within the 31 s of ADR-ARCH-090 point 6.
+- **Sending** follows a press of the button, one sending at a time, never by itself (BP006-D3). The page stops
+  waiting after 35 s; the server's route ends within the 31 s of ADR-ARCH-090 point 6.
+- **Without a connection**, when the browser says so at the press, nothing leaves the page, which says: « Pas de connexion. Créer un
+  chantier demande Internet : réessayez une fois connecté. Ce que vous avez écrit reste ici tant que cette page est ouverte. » It
+  adds that nothing was created (BP006-AC-11), unless an earlier sending of this creation was left without an answer: the result
+  is then still not known (BP006-R11). A sending that left and failed is one without an answer.
 - **From the press of the button until the answer**, the name, the place and the confirmation cannot be changed, and what is sent
   is what the page shows. A 422 on the name, a 409 or a refusal lets the name and the place be changed again, as the table says,
   only if no earlier sending of this creation was left without an answer. A 409 `same-name` lets the person confirm in every
@@ -272,16 +281,17 @@ The addresses are in English and the words shown in French: `/sites` for « Chan
 ADR-ARCH-096 decision 3: the rules of ADR-ARCH-090 point 2 for a change of person apply to every page that
 shows a site or the form, comparing the session's digest and not the account's.
 
-- A check is `GET /bff/sites/session`, or a successful read of the sites by the web application's server for a page: the sites
-  come with the digest of the session that they were read under, and the page may show them, whatever became of the
-  workspaces. A read is a check begun when the read began. A newer message or change of visibility makes an earlier check void.
+- A check is `GET /bff/sites/session`, and nothing else is one. A newer message or change of visibility makes an earlier check void.
+- The sites come with the digest of the session that they were read under. The page shows them once a check begun since it opened, or came
+  back into view, was answered with that same session, whatever became of the workspaces. The check may run beside the read.
 - The page hides the names when it is no longer visible, or when it hears that another page opened or that somebody signed out.
   It shows them again only after a check begun since then. While it stays visible, it checks every 30 s.
 - **An answer to a creation**, the sites of a `same-name` included, is held until a check begun after it arrived was answered with
   the session that sent it, and is shown if the page noticed no newer message nor change of visibility since. The limit is the one
-  the maintainer accepts in ADR-ARCH-096 decision 3: when somebody else signs in after the server answered that check, and the page
-  missed the message, that answer may be seen until the next answered check, like what was already on the screen. An answer
-  held while the check has no answer is a result not known.
+  that the maintainer accepts (ADR-ARCH-096 decision 3; their comment on #167:
+  https://github.com/michaelatsey/saas-btp/issues/167#issuecomment-8210596727): when somebody
+  else signs in after the server answered that check, and the page missed the message, that answer may be seen until the next answered check, like what was already on the screen. An
+  answer held while the check has no answer is a result not known.
 - Nothing is ever sent under the second person: the server compares the digest at each sending.
 - The same session: shown. Another one, or none: what was typed is erased, and the sites are read again for whoever is signed in.
 - No answer to a check: a page that came back into view keeps the names hidden and what was typed in memory. One that stayed
@@ -325,20 +335,20 @@ Three things do not exist yet, and a test makes them in its own database, the un
 | BP006-AC-01 | The unit of work of §3; Owner through the ownership (§5); the pages of §6 | Integration, Access (a founder from before the roles), Web |
 | BP006-AC-02 | A reference for each creation (§6); no update policy | Integration, Web |
 | BP006-AC-03 | The list and the read of §2; the pages of §6 | Integration, Web |
-| BP006-AC-04 | `createdByMe`, and no other word on the creator (§2) | Integration, Host (the whole body, for the creator and for another reader), Web |
+| BP006-AC-04 | `isCreatedByMe`, and no other word on the creator (§2) | Integration, Host (the whole body, for the creator and for another reader), Web |
 | BP006-AC-05 | A failed read told apart from an empty one (§6); `permissions` absent when not read (§2) | Host; Web, on the built server: the sites not read; the workspaces not read and the sites read, which are shown on a page just opened and on one that came back into view, the check answered 200; neither read, no answer to the check; one company not read; `permissions` absent |
 | BP006-AC-06 | The list across workspaces (§2); the place held by the page (§6) | Integration; Web, with one of the two companies not read: its sites apart, creating not offered there |
 | BP006-AC-07 | The measure of §2, in the domain and in the page | Domain (limits in Unicode scalar values, white space around), Features (nothing written), Host (422 and field), Web |
 | BP006-AC-08 | Step 9 of §3; the confirmation (§2); the page (§6) | Domain (the comparison), Integration (nothing written without a confirmation), Web (the confirmation kept after a lost answer and a new reference, dropped when the name or the place changes) |
 | BP006-AC-09 | The read of step 9 through the select policy, without the name | Integration: the same readable sites, with and without a hidden site of this name, in the same workspace and in another: same answer, same statements, and no difference of time that follows the hidden name, measured over repeated creations against a hidden name that does not match |
 | BP006-AC-10 | No unique key on a name (§4) | Integration, two people of the same workspace: both read the names before either commits, and neither is warned; one commits before the other reads, who is warned then confirms. Two sites each time, each with its creator |
-| BP006-AC-11 | The page sends nothing without a connection, nor by itself (§6) | Web |
+| BP006-AC-11 | The page sends nothing without a connection, nor by itself, and its words (§6) | Web: the press without a connection, first with nothing sent before, then after a sending without an answer, which is not told that nothing was created; the connection back, nothing sent before a press |
 | BP006-AC-12 | The replay of §3; the result not known (§6) | Integration, a creation committed whose answer is lost, then sent again; Web, with a sending held open: the name, the place and the confirmation locked during it, the name and the place still locked once it had no answer, a `same-name` that comes after a lost answer then confirmed |
 | BP006-AC-13 | The primary key of `site.creation_receipts` and step 6 of §3 | Integration, two sendings at once |
 | BP006-AC-14 | What leaving erases and says (§6); a reference for each creation | Integration, Web |
 | BP006-AC-15 | Step 4 of §3, before anything sent is read; no update policy | Integration, with another name, an invalid one, another workspace, and the right to create withdrawn; Web |
-| BP006-AC-16 | The session re-check (401); the digest of the session, and the read after an API's 401 (§6) | Host; Web, on the built server: a session ended before the sending, and one ended between the refresh and the API's check, each asked to sign in again; an API's 401 while the session lives, and one whose read has no answer, each a result not known; one creation sent each time |
-| BP006-AC-17 | The digest compared by the server; the check between pages (§6); the select policy | Web, two people: windows side by side, a page hidden then visible; a page that missed every message and receives a late 201, 200 and 409 that names sites, none shown when the second person signed in before the check was answered, and hidden by the next answered check when they signed in after; no sending under the second person in either case; a session ended from another device, then the page seen again; the same person signed in again, who finds no name typed. Integration (the list) |
+| BP006-AC-16 | The session re-check (401); the digest of the session, and the refresh after an API's 401 (§6) | Host; Web, on the built server: a session ended before the sending, and one ended between the refresh and the API's check, each asked to sign in again; an API's 401 while the session lives (a token refused for its age, and one issued ahead of the API's clock), and one whose second refresh has no answer, each a result not known, with what was typed still there, for a creation and for a check; one creation sent each time |
+| BP006-AC-17 | The digest compared by the server; the check between pages (§6); the select policy | Web, two people: windows side by side, a page hidden then visible; a page that missed every message and receives a late 201, 200 and 409 that names sites, none shown when the second person signed in before the check was answered, and hidden by the next answered check when they signed in after; the API's read of a check held open while the second person signs in, every message lost, then let go: neither an answer nor a site is shown; no sending under the second person in either case; a session ended from another device, then the page seen again; the same person signed in again, who finds no name typed. Integration (the list) |
 | BP006-AC-18 | Step 7 of §3, 403; the offer of §6 | Integration (an access with no role that allows it), Host (the body), Web |
 | BP006-AC-19 | A failure to take the lock or to ask gives 500 (§2) | Integration, with the question made to fail; Host (no body) |
 | BP006-AC-20 | Step 5 of §3, 404 | Integration: an owner without an access, a member without one, a stranger, a workspace that does not exist; Host (the same answer) |
@@ -376,8 +386,8 @@ policies of §5, are written for Site as they are for Access. The architecture t
 ## 9. Open points
 
 - **The coordination of a browser's windows** (choice D4 of the design). Nobody signed one that leaves no moment during which a window in view
-  still shows the first person's sites, or an answer to their creation. The maintainer accepts that moment (ADR-ARCH-096 decision 3), so
-  §6 rests on ADR-ARCH-090 and on what BP006-R8, BP006-R10, BP006-R11 and BP006-D3 require of the page, and builds
+  still shows the first person's sites, or an answer to their creation. The maintainer accepts that moment (ADR-ARCH-096
+  decision 3, and the comment that §6 cites), so §6 rests on ADR-ARCH-090 and on what BP006-R8, BP006-R10, BP006-R11 and BP006-D3 require of the page, and builds
   nothing of the two positions on locks.
 - **A protection against a very large number of creations**: no rate limit is part of this contract, and no `429`. A creation
   needs a signed-in person who holds the permission.
