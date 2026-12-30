@@ -23,8 +23,9 @@ a decision record by an earlier decision, and are taken here:
 - BP006-D1 asks for the lowest identity level. ADR-ARCH-038 decision 6 then accepts a recent token only, and ADR-ARCH-090 point 6
   refreshes one for a founding only.
 
-Claude and Codex signed decisions 1 and 2 (choices D2 and D3 of the record). Decision 3 is the maintainer's, and
-decision 4 applies to a second operation what is decided for the first. Nothing here is built.
+Claude and Codex signed decisions 1 and 2 (choices D2 and D3 of the record). Decision 3 is the maintainer's: their answer to
+Q9, completed on 2026-12-30, while the contract was reviewed, by the limit on an answer to a creation.
+Decision 4 applies to a second operation what is decided for the first, with one difference. Nothing here is built.
 
 ## Decision
 
@@ -85,7 +86,14 @@ the form of a creation, with these differences, which BP006-R10 asks for since i
 - **The pages compare the session, not the account.** The same person signing in again types the name again.
 - **What was typed is erased**, and not only hidden, when a check finds nobody signed in, and at a 401.
 - **The check asks the API**, so that a session ended from another device is found too.
-- **Nothing that was not on the screen is shown without a check**, the answer to a creation included.
+- **A successful read of the sites is itself an answered check.** The web application's server gives the sites with the digest of the
+  session that they were read under.
+- **An answer to a creation waits for a check.** It is shown when a check begun after it arrived was answered with the session that
+  sent it, and the page noticed no newer message nor change of visibility since.
+
+The maintainer accepts the limit of that last rule. If somebody else signs in after the server answered the check, and the
+page missed the message, the answer to the first person's creation may be seen until the next answered check, as what was
+already on the screen may. Nothing is ever sent under the second person.
 
 The server gives the page a digest of the
 session's identifier, with a label of its own; it is neither the identifier nor the key under which the
@@ -96,9 +104,15 @@ none is built.
 
 ### 4. The token of a creation
 The creation of a site asks for an identity level, so the API accepts only a recent token for it (ADR-ARCH-038 decision 6). The web
-application's server refreshes one for each sending, with the steps, the limits and the answers of ADR-ARCH-090 point 6: a token
-refused for its age is never told as a session that ended. Point 6's "every other operation keeps today's rule" now means
-every operation but these two.
+application's server refreshes one for each sending, with the steps and the limits of ADR-ARCH-090 point 6. Point 6's "every other
+operation keeps today's rule" now means every operation but these two.
+
+**One difference, for the creation of a site only.** When the API answers 401 to the creation, the server reads
+`GET /api/v1/workspaces` once, with the same token, within the time left of the route. That read accepts a token for its whole
+life, so its own 401 means that the session ended, and the page gets 401. Any other outcome, or no time left, is the 503 of
+point 6. The creation is not sent a second time. The reason: a creation of a site ends with its session (BP006-R10), and the person is
+then asked to sign in again (BP006-AC-16), while a token refused for its age must not be told as a session that ended. The API gives
+both the same 401, and that read tells them apart.
 
 ## Consequences
 - The first withdrawal (#164, #166) is tested with a creation held open, in both orders. Nothing in the database forces a
@@ -124,6 +138,8 @@ maintainer accepting no moment at all.
 - **A 409 without the list** (decision 2). Rejected: the person would have to look for the site that they are offered to open.
 - **Holding a sign-in until no window shows a site** (Web Locks, decision 3). Not chosen by the maintainer: it changes the
   last step of every sign-in on the web, and a frozen window can hold it.
+- **A check of the application by the API** (BP006-D2). Not chosen by the maintainer: D2 says what the product offers, and the same
+  person holds the same permission from either application.
 - **The account's digest of the founding** (decision 3). Rejected: a name typed in a session that ended would come back at the next
   sign-in of the same person, against BP006-R10.
 
