@@ -211,25 +211,29 @@ Those of the site are in `docs/domain/site.md`.
 
 - **BP006-R8** — One creation gives at most one site, however many times it is sent, including at
   the same time. It is recognized by its reference, as `naming.md`, section "Aggregate identifiers",
-  says. When the reference identifies a site that the person reads, that site is given back as it
-  is: the name, the place or anything else sent this time changes nothing of it, no other site is
-  created, and the person is not warned about the very site that this creation gave. When the site
-  has another name than the one sent, the person can see it: they are never told that a site of the
-  new name was created. What is answered when the person reads the site but may no longer create one
-  is left to the contract, as said below. A new creation, asked on purpose, has its own
-  reference and gives its own site.
-- **BP006-R9** — When the reference identifies a site that does not come of this creation and that
-  the person does not read, the creation is refused in a workspace where they take part. They learn
-  only that the reference is in use, the creation receives a new one, and the person can send it
-  again. A site that does come of this creation, and that the person no longer reads, is not such a
-  case: the creation, sent again, gives no other site, is given no new reference, changes nothing of
-  the site and reveals nothing of it. Having created a site gives no lasting access to it: a person
-  who no longer takes part in its workspace gets the answer of rule BP006-R2, whether they send the
-  creation again or open the site.
+  says, and by the person who sends it: it is the same creation only when the same person sends the
+  same reference. When that creation already gave a site, and the person reads it, that site is given
+  back as it is: the name, the place or anything else sent this time changes nothing of it, no other
+  site is created, and the person is not warned about the very site that this creation gave. When the
+  site has another name than the one sent, the person can see it: they are never told that a site of
+  the new name was created. What is answered when the person reads the site but may no longer create
+  one is left to the contract, as said below. Any other use of a reference that identifies a site
+  gives nothing back: rule BP006-R9 applies. A new creation, asked on purpose, has its own reference
+  and gives its own site.
+- **BP006-R9** — When the reference identifies a site that does not come of this creation, the
+  creation is refused in a workspace where the person takes part, whether they read that site or
+  not. They learn only that the reference is in use, the creation receives a new one, and the person
+  can send it again. A site that does come of this creation, and that the person no longer reads, is
+  not such a case: the creation, sent again, gives no other site, is given no new reference, changes
+  nothing of the site and reveals nothing of it. The answer does not confirm that the site exists,
+  and does not lead the person to send it as a new creation. Having created a site gives no lasting
+  access to it: a person who no longer takes part in its workspace gets the answer of rule BP006-R2,
+  whether they send the creation again or open the site.
 - **BP006-R10** — A creation belongs to the person who began it. It is never sent under another
   person. The name typed is gone when they leave the page, when their session ends or when somebody
-  else signs in on the same browser. Neither that name, nor the answer to the creation, nor the
-  names of their sites are given to the next person.
+  else signs in on the same browser. Neither that name nor the answer to the creation is given
+  to the next person. The list of the next person follows rule BP006-R12: it holds every site that
+  they read themselves, one that both people read included, and no other.
 - **BP006-R11** — « Nothing was created » is said only when it is certain. Once a sending got no
   answer, the person is told that the result is not known, and no later loss of connection nor
   refusal is presented as proof that no site exists. While a sending is under way or has no answer,

@@ -113,7 +113,6 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - Given two people who may create a site in the same workspace
 - When both create « Villa Cocody » at the same moment, and one who is warned confirms
 - Then exactly two separate sites exist, each with its own creator
-- And one who is warned and does not confirm has created nothing
 
 ## Repetition and interruption
 
@@ -178,9 +177,9 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - Given a creation begun by a first person, sent or not
 - When a second person signs in on the same browser
 - Then the creation is not sent under the second person
-- And the second person is given neither the name typed, nor the answer to it, nor the names of the
-  first person's sites
-- And they see only the sites that they read themselves
+- And the second person is given neither the name typed, nor the answer to the creation
+- And their list holds every site that they read themselves, one that the first person reads too
+  included, and no other
 - And if the first person's creation had given a site, that person remains its creator
 
 ## Refusals and misuse
@@ -200,6 +199,7 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - When a creation is sent under them
 - Then it is refused, and no site exists from it
 - And they are not told that their role does not allow it
+- And the sites that exist already are unchanged
 
 **BP006-AC-20 — No access to the workspace**
 - Given a person who has no access to a workspace: the owner of the company, a person with a role in
@@ -234,6 +234,8 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - When they send that creation again
 - Then no other site exists from it, the site is unchanged, and they learn neither its name nor its
   state
+- And in both cases the answer does not confirm that the site exists, and does not lead them to send
+  it as a new creation
 
 **BP006-AC-23 — A creation names another creator or another date**
 - Given a signed-in person, and a creation that names somebody else as its creator or gives a date
@@ -243,9 +245,9 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
   creation
 - And when the signed-in person may not create a site there, none is created, whatever the person
   named may do
-- And the sites that exist already keep their creators and their dates
+- And the sites that exist already are unchanged, their creators and their dates included
 
-**BP006-AC-24 — A person aims at the site of another company**
+**BP006-AC-24 — A person uses the reference of somebody else's site**
 - Given a site of a company to which the person has no access
 - When they open it, knowing its reference
 - Then the answer is the one given for a site that does not exist
@@ -254,8 +256,15 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - And no site is added to either workspace, and that site is unchanged
 - When they send their creation again with the new reference that it receives
 - Then their own site is created, the only one added
+- Given a site of their own workspace, created by somebody else, that the person reads
+- When they send there a creation that has the reference of that site
+- Then it is refused: they are not given that site, and learn only that the reference is in use
+- And no site is added, and that site is unchanged
+- When they send their creation again with the new reference that it receives
+- Then their own site is created, the only one added
 
 **BP006-AC-25 — Nobody is signed in**
 - Given nobody is signed in
 - When a creation is sent, or a site is opened
 - Then it is refused, no site exists from it, and nothing of a site is shown
+- And the sites that exist already are unchanged
