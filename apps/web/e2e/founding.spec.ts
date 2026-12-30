@@ -17,6 +17,7 @@ const COMPANY = "Kouassi BTP";
 const WORKSPACE = "Siège Abidjan";
 const NAMES = [COMPANY, WORKSPACE];
 const FOUNDED = "Votre entreprise est créée sur Rocelis.";
+const ENTERING = "Ouverture de votre entreprise";
 const HAS_ONE = "Vous avez déjà une entreprise sur Rocelis.";
 const NO_COMPANY = "Vous n'avez pas encore d'entreprise sur Rocelis.";
 const MISSING = "Écrivez le nom de votre entreprise.";
@@ -165,6 +166,36 @@ test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enter
   await page.reload();
   await expect(noSite(page)).toBeVisible();
   await expect(page.getByText(FOUNDED)).toHaveCount(0);
+});
+
+test("the opening of the company is announced, once, while its first page is awaited", async ({ page }, { project }) => {
+  await openForm(page);
+  await typeBoth(page);
+  const region = page.locator("[data-founding] main > [role=status]");
+  const badge = page.locator("[data-founding] main").getByText(ENTERING, { exact: true }).last();
+  let letGo!: () => void;
+  const opened = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route((url) => url.origin === WEB && url.pathname === "/", async (route) => {
+    await opened;
+    await route.continue();
+  });
+  const before = await region.elementHandles();
+  const empty = await region.allTextContents();
+  await create(page).click();
+  await expect(badge).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/${project.name}-founding-entering-desktop.png`, animations: "disabled" });
+
+  // The element that announces it was there, empty and rendered, before the form was sent.
+  expect(empty).toEqual([""]);
+  await expect(region).toHaveText(ENTERING);
+  expect(await before[0]!.evaluate((el, text) => el.isConnected && el.textContent === text && (el as Element).checkVisibility(), ENTERING)).toBe(true);
+  // A screen reader meets the sentence there alone: the badge that is seen is not read.
+  expect((await page.locator("[data-founding]").ariaSnapshot()).split(ENTERING)).toHaveLength(2);
+  await expect(page).toHaveURL(PATH);
+
+  letGo();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText(FOUNDED, { exact: true })).toBeVisible();
 });
 
 test("BP001_AC_02_the_workspace_takes_the_company_name_until_it_is_changed", async ({ page }) => {

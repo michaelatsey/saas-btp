@@ -23,6 +23,8 @@ import { askOpening, type Company, type FoundingRequest, type Opening, sendFound
 import { type FormState, FoundingForm, nameError, type NameErrors, type Names, NO_NAMES } from "./founding-form";
 import { SeenProduct } from "./seen-product";
 
+const ENTERING = "Ouverture de votre entreprise";
+
 /** Before the opening is asked again, by the number of failures in a row; the last one for all that follow. */
 const AGAIN_MS = [2000, 4000, 8000, 16_000, 30_000];
 
@@ -228,7 +230,15 @@ export function FoundingPage({ signOut, account, message, seenAccount, sessionEn
           {shown.kind === "companies" && <Companies companies={shown.companies} />}
           {shown.kind === "form" && <FoundingForm names={names} onNames={edit} errors={errors} state={state} onSubmit={submit} />}
           {shown.kind === "earlier" && <Earlier {...shown} />}
-          {shown.kind === "entering" && <StatusBadge status="waiting">Ouverture de votre entreprise</StatusBadge>}
+          {shown.kind === "entering" && (
+            <div aria-hidden="true" className="flex">
+              <StatusBadge status="waiting">{ENTERING}</StatusBadge>
+            </div>
+          )}
+          {/* Announces it to a screen reader, in place of the badge: it is in the page from the start, before its words. */}
+          <p role="status" className="sr-only">
+            {shown.kind === "entering" && ENTERING}
+          </p>
         </main>
         <footer className="hidden h-24 shrink-0 items-center justify-between gap-4 lg:flex">
           {account}
