@@ -148,24 +148,9 @@ test("the page is left out behind a modal menu only", async ({ page }) => {
   expect(await targetSizes(page)).toEqual([item]);
 });
 
-test("the page is left out behind a modal popover only, whose options are measured", async ({ page }) => {
-  const screen = (rest: string) =>
-    `${control("button { display: block; margin-top: 20px } [data-base-ui-inert] { position: fixed; inset: 0 } [data-slot=popover-content] { position: relative; z-index: 1; margin-top: 20px } [role=option] { width: 200px; height: 36px }")}<div role="dialog"><button>Valider</button></div>${rest}`;
-  const popover = (state = "data-open") => `<div><div role="dialog" data-slot="popover-content" ${state}><div role="listbox"><div role="option">Cocody</div></div></div></div>`;
-  const backdrop = '<div role="presentation" data-base-ui-inert></div>';
-  const [behind, option] = ["Valider", "Cocody"].map((name) => `target under 48x48: ${name} (200.00x36.00)`);
-  // Not modal, then open over a dialog, then closed.
-  await page.setContent(screen(popover()));
-  expect(await targetSizes(page)).toEqual([behind, option]);
-  await page.setContent(screen(backdrop + popover()));
-  expect(await targetSizes(page)).toEqual([option]);
-  await page.setContent(screen(popover("hidden")));
-  expect(await targetSizes(page)).toEqual([behind]);
-  // Not modal, over a dialog that is: the backdrop is the dialog's, whose controls still answer.
-  const dialog = `${backdrop}<div role="dialog" style="position: relative; z-index: 1"><button>Plus tard</button></div>`;
-  await page.setContent(screen(dialog + popover()));
-  expect(await targetSizes(page)).toContain("target under 48x48: Plus tard (200.00x36.00)");
-  expect(await targetSizes(page)).toContain(option);
+test("the options of a list are measured, as any control is", async ({ page }) => {
+  await page.setContent(`${control("[role=option] { width: 200px; height: 36px }")}<div role="listbox"><div role="option">Cocody</div></div>`);
+  expect(await targetSizes(page)).toEqual(["target under 48x48: Cocody (200.00x36.00)"]);
 });
 
 test("a field's area is its own and its label's", async ({ page }) => {

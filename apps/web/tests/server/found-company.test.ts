@@ -18,7 +18,7 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 const TOKEN = "api-token-of-the-session";
 const NORD = { id: "w1", name: "Chantier Nord", organizationId: "o1" };
 const SUD = { id: "w2", name: "Chantier Sud", organizationId: "o1" };
-const AUTRE = { id: "w3", name: "Kouassi BTP", organizationId: "o2" };
+const AUTRE = { id: "w3", name: "Kouadio BTP", organizationId: "o2" };
 const company = (id: string, name: string) => ({ id, name, status: "declared" });
 
 type Answers = Record<string, (request: Request) => Response | Promise<Response>>;
@@ -67,12 +67,12 @@ it("gives each workspace with its company, by names only, with the person's own 
   answering({
     "/api/v1/workspaces": () => Response.json([NORD, SUD, AUTRE]),
     "/api/v1/organizations/o1": () => Response.json(company("o1", "Entreprise de test")),
-    "/api/v1/organizations/o2": () => Response.json(company("o2", "Kouassi BTP")),
+    "/api/v1/organizations/o2": () => Response.json(company("o2", "Kouadio BTP")),
   });
   expect(await readWorkspaces()).toEqual([
     { name: "Chantier Nord", company: "Entreprise de test" },
     { name: "Chantier Sud", company: "Entreprise de test" },
-    { name: "Kouassi BTP", company: "Kouassi BTP" },
+    { name: "Kouadio BTP", company: "Kouadio BTP" },
   ]);
   // One read for each company, whatever its number of workspaces.
   expect(requests.map((r) => r.url).sort()).toEqual([`${API}/api/v1/organizations/o1`, `${API}/api/v1/organizations/o2`, `${API}/api/v1/workspaces`]);

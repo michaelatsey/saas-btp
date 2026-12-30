@@ -22,7 +22,6 @@
 // Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
 // each person's account identifier.
-// GET /__stub/api-requests says how many requests the API received, whatever they asked and however it answered.
 // Started by playwright.config.ts; never part of the application.
 import { createServer } from "node:http";
 
@@ -40,7 +39,6 @@ let identityAvailable = true;
 let delayMs = 0;
 let person = "none";
 let tokenSeconds = 600;
-let apiRequests = 0;
 let foundingRefused = false;
 let contactConfirmed = true;
 let othersNext = 0;
@@ -72,10 +70,10 @@ const PEOPLE = {
   none: [],
   one: [{ name: "Chantier Nord", company: "Entreprise de test" }],
   port: [{ name: "Société du Port", company: "Société du Port" }],
-  "same-name": [{ name: "Kouassi BTP", company: "Kouassi BTP" }],
+  "same-name": [{ name: "Kouadio BTP", company: "Kouadio BTP" }],
   several: [
     { name: "Chantier Nord", company: "Entreprise de test" },
-    { name: "Kouassi BTP", company: "Kouassi BTP" },
+    { name: "Kouadio BTP", company: "Kouadio BTP" },
     { name: "Travaux de la rive sud", company: null },
     // As long as a name can be made, with no place to break it.
     { name: "Réhabilitation", company: "Constructions".repeat(8) },
@@ -204,7 +202,6 @@ async function toIdentityHost(req, res) {
 }
 
 createServer((req, res) => {
-  if (req.url.startsWith("/api/")) apiRequests += 1;
   if (req.method === "POST" && req.url === "/__stub/end-sessions") {
     identityHost.endSessions();
     res.writeHead(204).end();
@@ -241,10 +238,6 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && req.url === "/__stub/person-requests") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(identityHost.personRequests));
-    return;
-  }
-  if (req.method === "GET" && req.url === "/__stub/api-requests") {
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(apiRequests));
     return;
   }
   if (req.method === "GET" && req.url === "/__stub/foundings") {

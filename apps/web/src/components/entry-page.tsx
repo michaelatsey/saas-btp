@@ -19,11 +19,7 @@ export function entryMetadata(path: string): Metadata {
 
 /** The page of an entry of the menu, under the title its layout gives it, made from the list (`menu-entries.ts`), and `children`, what the page does once it is ready. */
 export function EntryPage({ path, children }: { path: string; children?: ReactNode }) {
-  return <EntryContent entry={shownEntry(path)}>{children}</EntryContent>;
-}
-
-/** What the page of an entry says of it, whichever menu it is in. */
-export function EntryContent({ entry: { sentence, state, lines }, children }: { entry: MenuEntry; children?: ReactNode }) {
+  const { sentence, state, lines } = shownEntry(path);
   return (
     <>
       {sentence && <p className="max-w-xl">{sentence}</p>}

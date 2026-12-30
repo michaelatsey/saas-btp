@@ -17,7 +17,7 @@ describe("BP001_R7 the measure of a name", () => {
   it("knows the 25 white space characters", () => expect(new Set(WHITE_SPACE).size).toBe(25));
 
   it.each(WHITE_SPACE.map((space) => [space.codePointAt(0)!.toString(16), space]))("removes U+%s around a name, alone counts it as missing, and keeps it inside", (_, space) => {
-    expect(measureName(`${space}${space}Kouassi${space}BTP${space}`)).toEqual({ trimmed: `Kouassi${space}BTP`, length: 11, defect: undefined });
+    expect(measureName(`${space}${space}Kouadio${space}BTP${space}`)).toEqual({ trimmed: `Kouadio${space}BTP`, length: 11, defect: undefined });
     expect(defect(space.repeat(3))).toBe("missing");
     expect(defect(`${space}${"a".repeat(200)}${space}`)).toBeUndefined();
   });
@@ -39,7 +39,7 @@ describe("BP001_R7 the measure of a name", () => {
   });
 
   it("keeps the zero-width characters at the ends", () => {
-    expect(measureName("\t\u00A0\u200BKouassi  BTP\uFEFF\u00A0\t").trimmed).toBe("\u200BKouassi  BTP\uFEFF");
+    expect(measureName("\t\u00A0\u200BKouadio  BTP\uFEFF\u00A0\t").trimmed).toBe("\u200BKouadio  BTP\uFEFF");
   });
 
   it("accepts 200 characters once trimmed, and refuses 201 with their count", () => {
@@ -70,7 +70,7 @@ describe("BP001_R7 the measure of a name", () => {
 });
 
 it("two names are the same but for the white space around them", () => {
-  expect(sameName(" Kouassi BTP\u0085", "Kouassi BTP")).toBe(true);
-  expect(sameName("Kouassi BTP", "Kouassi  BTP")).toBe(false);
-  expect(sameName("\uFEFFKouassi BTP", "Kouassi BTP")).toBe(false);
+  expect(sameName(" Kouadio BTP\u0085", "Kouadio BTP")).toBe(true);
+  expect(sameName("Kouadio BTP", "Kouadio  BTP")).toBe(false);
+  expect(sameName("\uFEFFKouadio BTP", "Kouadio BTP")).toBe(false);
 });
