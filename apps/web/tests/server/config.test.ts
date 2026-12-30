@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { readServerConfig, readSignInConfig, ServerConfigError } from "../../src/server/config";
+import { readFoundingPageOpen, readServerConfig, readSignInConfig, ServerConfigError } from "../../src/server/config";
 import { keyPair, KEYS } from "../support/sign-in";
 
 const valid = {
@@ -112,5 +112,13 @@ describe("the sign-in's configuration", () => {
     expect(message).toContain("IDENTITY_CLIENT_PRIVATE_KEY");
     expect(cause).toBeUndefined();
     for (const line of value.split("\n").filter((part) => part && !part.startsWith("-----"))) expect(`${message}${stack}`).not.toContain(line);
+  });
+});
+
+describe("whether the founding page is open", () => {
+  it("is open for `true` alone", () => expect(readFoundingPageOpen({ FOUNDING_PAGE_OPEN: "true" })).toBe(true));
+
+  it.each([undefined, "", "false", "TRUE", "1", " true", "yes"])("is closed for %j", (value) => {
+    expect(readFoundingPageOpen({ FOUNDING_PAGE_OPEN: value })).toBe(false);
   });
 });

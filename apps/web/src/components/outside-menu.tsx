@@ -6,7 +6,7 @@ import { createContext, type ReactNode, useContext, useLayoutEffect } from "reac
 export const OutsideMenuContext = createContext<(outside: boolean) => void>(() => {});
 
 /** Hides a part of the product's layout as soon as such a content is in the page, before the frame takes it away. */
-export const WHILE_INSIDE_MENU = "[body:has([data-outside-menu])_&]:hidden";
+export const WHILE_INSIDE_MENU = "[body:has([data-outside-menu])_&:not([data-seen-product]_*)]:hidden";
 
 /** A content shown without the product's menu: the person has no company, or their session is over. */
 export function OutsideMenu({ children }: { children: ReactNode }) {

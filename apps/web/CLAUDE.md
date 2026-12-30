@@ -78,7 +78,7 @@ pnpm --filter @saas-btp/web run test:e2e
 - A test never strips or parses HTML with a regular expression, which CodeQL refuses: it reads the DOM
   (`textContent`, a Playwright locator).
 - `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
-  `build` first. It starts `next start` on port 3100 and a stub of the API and the identity host
+  `build` first. It starts `next start` on port 3100, again on port 3103 without the founding page, and a stub of the API and the identity host
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
   another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
   dark to `test-results/screens/`.
@@ -88,7 +88,8 @@ pnpm --filter @saas-btp/web run test:e2e
   `openAccount`, act with `choose` (`e2e/checks.ts`). Check a page with its menus closed, then each menu.
 - `e2e/menu.spec.ts` reads the menu's list: a new entry is covered by it. `e2e/tab-return.spec.ts` proves that a
   former person's names are never shown, with two tabs and two persons; one of its tests starts a Chromium with its
-  back-forward cache on.
+  back-forward cache on. `e2e/founding.spec.ts` holds the founding page: its scenarios by their identifiers, its states, the
+  design's values, and where the names typed must not be.
 - `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
   `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
   ADR-ARCH-091).
@@ -141,6 +142,8 @@ pnpm --filter @saas-btp/web run dev
   every assertion the former key signs, for a sign-in and for a refresh. Sessions are kept: a refused
   assertion ends none. Removing the identity host's settings instead does not cut the former key off,
   since the client's row stays in its store.
+- `FOUNDING_PAGE_OPEN` opens the founding page, `/creer-mon-entreprise`, only when it is exactly `true`: without it
+  the address answers 404, from `src/proxy.ts` and again from the page (`founding-gate.tsx`). Staging does not set it.
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
 
@@ -309,7 +312,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - The fonts the theme names are declared in `src/components/fonts/fonts.css`, from this application's own
   origin (`design/README.md`, "The fonts"). Never load one from another origin, nor through `next/font`, which
   renames it.
-- There are two layouts (`src/components/page-layout.tsx`, `design/README.md`). A page a person crosses to sign in
+- There are two layouts (`src/components/page-layout.tsx`, `design/README.md`), and the founding page's own (below). A page a person crosses to sign in
   is a `PageFrame` with the statement beside the step: its form is the identity host's, from which a person
   arrives, so keep the two alike (ADR-ARCH-092). `src/lib/product.ts` holds the words both show. A page for a
   person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu (`app-sidebar.tsx`), its title in the site header (`site-header.tsx`), the account,
@@ -325,6 +328,13 @@ CSRF header and forwarding are ADR-ARCH-064's.
   component asks `useIsFresh`, or `useWorkspaces` in `src/features/found-company/`. Keep its place with `KeptPlace`.
   Never pass a name from a page, and write it with `ShownText` in one: Next.js keeps former pages in the document.
   `guarded-read.ts` makes a refresh that fails try again, since Next.js would leave the page.
+- The founding page is `src/app/(founding)/creer-mon-entreprise/` (BP-001, ADR-ARCH-090): the route joins the account
+  (`founding-account.tsx`, `founding-session.tsx` in `src/features/access-platform/`) and the page (`founding-page.tsx` and
+  what it imports, in `src/features/found-company/`), since a feature imports no other. The names typed are in the state of
+  `FoundingPage` and in its fields, nowhere else: no `name` attribute, no storage, no address, no log. They leave with the page
+  (`forget`, on `pagehide` too), once the company is founded, and as soon as a sign-out is sent. Write one with `ShownText`,
+  and give a new call the page's signal, so that a late answer changes nothing. `src/lib/declared-name.ts` measures a name as
+  the API does. The product seen beside the form is the product's own components (`seen-product.tsx`), never a copy.
 - A status is a `StatusBadge` (a word) or a `StatusMessage` (a sentence); trying again is a `RefreshButton`.
   A new animation or transition stops under reduced motion (`motion-reduce:`).
 - What the API says of the person is read as `readWorkspaces` does (`src/server/data/found-company.ts`): the

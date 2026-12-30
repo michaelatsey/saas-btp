@@ -3,6 +3,8 @@ import "server-only";
 import { createPrivateKey, type KeyObject } from "node:crypto";
 import { isAbsolute } from "node:path";
 
+import { opensFoundingPage } from "@/lib/founding-page";
+
 import { normalizeIpAddress } from "./ip-address";
 
 // The web application's server configuration, read from its environment at runtime: never
@@ -70,6 +72,14 @@ export function readKnownProxy(env: Record<string, string | undefined> = process
   const address = normalizeIpAddress(value ?? "");
   if (address === undefined) throw new ServerConfigError(`WEB_KNOWN_PROXY must be the reverse proxy's one IP address; it is ${value ? "not one" : "not set"}.`);
   return address;
+}
+
+/**
+ * Whether the founding page is open. Closed unless the setting says otherwise, and never a reason to refuse to
+ * serve: a server without it answers that page's address « not found ».
+ */
+export function readFoundingPageOpen(env: Record<string, string | undefined> = process.env): boolean {
+  return opensFoundingPage(env.FOUNDING_PAGE_OPEN);
 }
 
 // What signing in and refreshing a session need besides (ADR-ARCH-059 decision 6). Read when first

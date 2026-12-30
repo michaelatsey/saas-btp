@@ -2,7 +2,7 @@
 
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -31,6 +31,9 @@ import { WHILE_INSIDE_MENU } from "./outside-menu";
 // The composition of shadcn/ui's `dashboard-01` (header, groups, account) and, for the
 // company, what unfolds and the menu folded to its icons, of its `sidebar-07` (ADR-ARCH-093), filled from the menu's
 // one list.
+
+/** The measures of the menu and of the site header, those of shadcn/ui's `dashboard-01`. */
+export const MEASURES = { "--sidebar-width": "calc(var(--spacing) * 72)", "--header-height": "calc(var(--spacing) * 12)" } as CSSProperties;
 
 /** What a choice in the menu does besides its own effect: it closes the phone's menu. */
 export function useMenuChoice() {
@@ -116,11 +119,13 @@ type Parts = {
   /** Whether « Sécurité » is unfolded, kept above the menu, which a phone takes away when it closes. */
   unfolded: boolean;
   onUnfold: (unfolded: boolean) => void;
+  /** Seen inside another page, not used: always open and in its place, on a phone too. */
+  seen?: boolean;
 };
 
-export function AppSidebar({ path, groups = shownMenu().groups, company, account, unfolded, onUnfold }: Parts) {
+export function AppSidebar({ path, groups = shownMenu().groups, company, account, unfolded, onUnfold, seen = false }: Parts) {
   return (
-    <Sidebar collapsible="icon" variant="inset" className={WHILE_INSIDE_MENU}>
+    <Sidebar collapsible={seen ? "none" : "icon"} variant="inset" className={WHILE_INSIDE_MENU}>
       <nav aria-label="Menu principal" data-side-menu="" className="flex min-h-0 flex-1 flex-col">
         <SidebarHeader>
           <SidebarMenu>
@@ -155,7 +160,7 @@ export function AppSidebar({ path, groups = shownMenu().groups, company, account
         </SidebarContent>
         <SidebarFooter>{account}</SidebarFooter>
       </nav>
-      <SidebarRail />
+      {!seen && <SidebarRail />}
     </Sidebar>
   );
 }
