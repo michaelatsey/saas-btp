@@ -32,6 +32,9 @@ test("the stub refuses a state outside what the tests need", async ({ request })
   for (const [name, body] of refused) {
     expect((await request.post(STATE, { data: Buffer.from(body), headers: { "content-type": "application/json" } })).status(), name).toBe(400);
   }
+  for (const body of ["{", JSON.stringify({ contactConfirmed: "no" }), JSON.stringify({ othersCompany: 1 }), JSON.stringify({ othersNext: 11 })]) {
+    expect((await request.post("http://127.0.0.1:4010/__stub/founding", { data: Buffer.from(body), headers: { "content-type": "application/json" } })).status(), body).toBe(400);
+  }
   // The stub still answers after them.
   expect((await request.get("http://127.0.0.1:4010/__stub/health")).status()).toBe(200);
 });
