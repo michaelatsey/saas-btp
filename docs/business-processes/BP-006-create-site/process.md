@@ -238,8 +238,9 @@ Those of the site are in `docs/domain/site.md`.
 - **BP006-R10** — A creation belongs to the person who began it. It is never sent under another
   person. The name typed is gone when they leave the page, when their session ends or when somebody
   else signs in on the same browser. Neither that name nor the answer to the creation is given
-  to the next person. The list of the next person follows rule BP006-R12: it holds every site of
-  the company they are in that they read themselves, one that both people read included, and no other.
+  to the next person. The list of the next person follows rule BP006-R12: once the platform could
+  read which company the sites belong to, it holds every site of the company they are in that they read
+  themselves, one that both people read included, and no other.
 - **BP006-R11** — « Nothing was created » is said only when it is certain. Once a sending got no
   answer, the person is told that the result is not known, and no later loss of connection nor
   refusal is presented as proof that no site exists. While a sending is under way or has no answer,

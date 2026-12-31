@@ -195,8 +195,9 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - When a second person signs in on the same browser
 - Then the creation is not sent under the second person
 - And the second person is given neither the name typed, nor the answer to the creation
-- And their list holds every site of the company they are in that they read themselves, one that the
-  first person reads too included, and no other
+- And, once the workspaces were read, their list holds every site of the company they are in that they
+  read themselves, one that the first person reads too included, and no other; when they could not be
+  read, BP006-AC-06 says what it holds
 - And if the first person's creation had given a site, that person remains its creator
 
 ## Refusals and misuse
