@@ -189,7 +189,10 @@ internal sealed record Answer(HttpStatusCode Status, string? ContentType, string
         }
     }
 
-    /// <summary>The workspaces the body lists, in its order: each <c>id</c>, <c>name</c>, <c>organizationId</c>, and nothing else.</summary>
+    /// <summary>
+    /// The workspaces the body lists, in its order: each <c>id</c>, <c>name</c>, <c>organizationId</c>, <c>permissions</c>,
+    /// <c>createdAt</c>, and nothing else. What the last two hold is <see cref="WorkspaceDetails"/>'s.
+    /// </summary>
     public IReadOnlyList<(Guid Id, string Name, Guid OrganizationId)> Workspaces
     {
         get
@@ -200,10 +203,24 @@ internal sealed record Answer(HttpStatusCode Status, string? ContentType, string
             [
                 .. document.RootElement.EnumerateArray().Select(workspace =>
                 {
-                    Assert.Equal(["id", "name", "organizationId"], workspace.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+                    Assert.Equal(["createdAt", "id", "name", "organizationId", "permissions"], workspace.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
                     return (workspace.GetProperty("id").GetGuid(), workspace.GetProperty("name").GetString()!, workspace.GetProperty("organizationId").GetGuid());
                 }),
             ];
+        }
+    }
+
+    /// <summary>What each workspace of the body adds to its identity: the tokens the caller holds there, and its creation as written.</summary>
+    public IReadOnlyDictionary<Guid, (IReadOnlyList<string> Permissions, string CreatedAt)> WorkspaceDetails
+    {
+        get
+        {
+            using var document = JsonDocument.Parse(Body);
+            return document.RootElement.EnumerateArray().ToDictionary(
+                workspace => workspace.GetProperty("id").GetGuid(),
+                workspace => (
+                    (IReadOnlyList<string>)[.. workspace.GetProperty("permissions").EnumerateArray().Select(token => token.GetString()!)],
+                    workspace.GetProperty("createdAt").GetString()!));
         }
     }
 

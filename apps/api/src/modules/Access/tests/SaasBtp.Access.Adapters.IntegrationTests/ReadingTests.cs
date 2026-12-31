@@ -114,6 +114,59 @@ public sealed class ReadingTests(AccessDatabase database)
         Assert.Equal(mayActIn.Order(), listing.Workspaces.Select(workspace => workspace.Id).Order());
     }
 
+    /// <summary>
+    /// contract.md BP-006 §2 and design check V11 of ADR-ARCH-095: on one data set, <c>permissions</c> holds exactly the tokens
+    /// for which <c>access.may_in_workspace</c> is true. The data set: two workspaces the person founded, one of another
+    /// company that they entered without a role, one of theirs without an access, one whose access ended.
+    /// </summary>
+    [Fact]
+    public async Task INV_ACCESS_14_PermissionsMatchMayInWorkspace()
+    {
+        await using var api = await FoundingApi.StartAsync(database.Api);
+        var person = Guid.NewGuid();
+        var founded = await FoundAsync(api, person);
+        var another = await FoundAsync(api, person, "Kouassi Maintenance", "Atelier Yopougon");
+        var entered = await FoundAsync(api, Guid.NewGuid());
+        var profile = await ProfileOfAsync(person);
+        await using (var setup = await Session.BeginAsync(database.Superuser, subject: null))
+        {
+            await setup.InsertAccessAsync(Guid.CreateVersion7(), profile, entered.Workspace, entered.Organization);
+            await setup.CommitAsync();
+        }
+
+        var withoutAccess = await InsertWorkspaceAsync(founded.Organization, "Chantier Cocody");
+        var endedAccess = await InsertWorkspaceAsync(founded.Organization, "Chantier Plateau");
+        await InsertEndedAccessAsync(profile, endedAccess, founded.Organization);
+
+        var allowed = new Dictionary<Guid, bool>();
+        await using (var session = await database.AsAsync(person))
+        {
+            foreach (var workspace in new[] { founded.Workspace, another.Workspace, entered.Workspace, withoutAccess, endedAccess })
+            {
+                allowed[workspace] = await session.MayInWorkspaceAsync("create_site", workspace);
+            }
+        }
+
+        var details = (await api.GetAsync(person, WorkspacesPath)).WorkspaceDetails;
+
+        Assert.Equal(new[] { founded.Workspace, another.Workspace }.Order(), allowed.Where(entry => entry.Value).Select(entry => entry.Key).Order());
+        Assert.Equal(new[] { founded.Workspace, another.Workspace, entered.Workspace }.Order(), details.Keys.Order());
+        Assert.All(details, listed => Assert.Equal(allowed[listed.Key] ? ["create_site"] : [], listed.Value.Permissions));
+    }
+
+    [Fact]
+    public async Task BP006_AC_06_CreatedAtIsTheInstantAtWhichTheWorkspaceWasCreatedInUtc()
+    {
+        await using var api = await FoundingApi.StartAsync(database.Api);
+        var founded = await FoundAsync(api, Guid.NewGuid());
+        await database.AsSuperuserAsync(
+            "update access.workspaces set created_at = '2026-12-30T14:05:06.123456+02:00' where id = @id", ("id", founded.Workspace));
+
+        var details = (await api.GetAsync(founded.Person, WorkspacesPath)).WorkspaceDetails;
+
+        Assert.Equal("2026-12-30T12:05:06.123456+00:00", details[founded.Workspace].CreatedAt);
+    }
+
     [Fact]
     public async Task BP001_AC_19_TwoFoundersOfTheSameNameEachSeeOnlyTheirOwnCompany()
     {

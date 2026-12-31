@@ -195,7 +195,10 @@ Those of the site are in `docs/domain/site.md`.
   is created there and nowhere else. A person who has one workspace is asked nothing. A person who
   has several chooses among those where they may create a site, and none is chosen in advance. The
   company is enough to say where a site goes, or where it is, as long as a company has one
-  workspace: BP-007, which adds others, says how they are told apart.
+  workspace: BP-007, which adds others, says how they are told apart. When two companies of a person
+  have the same name, the name of their workspace is shown beside it wherever the two must be told
+  apart; when these are the same too, the date of creation is added, « Créée le 30/12/2026 à 14:05 »,
+  in the browser's time zone, without the word « espace ».
 - **BP006-R6** — Two sites of a workspace may have the same name. When the person reads a site of
   the workspace that already has the name they give, they are warned before anything is created:
   they open that site, confirm that they want another one, change the name, or leave. Without a

@@ -5,6 +5,7 @@ using SaasBtp.Access.Adapters.Persistence.Memberships;
 using SaasBtp.Access.Adapters.Persistence.Organizations;
 using SaasBtp.Access.Adapters.Persistence.Ownerships;
 using SaasBtp.Access.Adapters.Persistence.Profiles;
+using SaasBtp.Access.Adapters.Persistence.Roles;
 using SaasBtp.Access.Adapters.Persistence.WorkspaceAccesses;
 using SaasBtp.Access.Adapters.Persistence.Workspaces;
 using SaasBtp.Access.Domain.Memberships;
@@ -27,6 +28,8 @@ namespace SaasBtp.Access.Adapters.Persistence;
 /// applied here by one explicit <c>ApplyConfiguration</c> per entity: no assembly scanning
 /// (ADR-ARCH-034 decisions 2 and 7). What every table shares is <see cref="AccessTable"/>. The
 /// conversions stay in <see cref="ConfigureConventions"/>, since each applies to the whole model.
+/// The offered roles and what they allow are no aggregate: records of this adapter map them, for that
+/// comparison alone (<c>Roles</c>).
 /// </para>
 /// <para>
 /// Every value is set by the API before the write: no key is generated, and the audit values come
@@ -69,5 +72,7 @@ internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options)
         modelBuilder.ApplyConfiguration(new WorkspaceAccessConfiguration());
         modelBuilder.ApplyConfiguration(new WorkspaceConfiguration());
         modelBuilder.ApplyConfiguration(new FoundingReferenceConfiguration());
+        modelBuilder.ApplyConfiguration(new RoleConfiguration());
+        modelBuilder.ApplyConfiguration(new RolePermissionConfiguration());
     }
 }

@@ -1,6 +1,7 @@
 using MicroKit.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SaasBtp.Access.Domain.Organizations;
+using SaasBtp.Access.Domain.Permissions;
 using SaasBtp.Access.Features.Ports;
 
 namespace SaasBtp.Access.Adapters.Persistence.Queries;
@@ -17,8 +18,8 @@ namespace SaasBtp.Access.Adapters.Persistence.Queries;
 /// <see cref="AccessDbContext"/>, and the SQL read is that unit of work's
 /// <see cref="IUnitOfWorkSqlQuery{TContext}"/>: it runs on the connection and in the transaction the
 /// unit of work opened, never on a connection opened apart, which would carry no subject
-/// (ADR-ARCH-034 decision 3). The listing's only value is the subject, which the unit of work sets as
-/// a parameter.
+/// (ADR-ARCH-034 decision 3). The subject, which the unit of work sets, and the tokens asked are
+/// parameters.
 /// </para>
 /// <para>
 /// It implements the Features port <see cref="IAccessQueries"/>, which the two reads' handlers call
@@ -42,7 +43,7 @@ internal sealed class AccessQueries(
         unitOfWork.ExecuteAsync(
             static (sql, ct) => sql.SqlQueryAsync<EnterableWorkspace>(
                 $"""
-                select w.id as "Id", w.name as "Name", w.organization_id as "OrganizationId"
+                select w.id as "Id", w.name as "Name", w.organization_id as "OrganizationId", w.created_at as "CreatedAt"
                 from access.workspaces w
                 where access.may_act_in(w.id)
                 order by w.name, w.id
@@ -50,6 +51,30 @@ internal sealed class AccessQueries(
                 ct),
             sql,
             cancellationToken).OrSessionEnded();
+
+    /// <remarks>
+    /// Asked of <c>access.may_in_workspace</c> itself, which the policies of a module call too (ADR-ARCH-095 section 5): nothing
+    /// here says who may do what.
+    /// </remarks>
+    /// <exception cref="MicroKit.Persistence.Abstractions.PersistenceException">A database failure.</exception>
+    /// <exception cref="SessionEndedException">The caller's session has ended.</exception>
+    public Task<IReadOnlyList<HeldPermission>> ListWorkspacePermissionsAsync(
+        IReadOnlyList<PermissionKind> permissions, CancellationToken cancellationToken = default)
+    {
+        string[] tokens = [.. permissions.Select(PermissionList.TokenOf)];
+        return unitOfWork.ExecuteAsync(
+            static (state, ct) => state.Sql.SqlQueryAsync<HeldPermission>(
+                $"""
+                select w.id as "WorkspaceId", p.token as "Token"
+                from access.workspaces w
+                cross join unnest({state.Tokens}) as p(token)
+                where access.may_in_workspace(p.token, w.id)
+                order by w.id, p.token
+                """,
+                ct),
+            (Sql: sql, Tokens: tokens),
+            cancellationToken).OrSessionEnded();
+    }
 
     /// <remarks>
     /// Read by identifier alone: the organizations' select policy hides every organization the subject

@@ -41,11 +41,14 @@ public sealed class EmptyDatabaseRunTests(EmptyDatabaseRun run) : IClassFixture<
     [Fact]
     public void TheFirstRunCreatesTheAccessTablesAndFunctions()
     {
-        string[] tables = ["founding_references", "memberships", "organizations", "ownerships", "profiles", "workspace_accesses", "workspaces"];
+        string[] tables = ["founding_references", "memberships", "organizations", "ownerships", "profiles", "role_permissions", "roles", "workspace_accesses", "workspaces"];
 
         Assert.All(tables, table => Assert.Contains($"relation:{table}", run.AccessSchemaAfterFirstRun));
         Assert.Equal(
-            ["function:account_has_profile", "function:current_profile_id", "function:may_act_in"],
+            [
+                "function:account_has_profile", "function:current_profile_id", "function:hold_rights",
+                "function:may_act_in", "function:may_in_workspace", "function:rights_key",
+            ],
             run.AccessSchemaAfterFirstRun.Where(name => name.StartsWith("function:", StringComparison.Ordinal)));
     }
 

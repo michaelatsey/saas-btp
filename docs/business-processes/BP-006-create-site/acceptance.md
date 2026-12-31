@@ -75,6 +75,9 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - When they choose « Kouassi Maintenance » and create the site
 - Then the page showed « Kouassi Maintenance » before the creation, and the site exists there only
 - And opening « Kouassi BTP » meanwhile on another page changes nothing of where it goes
+- And when two companies of a person have the same name, the name of their workspace is shown beside
+  it wherever the two must be told apart; when these are the same too, the date of creation is added,
+  « Créée le 30/12/2026 à 14:05 », in the browser's time zone, without the word « espace »
 
 ## The name
 

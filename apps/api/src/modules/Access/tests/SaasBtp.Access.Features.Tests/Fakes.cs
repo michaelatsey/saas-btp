@@ -1,6 +1,7 @@
 using SaasBtp.Access.Domain.Founding;
 using SaasBtp.Access.Domain.FoundingReferences;
 using SaasBtp.Access.Domain.Organizations;
+using SaasBtp.Access.Domain.Permissions;
 using SaasBtp.Access.Domain.Profiles;
 using SaasBtp.Access.Domain.Workspaces;
 using SaasBtp.Access.Features.Organizations.Found;
@@ -136,4 +137,50 @@ internal sealed class FakeFoundingReferenceStore : IFoundingReferenceStore
         return Task.FromResult(Attempt ?? new FoundingReferenceAttempt.Given(
             OutstandingFounding.Give(user, [], [], proposed, follows: null, TimeProvider.System)!));
     }
+}
+
+/// <summary>The queries' port of the listing: what each of its two reads gives, or how it fails.</summary>
+internal sealed class FakeAccessQueries : IAccessQueries
+{
+    private readonly List<PermissionKind> _asked = [];
+
+    /// <summary>The workspaces the caller can enter.</summary>
+    public IReadOnlyList<EnterableWorkspace> Workspaces { get; init; } = [];
+
+    /// <summary>What the caller may do.</summary>
+    public IReadOnlyList<HeldPermission> Held { get; init; } = [];
+
+    /// <summary>When set, the read of the workspaces throws it.</summary>
+    public Exception? WorkspacesFailure { get; init; }
+
+    /// <summary>When set, the read of the permissions throws it.</summary>
+    public Exception? PermissionsFailure { get; init; }
+
+    /// <summary>Runs as the permissions are read.</summary>
+    public Action OnPermissions { get; init; } = () => { };
+
+    /// <summary>When true, the read of the permissions answers nothing until it is cancelled.</summary>
+    public bool PermissionsHang { get; init; }
+
+    /// <summary>The permissions asked.</summary>
+    public IReadOnlyList<PermissionKind> Asked => _asked;
+
+    public Task<IReadOnlyList<EnterableWorkspace>> ListEnterableWorkspacesAsync(CancellationToken cancellationToken = default) =>
+        WorkspacesFailure is null ? Task.FromResult(Workspaces) : Task.FromException<IReadOnlyList<EnterableWorkspace>>(WorkspacesFailure);
+
+    public async Task<IReadOnlyList<HeldPermission>> ListWorkspacePermissionsAsync(
+        IReadOnlyList<PermissionKind> permissions, CancellationToken cancellationToken = default)
+    {
+        _asked.AddRange(permissions);
+        OnPermissions();
+        if (PermissionsHang)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        return PermissionsFailure is null ? Held : throw PermissionsFailure;
+    }
+
+    public Task<Organization?> FindVisibleOrganizationAsync(OrganizationId id, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("The listing reads no organization.");
 }

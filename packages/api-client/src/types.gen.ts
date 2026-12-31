@@ -61,6 +61,8 @@ export type WorkspaceResponse = {
     id: string;
     name: string;
     organizationId: string;
+    permissions?: null | Array<string>;
+    createdAt?: null | string;
 };
 
 export type PingData = {
