@@ -2,7 +2,7 @@
 id: BP-001-acceptance
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-27
+validated_on: 2026-12-31
 applies: [BP-001, INV-ACCESS-01, INV-ACCESS-02, INV-ACCESS-03, INV-ACCESS-05, INV-ACCESS-06, INV-ACCESS-07, INV-ACCESS-08, INV-ACCESS-09]
 ---
 
@@ -27,10 +27,15 @@ named in `contract.md`, written after #125.
 - When they arrive in the web application
 - Then they are invited to found one, and told that, if their company already uses Rocelis, they
   turn to the person in charge of it instead
-- Given a signed-in person who has a workspace
-- Then opening it is offered first, and founding another company second
+- Given a signed-in person who has one company
+- Then they arrive in it, without a choice to make
+- And founding another company is offered where their companies are listed
+- Given a signed-in person who has several companies
+- Then opening each of them is offered first, none being chosen for them, and founding another
+  company second
 - Given a signed-in person whose companies could not be read
-- Then they are told so, and neither told that they have none nor invited to found one
+- Then they are told so, and neither told that they have none, nor led into one, nor invited to found
+  one
 
 **BP001-AC-02 — The first workspace is named after the company by default**
 - Given a person describing their company "Kouassi BTP"
@@ -113,6 +118,8 @@ named in `contract.md`, written after #125.
 - When they abandon it, connected or not
 - Then no company exists from it and the description is gone
 - And they are back where they are invited to found a company, told that the request is abandoned
+- And when their companies could not be read, they are told so there too, and are invited once they
+  are read
 
 **BP001-AC-24 — Giving up after a submission without an answer**
 - Given a founding request for "Kouassi BTP" submitted without an answer
@@ -121,6 +128,8 @@ named in `contract.md`, written after #125.
 - When the founder abandons it, and the company is not found
 - Then the description is gone, and the founder is back where they are invited to found a company
 - And they are told that the company will appear there if it was founded all the same
+- And when their companies could not be read, they are told so there too, and are invited once they
+  are read
 - When "Kouassi BTP" is founded after that by the earlier submission
 - Then the founder finds it among their companies
 - And a founding they asked meanwhile, under any name, founds no second company

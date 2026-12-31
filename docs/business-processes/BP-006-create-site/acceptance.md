@@ -2,7 +2,7 @@
 id: BP-006-acceptance
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-30
+validated_on: 2026-12-31
 applies: [BP-006, INV-SITE-01, INV-SITE-02, INV-SITE-03, INV-ACCESS-05, INV-ACCESS-09, INV-ACCESS-12, INV-ACCESS-14, INV-ACCESS-18]
 ---
 
@@ -68,16 +68,30 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 **BP006-AC-06 — A person who has several companies**
 - Given a person who may create a site in « Kouassi BTP » and in « Kouassi Maintenance », each with
   sites
-- When they open « Chantiers »
-- Then one page holds the sites of both, grouped by company
-- When they ask to create a site
-- Then they must choose where it goes, and nothing is chosen in advance
-- When they choose « Kouassi Maintenance » and create the site
-- Then the page showed « Kouassi Maintenance » before the creation, and the site exists there only
+- When they open « Chantiers » in « Kouassi BTP »
+- Then it holds the sites of « Kouassi BTP » that they read, and none of « Kouassi Maintenance »
+- When they go to « Kouassi Maintenance », without signing out, and ask to create a site there
+- Then the name is the only thing asked, and the page shows « Kouassi Maintenance » before the
+  creation
+- When they create the site
+- Then it exists in « Kouassi Maintenance » only, and it is in that company's « Chantiers » and not in
+  the other's
 - And opening « Kouassi BTP » meanwhile on another page changes nothing of where it goes
+- When they type a name and go to the other company without creating the site
+- Then no site exists from it, and the name is not there, nor in the first company when they come back
+- When they open a site of « Kouassi Maintenance » as a site of « Kouassi BTP »
+- Then the answer is the one given for a site that does not exist, and it does not name the right
+  company
+- When their sites were read, but not which company each belongs to
+- Then « Chantiers » shows the sites that they read, says that it cannot tell which ones are of this
+  company, and does not offer to create one
+- And the page of a site that they read is shown, and says that its company could not be verified
 - And when two companies of a person have the same name, the name of their workspace is shown beside
   it wherever the two must be told apart; when these are the same too, the date of creation is added,
-  « Créée le 30/12/2026 à 14:05 », in the browser's time zone, without the word « espace »
+  « Créée le 30/12/2026 à 14:05 », in the browser's time zone, without the word « espace »; and when
+  they still cannot be told apart, or when that name or that date is missing, « Réf. » and the end of
+  the company's own reference, or the whole of it if the ends are the same too, so that no two
+  companies are ever shown alike
 
 ## The name
 
@@ -181,8 +195,9 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 - When a second person signs in on the same browser
 - Then the creation is not sent under the second person
 - And the second person is given neither the name typed, nor the answer to the creation
-- And their list holds every site that they read themselves, one that the first person reads too
-  included, and no other
+- And, once the workspaces were read, their list holds every site of the company they are in that they
+  read themselves, one that the first person reads too included, and no other; when they could not be
+  read, BP006-AC-06 says what it holds
 - And if the first person's creation had given a site, that person remains its creator
 
 ## Refusals and misuse
@@ -190,8 +205,8 @@ Unless a scenario says otherwise, the person is signed in, connected, has one wo
 **BP006-AC-18 — The role does not allow creating a site**
 - Given a person who takes part in the workspace with a role that does not allow creating a site,
   who has the function « chef de chantier » there and may create a site in another company
-- When they open « Chantiers »
-- Then creating is not offered in this workspace, whether it has sites that they read or none
+- When they open « Chantiers » in the company of this workspace
+- Then creating is not offered there, whether it has sites that they read or none
 - When a creation is sent there under them all the same
 - Then it is refused, they are told that their role does not allow it and not that a subscription is
   the reason
