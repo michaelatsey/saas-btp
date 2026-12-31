@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using SaasBtp.Access.Adapters;
 using SaasBtp.Api;
 using SaasBtp.Api.Authentication;
+using SaasBtp.Site.Adapters;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,7 @@ builder.Services.AddAccessTokenAuthentication(builder.Configuration);
 // Every module under apps/api/src/modules/ but Identity, which only the identity host calls
 // (ADR-ARCH-058), through its entry point, called by type (ADR-ARCH-034 §2).
 builder.Services.AddAccessModule(builder.Configuration);
+builder.Services.AddSiteModule(builder.Configuration);
 
 var app = builder.Build();
 
@@ -42,6 +44,7 @@ v1.MapGet("/ping", () => TypedResults.Ok(new PingResponse("ok")))
     .AllowAnonymous();
 
 v1.MapAccessEndpoints();
+v1.MapSiteEndpoints();
 
 // Health endpoints are unversioned, anonymous and absent from the OpenAPI documents.
 // Liveness runs no check, but like every request it passes the authentication middleware: with an

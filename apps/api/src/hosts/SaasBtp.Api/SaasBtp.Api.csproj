@@ -23,6 +23,7 @@
        (ADR-ARCH-034 §2). -->
   <ItemGroup>
     <ProjectReference Include="../../modules/Access/SaasBtp.Access.Adapters/SaasBtp.Access.Adapters.csproj" />
+    <ProjectReference Include="../../modules/Site/SaasBtp.Site.Adapters/SaasBtp.Site.Adapters.csproj" />
   </ItemGroup>
 
   <!-- The copied PostgreSQL provider, for its subject port, which the host implements from the
