@@ -52,6 +52,7 @@ the domain, not a feature.
 | Issues convention, and where durable artifacts live | `.claude-context/context/product/issues-convention.md` |
 | Modular monolith decomposition | `.claude-context/context/architecture/architecture.md` |
 | Naming conventions (all layers) | `.claude-context/context/architecture/conventions/naming.md` |
+| What every page of the web application must meet, and how it is proved | `.claude-context/context/architecture/conventions/web.md` |
 | Analysis vocabulary (BP, ACT, TSK...) | `.claude-context/context/architecture/conventions/glossary.md` |
 | Any decision, and why | `.claude-context/context/decisions/decisions-index.md` |
 
