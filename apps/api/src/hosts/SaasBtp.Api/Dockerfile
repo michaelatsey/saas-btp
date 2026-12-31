@@ -15,13 +15,16 @@ COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY apps/api/src/hosts/SaasBtp.Api/SaasBtp.Api.csproj apps/api/src/hosts/SaasBtp.Api/
 COPY apps/api/src/hosts/SaasBtp.Api.HealthProbe/SaasBtp.Api.HealthProbe.csproj apps/api/src/hosts/SaasBtp.Api.HealthProbe/
 # Every project in the API's project-reference closure, each by its own folder, never a module's
-# or a library's tests/ folder (ADR-ARCH-035 §5): the Access module, the domain building blocks
-# its Domain project references, the copied PostgreSQL provider with the other libraries it
-# references, for the subject port the host implements (ADR-ARCH-035 §8), and the persistence
-# analyzer its Adapters project references as an analyzer.
+# or a library's tests/ folder (ADR-ARCH-035 §5): the Access and Site modules, the domain
+# building blocks their Domain projects reference, the copied PostgreSQL provider with the other
+# libraries it references, for the subject port the host implements (ADR-ARCH-035 §8), and the
+# persistence analyzer their Adapters projects reference as an analyzer.
 COPY apps/api/src/modules/Access/SaasBtp.Access.Domain/SaasBtp.Access.Domain.csproj apps/api/src/modules/Access/SaasBtp.Access.Domain/
 COPY apps/api/src/modules/Access/SaasBtp.Access.Features/SaasBtp.Access.Features.csproj apps/api/src/modules/Access/SaasBtp.Access.Features/
 COPY apps/api/src/modules/Access/SaasBtp.Access.Adapters/SaasBtp.Access.Adapters.csproj apps/api/src/modules/Access/SaasBtp.Access.Adapters/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Domain/SaasBtp.Site.Domain.csproj apps/api/src/modules/Site/SaasBtp.Site.Domain/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Features/SaasBtp.Site.Features.csproj apps/api/src/modules/Site/SaasBtp.Site.Features/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Adapters/SaasBtp.Site.Adapters.csproj apps/api/src/modules/Site/SaasBtp.Site.Adapters/
 COPY libraries/MicroKit.Domain/src/MicroKit.Domain/MicroKit.Domain.csproj libraries/MicroKit.Domain/src/MicroKit.Domain/
 COPY libraries/MicroKit.Result/src/MicroKit.Result/MicroKit.Result.csproj libraries/MicroKit.Result/src/MicroKit.Result/
 COPY libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/MicroKit.Persistence.Abstractions.csproj libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/
@@ -37,6 +40,9 @@ COPY apps/api/src/hosts/SaasBtp.Api.HealthProbe/ apps/api/src/hosts/SaasBtp.Api.
 COPY apps/api/src/modules/Access/SaasBtp.Access.Domain/ apps/api/src/modules/Access/SaasBtp.Access.Domain/
 COPY apps/api/src/modules/Access/SaasBtp.Access.Features/ apps/api/src/modules/Access/SaasBtp.Access.Features/
 COPY apps/api/src/modules/Access/SaasBtp.Access.Adapters/ apps/api/src/modules/Access/SaasBtp.Access.Adapters/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Domain/ apps/api/src/modules/Site/SaasBtp.Site.Domain/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Features/ apps/api/src/modules/Site/SaasBtp.Site.Features/
+COPY apps/api/src/modules/Site/SaasBtp.Site.Adapters/ apps/api/src/modules/Site/SaasBtp.Site.Adapters/
 COPY libraries/MicroKit.Domain/src/MicroKit.Domain/ libraries/MicroKit.Domain/src/MicroKit.Domain/
 COPY libraries/MicroKit.Result/src/MicroKit.Result/ libraries/MicroKit.Result/src/MicroKit.Result/
 COPY libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/ libraries/MicroKit.Persistence/src/MicroKit.Persistence.Abstractions/

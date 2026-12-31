@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Site module's domain (docs/domain/site.md, ADR-ARCH-034 §1): aggregates, value objects and
+    business rules. It references domain building blocks only, never a data access, web or hosting
+    package; SaasBtp.Architecture.Tests checks it.
+  -->
+
+  <ItemGroup>
+    <!-- The domain building blocks: aggregate roots, identifiers (ADR-ARCH-035); and the result a
+         refused name is returned in. -->
+    <ProjectReference Include="../../../../../../libraries/MicroKit.Domain/src/MicroKit.Domain/MicroKit.Domain.csproj" />
+    <ProjectReference Include="../../../../../../libraries/MicroKit.Result/src/MicroKit.Result/MicroKit.Result.csproj" />
+  </ItemGroup>
+
+</Project>

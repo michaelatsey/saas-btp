@@ -58,6 +58,9 @@ ship. Steering: docs/product/scope-phase-1.md. Decisions: ../decisions/decisions
   workspace_id)`, and `access.hold_rights()`, which holds the person's rights until the write, with
   `access.rights_key(profile_id)`, the key of that lock. A context that asks a permission calls
   functions of its own schema that delegate to them (ADR-ARCH-095 section 5, ADR-ARCH-096 decision 1).
+  Site's are `site.may_act_in(workspace_id)`, `site.may_in_workspace(permission, workspace_id)`,
+  `site.hold_rights()` and `site.may_read_site(workspace_id, site_id)`, which alone decides who reads a
+  site and delegates to `access.may_act_in` until #609 gives its rule.
 - Extraction: every context shares one database today, and any context can be moved out as a
   service with its own storage. No foreign key crosses schemas; a reference to another
   context's record is its identifier; the functions of a context that delegate to Access are the

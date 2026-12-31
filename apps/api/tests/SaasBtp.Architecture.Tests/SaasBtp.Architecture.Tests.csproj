@@ -34,6 +34,9 @@
     <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Domain/SaasBtp.Identity.Domain.csproj" />
     <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Features/SaasBtp.Identity.Features.csproj" />
     <ProjectReference Include="../../src/modules/Identity/SaasBtp.Identity.Adapters/SaasBtp.Identity.Adapters.csproj" />
+    <ProjectReference Include="../../src/modules/Site/SaasBtp.Site.Domain/SaasBtp.Site.Domain.csproj" />
+    <ProjectReference Include="../../src/modules/Site/SaasBtp.Site.Features/SaasBtp.Site.Features.csproj" />
+    <ProjectReference Include="../../src/modules/Site/SaasBtp.Site.Adapters/SaasBtp.Site.Adapters.csproj" />
   </ItemGroup>
 
   <ItemGroup>

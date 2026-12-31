@@ -9,8 +9,15 @@ namespace SaasBtp.Access.Adapters.IntegrationTests;
 /// </summary>
 public sealed class FounderMigrationTests
 {
-    /// <summary>The scripts that this rule comes with, left out of the first run.</summary>
-    private static readonly string[] Later = ["0023__access__create_roles.sql", "0024__access__create_permission_functions.sql"];
+    /// <summary>
+    /// The scripts that this rule comes with, and the later one that calls their functions, left out of the first run.
+    /// </summary>
+    private static readonly string[] Later =
+    [
+        "0023__access__create_roles.sql",
+        "0024__access__create_permission_functions.sql",
+        "0025__site__create_sites.sql",
+    ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Unit tests of the Site module's handlers against fake ports (ADR-ARCH-034 §6), on the test
+    stack of ADR-ARCH-021: no database, and no data access, web or test container package
+    (UnitTestsUseNoInfrastructure). Features grants these tests InternalsVisibleTo (ADR-ARCH-034 §2).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../SaasBtp.Site.Features/SaasBtp.Site.Features.csproj" />
+  </ItemGroup>
+
+</Project>

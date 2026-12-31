@@ -13,6 +13,9 @@
 !apps/api/src/modules/Access/SaasBtp.Access.Domain/
 !apps/api/src/modules/Access/SaasBtp.Access.Features/
 !apps/api/src/modules/Access/SaasBtp.Access.Adapters/
+!apps/api/src/modules/Site/SaasBtp.Site.Domain/
+!apps/api/src/modules/Site/SaasBtp.Site.Features/
+!apps/api/src/modules/Site/SaasBtp.Site.Adapters/
 !apps/api/src/hosts/SaasBtp.Identity/
 !apps/api/src/modules/Identity/SaasBtp.Identity.Domain/
 !apps/api/src/modules/Identity/SaasBtp.Identity.Features/
