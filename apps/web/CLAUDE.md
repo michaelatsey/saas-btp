@@ -6,6 +6,12 @@ field interface rules are ADR-ARCH-063.
 
 Run every command from the repository root.
 
+## Every page meets the web requirements
+
+Read `.claude-context/context/architecture/conventions/web.md` before planning a change of a page: security, speed,
+robustness, accessibility, and how each is proved. The plan answers the rules that need care; the pull request holds its
+table "Web requirements".
+
 ## Every screen follows the field interface rules
 
 Read `design/field-interface-rules.md` before writing or changing a screen. The pages after signing in follow shadcn/ui's
