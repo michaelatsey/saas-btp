@@ -64,7 +64,7 @@
   },
   "sensitive_areas": [
     { "paths": ["apps/api/src/hosts/**", "apps/api/src/modules/Identity/SaasBtp.*/**"], "stake": "who can sign in, as whom, and for how long" },
-    { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change" },
+    { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/src/modules/Site/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change" },
     { "paths": ["apps/web/src/app/bff/**", "apps/web/src/server/**"], "stake": "the browser's session, its tokens and what is forwarded in its name" },
     { "paths": ["apps/mobile/src/session/**", "apps/mobile/src/clients.ts"], "stake": "the field application's session, its tokens and what is sent in its name" },
     { "paths": [".github/workflows/**", "infra/coolify/**"], "stake": "what is deployed, from which commit, and the secrets that deploy it" }
@@ -72,7 +72,7 @@
   "critical_areas": [
     { "paths": ["apps/api/src/modules/Identity/SaasBtp.*/**/SignIn/**", "apps/api/src/modules/Identity/SaasBtp.*/**/SignInCodes/**", "apps/api/src/modules/Identity/SaasBtp.*/**/SignedIn/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Sessions/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Factor/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Factors/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Caller/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Codes/**", "apps/api/src/modules/Identity/SaasBtp.*/**/CodeChallenges/**", "apps/api/src/modules/Identity/SaasBtp.*/**/OpenIddictStores/**", "apps/api/src/hosts/SaasBtp.Api/Authentication/**", "apps/api/src/hosts/SaasBtp.Identity/Authentication/**", "apps/api/src/hosts/SaasBtp.Identity/Clients/**", "apps/api/src/hosts/SaasBtp.Identity/Server/**"], "stake": "proving who a person is, and how long the session lasts" },
     { "paths": ["apps/api/src/modules/Identity/SaasBtp.*/**/Recoveries/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Disputes/**", "apps/api/src/modules/Identity/SaasBtp.*/**/StopPage/**", "apps/api/src/modules/Identity/SaasBtp.*/**/AssistedPage/**", "apps/api/src/modules/Identity/SaasBtp.*/**/OperatorConsole/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Operators/**", "apps/api/src/modules/Identity/SaasBtp.*/**/Operator/**"], "stake": "taking an account back, or having an operator do it" },
-    { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change, and data that a migration can lose" },
+    { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/src/modules/Site/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change, and data that a migration can lose" },
     { "paths": ["apps/web/src/app/bff/**", "apps/web/src/server/session/**", "apps/web/src/server/bff/**", "apps/web/src/server/browser-address.ts", "apps/api/src/hosts/SaasBtp.Identity/ClientAddress/**"], "stake": "the browser's session, and the address that the limits count" },
     { "paths": [".github/workflows/**", "infra/**"], "stake": "what is deployed, from which commit, and the secrets that deploy it" }
   ],
