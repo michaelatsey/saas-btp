@@ -2,9 +2,9 @@
 id: BP-006-contract
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-30
+validated_on: 2026-12-31
 issue: 167
-applies: [INV-SITE-01, INV-SITE-02, INV-SITE-03, INV-ACCESS-05, INV-ACCESS-09, INV-ACCESS-11, INV-ACCESS-12, INV-ACCESS-14, INV-ACCESS-18, ADR-ARCH-018, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-043, ADR-ARCH-054, ADR-ARCH-059, ADR-ARCH-064, ADR-ARCH-070, ADR-ARCH-090, ADR-ARCH-093, ADR-ARCH-095, ADR-ARCH-096, naming.md#aggregate-identifiers, sql.md#keys, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-SITE-01, INV-SITE-02, INV-SITE-03, INV-ACCESS-05, INV-ACCESS-09, INV-ACCESS-11, INV-ACCESS-12, INV-ACCESS-14, INV-ACCESS-18, ADR-ARCH-018, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-043, ADR-ARCH-054, ADR-ARCH-059, ADR-ARCH-064, ADR-ARCH-070, ADR-ARCH-090, ADR-ARCH-093, ADR-ARCH-095, ADR-ARCH-096, ADR-ARCH-098, naming.md#aggregate-identifiers, sql.md#keys, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-006 — Contract
@@ -217,22 +217,30 @@ and the CSRF header; ADR-ARCH-070 where a file goes; ADR-ARCH-093 the sizes.
 
 ### « Chantiers », and the page of a site
 
-The addresses are in English and the words shown in French: `/sites` for « Chantiers », `/sites/new` for the form,
-`/sites/{id}` for one site. `/sites` takes the place of `/chantiers`, the address that
-« Chantiers » has in the menu today, which is not redirected and answers 404 (#619). « Nouveau chantier », in the site header, leads to `/sites/new`.
+The addresses are in English and the words shown in French (ADR-ARCH-098 section 5): `/companies/{companyId}/sites` for « Chantiers »,
+`/companies/{companyId}/sites/new` for the form, `/companies/{companyId}/sites/{siteId}` for one site. The first takes the place of
+`/chantiers`, the address that « Chantiers » has in the menu today, which is not redirected and answers 404 (#619). « Nouveau
+chantier », in the site header, leads to the form of the company entered.
 
-- « Chantiers » shows every site of the list, grouped by company when the person has several workspaces, with its name and
-  the day and time of its creation in the time zone of the browser.
+- « Chantiers » shows the sites of the list whose workspace belongs to the company of the address, each with its name and
+  the day and time of its creation in the time zone of the browser. The web application's server makes that choice, from the workspaces it
+  has just read, before it answers: the page receives no site of another company, except when the workspaces could not be read (below).
+- **Another company.** A site opened under a company that is not its own gets the text and the status of a site that does not exist, even when the
+  person reads both, once the workspaces were read. The page does not name the right company and redirects nowhere. A company that is not the person's gets the
+  same (ADR-ARCH-098 section 6).
 - When two companies of a person have the same name, the name of their workspace is shown beside it wherever the two must be told
   apart; when these are the same too, the date of creation is added, « Créée le 30/12/2026 à 14:05 », in the browser's time
-  zone, without the word « espace ».
+  zone, without the word « espace ». When they still coincide, or when that name or that date is missing, « Réf. » and the last 8
+  characters of the company's identifier are shown, or the whole identifier when those coincide too. One function makes this label
+  (ADR-ARCH-098 section 2).
 - **A part that could not be read** hides nothing else. The sites, the workspaces and each company are read apart. Without the
-  workspaces, or without a company's name, the sites that were read are still shown, those of each workspace together, with a
-  sentence saying that the name of their company could not be read. The product's layout, which today replaces a page when the
+  workspaces, « Chantiers » shows every site that was read, those of each workspace together, with a sentence saying that it cannot tell which ones
+  belong to this company, and the page of a site shows it, saying that its company could not be verified. Without the company's name
+  alone, its sites are shown under the name of its workspace, with a sentence saying that the name of the company could not be read. The product's layout, which today replaces a page when the
   workspaces could not be read (`apps/web/src/features/found-company/company-home.tsx`), lets these pages through. A failed read of
   the workspaces never hides sites that were read.
-- Creating is offered, here and in the site header, only for a workspace whose `permissions`, just read, hold `create_site`
-  and whose company's name was read, since the creation always shows it (BP006-R5). `permissions` that are absent, a token that is
+- Creating is offered, here and in the site header, only when the `permissions` of the workspace of the company entered, just read, hold
+  `create_site` and that company's name was read, since the creation always shows it (BP006-R5). `permissions` that are absent, a token that is
   not known and a read that failed offer nothing. A form whose company's name is not known sends nothing.
 - The page of a site shows its name, « En cours », and its date, with « par vous » when `isCreatedByMe` is true. A 404 has
   one text, whatever its cause.
@@ -244,40 +252,42 @@ The addresses are in English and the words shown in French: `/sites` for « Chan
 
 - **The reference** is made in the browser as the form opens, a UUIDv7. It changes only after `reference-in-use`,
   or for a new creation.
-- **What was typed**, the place, the reference and the confirmation are in the page's memory alone: no storage, address,
+- **What was typed**, the workspace, the reference and the confirmation are in the page's memory alone: no storage, address,
   `name` attribute or log. They are gone when the person leaves the page, when the creation gave its site, at a sign-out, at a 401 or a
   412, and when a check finds another session or none.
-- **The place.** With one workspace, the page shows the name of its company and asks nothing. With several, it asks the
-  person to choose among those that offer creating, and none is chosen in advance. The place is the page's own: what another page
-  shows does not change it.
+- **The place.** The site goes to the workspace of the company of the address. The page shows the label of that company and asks
+  nothing, whatever the number of the person's companies. The company and the workspace are those of the read that opened the form, and
+  nothing changes them afterwards: neither another page, nor a change of company, which gives the hidden page the parameters of the new address
+  (ADR-ARCH-098 section 8). BP-007 says how a workspace is chosen in a company that has several.
 - **Sending** follows a press of the button, one sending at a time, never by itself (BP006-D3). The page stops
   waiting after 35 s; the server's route ends within the 31 s of ADR-ARCH-090 point 6.
 - **Without a connection**, when the browser says so at the press, nothing leaves the page, which says: « Pas de connexion. Créer un
   chantier demande Internet : réessayez une fois connecté. Ce que vous avez écrit reste ici tant que cette page est ouverte. » It
   adds that nothing was created (BP006-AC-11), unless an earlier sending of this creation was left without an answer: the result
   is then still not known (BP006-R11). A sending that left and failed is one without an answer.
-- **From the press of the button until the answer**, the name, the place and the confirmation cannot be changed, and what is sent
-  is what the page shows. A 422 on the name, a 409 or a refusal lets the name and the place be changed again, as the table says,
+- **From the press of the button until the answer**, the name and the confirmation cannot be changed, and what is sent
+  is what the page shows. A 422 on the name, a 409 or a refusal lets the name be changed again, as the table says,
   only if no earlier sending of this creation was left without an answer. A 409 `same-name` lets the person confirm in every
   case.
-- **An answer that did not come**, or a 5xx: the result is not known. From then on, for this creation, the name and the
-  place stay locked, only sending again or leaving is offered until an answer comes, and no later
+- **An answer that did not come**, or a 5xx: the result is not known. From then on, for this creation, the name
+  stays locked, only sending again or leaving is offered until an answer comes, and no later
   answer nor loss of connection makes the page say that nothing was created.
 
 | Answer | The page |
 |---|---|
-| 201 | Opens the page of the site |
-| 200 | The same. When the name differs from the one sent, says that this creation had already given this site |
+| 201 | Opens the page of the site, under the company of the workspace that the answer names |
+| 200 | The same. When the name differs from the one sent, or the workspace, says that this creation had already given this site. The address is never made from the company of the form when the answer names another workspace: the company is then the one that a read of the workspaces gives for it. When that read fails, or does not hold it, the page stays, says that this creation had already given a site whose company could not be verified, and offers to read again; it sends nothing and opens no page |
 | 409 `same-name` | Shows the sites with their dates, and offers to open one, to confirm, to change the name unless it is locked, or to leave. Opening one says that it existed already |
 | 409 `reference-in-use` | Makes a new reference, keeps the name and its confirmation, and lets the person send again |
 | 422 on `name` | Says whether the name is missing or too long, from its own measure (`apps/web/src/lib/declared-name.ts`), and keeps what was typed |
 | 403 `permission-required` | Says that their role does not allow creating a site there, and never speaks of a subscription |
-| 404 | One text for every cause: no site can be created there from this page, and the list shows the person's sites. No new sending is offered |
+| 404 | One text for every cause: no site can be created there from this page, with a link to `/account/companies`, where the person finds the companies that they may still enter. No new sending is offered |
 | Any other 4xx, a 422 on `siteId` or a 403 of another kind included | Says that the creation could not be made, for a technical reason, never for a role, and offers to leave |
 | 401, 412 | Erases the creation. After a 401, asks the person to sign in again; after a 412, reads again who is signed in |
 
-- **Confirming** sends the name confirmed with each sending. Changing the name or the place drops the confirmation.
-- **Leaving.** While a sending is under way or once one had no answer, the page already says that the site may still
+- **Confirming** sends the name confirmed with each sending. Changing the name drops the confirmation.
+- **Leaving.** The form says beforehand that leaving the page erases what was typed; going to another company is leaving, Back included, and nothing typed
+  is carried there. While a sending is under way or once one had no answer, the page already says that the site may still
   appear in the list, so that a person who leaves in any way has read it. Nothing calls the creation cancelled.
 
 ### Several people on one browser
@@ -341,21 +351,21 @@ Three things do not exist yet, and a test makes them in its own database, the un
 | BP006-AC-03 | The list and the read of §2; the pages of §6 | Integration, Web |
 | BP006-AC-04 | `isCreatedByMe`, and no other word on the creator (§2) | Integration, Host (the whole body, for the creator and for another reader), Web |
 | BP006-AC-05 | A failed read told apart from an empty one (§6); `permissions` absent when not read (§2) | Host; Web, on the built server: the sites not read; the workspaces not read and the sites read, which are shown on a page just opened and on one that came back into view, the check answered 200; neither read, no answer to the check; one company not read; `permissions` absent |
-| BP006-AC-06 | The list across workspaces (§2); the place held by the page (§6) | Integration; Web, with one of the two companies not read: its sites apart, creating not offered there |
+| BP006-AC-06 | The list across workspaces (§2); the company of the address, the server's choice of its sites and the place held by the page (§6) | Integration; Web, two companies: each « Chantiers » with its own sites alone, in what the page receives too; the creation in the company entered, while another window opens the other; a name typed, then a change of company and Back, no name left; a site under the wrong company, answered as one that does not exist; the workspaces not read, every site that was read shown and creating not offered, the page of a site under either company shown too, its company said not verified; a company whose name was not read, its sites under its workspace's name and creating not offered; two companies of the same name, then of the same workspace's name, of the same minute, and without a date, then with identifiers whose last 8 characters are the same: two labels that differ each time |
 | BP006-AC-07 | The measure of §2, in the domain and in the page | Domain (limits in Unicode scalar values, white space around), Features (nothing written), Host (422 and field), Web |
-| BP006-AC-08 | Step 9 of §3; the confirmation (§2); the page (§6) | Domain (the comparison), Integration (nothing written without a confirmation), Web (the confirmation kept after a lost answer and a new reference, dropped when the name or the place changes) |
+| BP006-AC-08 | Step 9 of §3; the confirmation (§2); the page (§6) | Domain (the comparison), Integration (nothing written without a confirmation), Web (the confirmation kept after a lost answer and a new reference, dropped when the name changes) |
 | BP006-AC-09 | The read of step 9 through the select policy, without the name | Integration: the same readable sites, with and without a hidden site of this name, in the same workspace and in another: same answer, same statements, and no difference of time that follows the hidden name, measured over repeated creations against a hidden name that does not match |
 | BP006-AC-10 | No unique key on a name (§4) | Integration, two people of the same workspace: both read the names before either commits, and neither is warned; one commits before the other reads, who is warned then confirms. Two sites each time, each with its creator |
 | BP006-AC-11 | The page sends nothing without a connection, nor by itself, and its words (§6) | Web: the press without a connection, first with nothing sent before, then after a sending without an answer, which is not told that nothing was created; the connection back, nothing sent before a press |
-| BP006-AC-12 | The replay of §3; the result not known (§6) | Integration, a creation committed whose answer is lost, then sent again; Web, with a sending held open: the name, the place and the confirmation locked during it, the name and the place still locked once it had no answer, a `same-name` that comes after a lost answer then confirmed |
+| BP006-AC-12 | The replay of §3; the result not known (§6) | Integration, a creation committed whose answer is lost, then sent again; Web, with a sending held open: the name and the confirmation locked during it, the name still locked once it had no answer, a `same-name` that comes after a lost answer then confirmed |
 | BP006-AC-13 | The primary key of `site.creation_receipts` and step 6 of §3 | Integration, two sendings at once |
 | BP006-AC-14 | What leaving erases and says (§6); a reference for each creation | Integration, Web |
-| BP006-AC-15 | Step 4 of §3, before anything sent is read; no update policy | Integration, with another name, an invalid one, another workspace, and the right to create withdrawn; Web |
+| BP006-AC-15 | Step 4 of §3, before anything sent is read; no update policy | Integration, with another name, an invalid one, another workspace, and the right to create withdrawn; Web: the site given back opens under the company of its own workspace when it is not the one sent, and no page opens when that company cannot be read |
 | BP006-AC-16 | The session re-check (401); the digest of the session, and the refresh after an API's 401 (§6) | Host; Web, on the built server: a session ended before the sending, and one ended between the refresh and the API's check, each asked to sign in again; an API's 401 while the session lives (a token refused for its age, and one issued ahead of the API's clock), and one whose second refresh has no answer, each a result not known, with what was typed still there, for a creation and for a check; one creation sent each time |
-| BP006-AC-17 | The digest compared by the server; the check between pages (§6); the select policy | Web, two people: windows side by side, a page hidden then visible; a page that missed every message and receives a late 201, 200 and 409 that names sites, none shown when the second person signed in before the check was answered, and hidden by the next answered check when they signed in after; the API's read of a check held open while the second person signs in, every message lost, then let go: neither an answer nor a site is shown; no sending under the second person in either case; a session ended from another device, then the page seen again; the same person signed in again, who finds no name typed. Integration (the list) |
+| BP006-AC-17 | The digest compared by the server; the check between pages (§6); the select policy | Web, two people: windows side by side, a page hidden then visible; a page that missed every message and receives a late 201, 200 and 409 that names sites, none shown when the second person signed in before the check was answered, and hidden by the next answered check when they signed in after; the API's read of a check held open while the second person signs in, every message lost, then let go: neither an answer nor a site is shown; no sending under the second person in either case; a session ended from another device, then the page seen again; the same person signed in again, who finds no name typed; the second person's « Chantiers », in a company that both take part in, with the sites of that company that they read themselves. Integration (the list of the API, across the workspaces of the person) |
 | BP006-AC-18 | Step 7 of §3, 403; the offer of §6 | Integration (an access with no role that allows it), Host (the body), Web |
 | BP006-AC-19 | A failure to take the lock or to ask gives 500 (§2) | Integration, with the question made to fail; Host (no body) |
-| BP006-AC-20 | Step 5 of §3, 404 | Integration: an owner without an access, a member without one, a stranger, a workspace that does not exist; Host (the same answer) |
+| BP006-AC-20 | Step 5 of §3, 404; the page's answer to it (§6) | Integration: an owner without an access, a member without one, a stranger, a workspace that does not exist; Host (the same answer); Web: a creation answered 404 once the access was withdrawn, the one text, the link to `/account/companies`, and no way to send again |
 | BP006-AC-21 | The lock of §4; the insert policies | Integration, with a withdrawal and a creation held open in both orders, for an access that ends and for a role that no longer allows the act |
 | BP006-AC-22 | Steps 3 and 4 of §3; the policies of the receipt and of the scope | Integration: an access ended, with the same workspace and another one sent; a site hidden from an author who still takes part, with and without the permission |
 | BP006-AC-23 | Nothing of the body names a creator or a date (§2) | Integration, Host (a body that carries them) |

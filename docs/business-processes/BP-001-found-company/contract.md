@@ -2,9 +2,9 @@
 id: BP-001-contract
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-27
+validated_on: 2026-12-31
 issue: 178
-applies: [INV-ACCESS-01, INV-ACCESS-02, INV-ACCESS-03, INV-ACCESS-04, INV-ACCESS-05, INV-ACCESS-06, INV-ACCESS-07, INV-ACCESS-08, INV-ACCESS-09, ADR-PROD-002, ADR-ARCH-018, ADR-ARCH-021, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-043, ADR-ARCH-059, ADR-ARCH-064, ADR-ARCH-090, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
+applies: [INV-ACCESS-01, INV-ACCESS-02, INV-ACCESS-03, INV-ACCESS-04, INV-ACCESS-05, INV-ACCESS-06, INV-ACCESS-07, INV-ACCESS-08, INV-ACCESS-09, ADR-PROD-002, ADR-ARCH-018, ADR-ARCH-021, ADR-ARCH-027, ADR-ARCH-028, ADR-ARCH-031, ADR-ARCH-032, ADR-ARCH-033, ADR-ARCH-034, ADR-ARCH-035, ADR-ARCH-037, ADR-ARCH-038, ADR-ARCH-040, ADR-ARCH-043, ADR-ARCH-059, ADR-ARCH-064, ADR-ARCH-090, ADR-ARCH-098, naming.md#aggregate-identifiers, sql.md#rls, sql.md#audit--lifecycle]
 ---
 
 # BP-001 — Contract
@@ -213,8 +213,16 @@ web application's server, under ADR-ARCH-064's session, cookie and CSRF header.
 - A request whose `author` is not the session's is refused with an answer of its own, distinct from
   every answer above, and nothing is forwarded.
 - `/bff/api/*` refuses `POST organizations` and `POST founding-references`.
-- The first page of a signed-in person reads their workspaces before it offers to found a company. A
-  read that failed never shows the invitation.
+- `/` reads the workspaces of a signed-in person before it offers anything, and counts their distinct
+  organizations (ADR-ARCH-098 section 3). None: the invitation. Exactly one: it leads to
+  `/companies/{companyId}`, and `/account/companies` offers to found another. Several: one link to each,
+  none selected, then founding another. A read that failed: said, with a retry, without the invitation, and
+  it leads nowhere.
+- Once a company is founded, the page opens its `/companies/{companyId}`, where the confirmation shows, and
+  each « Ouvrir » leads to the address of its own company. A 200 whose company has another name than the
+  one sent is the exception: the founding page stays and says it (BP001-AC-25).
+- After giving up, the person arrives where ADR-ARCH-098 section 3 says, `/` or `/account/companies`, with the
+  message of ADR-ARCH-090 point 5.
 
 ## 7. Guarantors
 
@@ -271,7 +279,7 @@ proves; what it must show is under the table.
 | BP001-AC-23 | The measure of §2; the 422 of §2, nothing written; the description kept by the open page (§6) | Features, for each of the two names: no write over the limit; the founding at the limit once trimmed; the limit reached with characters that each take two UTF-16 code units; a name over the limit in Unicode scalar values but within it in text elements, made of letters each written with a separate accent, refused; padding with tab, U+00A0 and U+200B, the first two removed and U+200B kept and counted. Integration (each name written trimmed); Host, under ADR-ARCH-038 decision 9 (422 and field); Web |
 | BP001-AC-24 | The founding page and the read of §6; the outstanding reference, which giving up never frees (§2) | Integration, Web (to deliver) |
 | BP001-AC-25 | The unique keys of §5; the operation of §2; the opening of §6 | Integration, Host, Web |
-| BP001-AC-26 | The first page and its reads (§6) | Web (to deliver) |
+| BP001-AC-26 | The arrival at `/` and its reads, and `/account/companies` (§6) | Web (to deliver) |
 
 What the proofs to deliver must show. They carry the checks of the design signed for ADR-ARCH-090, named
 in brackets, except V3, which the maintainer's simplification removed, and V4, read without its marker.
@@ -280,12 +288,13 @@ in brackets, except V3, which the maintainer's simplification removed, and V4, r
 |---|---|
 | BP001-AC-07, 23 | Missing and too long are told apart from what was typed, at the limits of BP001-R7, white space of Unicode and scalar values included, since the API gives both the same message (ADR-ARCH-040) [V8] |
 | BP001-AC-10 | Only the token obtained by this request's own refresh is sent, at most 30 s after that refresh was asked, with a lost first answer, a second refresh that succeeds and a pause after the write; past 30 s, or 21 s after the request arrived, 503 and nothing sent [V13]. Concurrent foundings and ordinary refreshes rotate one after the other, each reading the current chain under the lease; nothing is sent after the lease was taken over or has expired, or when the tokens were not written; 5 s of wait without the lease gives 503 [V14]. An API 401 gives a log entry without the token and 503, then a new refresh; a refused refresh gives 401 and stops the sending until the same account signs in; an answer of the API later than 10 s founds no second company; the other routes refresh as before [V15] |
+| BP001-AC-12, 24 | After giving up, the message at the address of ADR-ARCH-098 section 3: with no company, `/`; with one and with several, `/account/companies`, founding offered there; with a failed read, `/account/companies`, the message and the failure told, founding not offered until a retry succeeds |
 | BP001-AC-16 | On Chrome for Android, Safari on iOS and a desktop browser, a lost connection keeps both names; a reload, Back, a restored tab, another page of the application and back, a sign-out and giving up bring neither back [V5]. With a controlled clock: sent by itself at reconnection, after 2, 4, 8, 16, then every 30 s; the actions at 20 s; the limit of 35 s; no two submissions at once, and none after success, giving up or a change of account [V7]. A page hidden, then visible again without a connection, shows no name before the check, then the same names |
 | BP001-AC-18 | No name and no answer of a former author is shown after a change of account: two windows side by side, a page hidden then visible again, a delayed opening, a delayed submission. Names stay hidden while the check has no answer or nobody is signed in, and are erased for another account and at a sign-out the page heard. A check started before a newer message or change of visibility restores nothing, and applies no late answer. A visible page that received no message, with Broadcast Channel or without, asks every 30 s and does the same; without an answer to that check, it hides the names when the browser has no Broadcast Channel, and keeps them visible when it has one, a lost connection included. When the author is signed in again before the next answered check of a page that noticed nothing, in view or not, the names are kept and shown to that author. The server refuses another author, and a reference that is not the account's, the generic forward included [V4] |
 | BP001-AC-22 | After a lost answer, a 400, 401, 403 or 422 never settles the earlier submission; only a 422 on a name unlocks the names; giving up still checks the earlier outcome, a 5xx and a submission still in flight included [V9] |
 | BP001-AC-24 | A 404 read during a submission does not let the person leave: the company committed afterwards is found by the read made once that submission ended, and entered [V10]. A founding committed after the last 404 is shown by the next first page, and one started before that commit founds no second company; giving up sends no founding [V11]. During an outage only the read is repeated; the same account signed in again finds its company; another account receives neither the request nor its result [V12] |
 | BP001-AC-25 | Openings at the same moment give one unused UUIDv7 for the account; two calls for one rank give one row; two proposals of one reference, by two accounts, record it once, the other answered 409 [V2]. Two late 409 for one reference give the same next one, even once it was founded; one company exists, with its names unchanged [V2, V6]. A first page read before a late commit, then a rank advanced by another page: the opening still shows every company not seen before, two of them included, though the highest reference is unused [V1]. A 200 with another name is told, and one that differs by its white space only is not |
-| BP001-AC-26 | On the built server, for each outcome of the reads: none, the invitation and the advice for a company already on Rocelis; a workspace, opening it as the first action and founding as the second; a failed read, its message, without the invitation |
+| BP001-AC-26 | On the built server, for each outcome of the reads: none, the invitation and the advice for a company already on Rocelis; one company, its own page reached without a press, and founding another offered from `/account/companies`; several, a link to each company's own page first, none selected, and founding second; a failed read, its message, without the invitation and without leading into a company |
 
 The tests of ADR-ARCH-032 §6 and ADR-ARCH-033 §5, and `MappingMatchesMigratedSchema`
 (ADR-ARCH-033 §3), apply to the Access tables. `PoliciesCoverEveryCommandTheApiUses`, an

@@ -3,7 +3,7 @@ id: BP-001
 title: Found a company
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-27
+validated_on: 2026-12-31
 issue: 162
 applies: [INV-ACCESS-01, INV-ACCESS-02, INV-ACCESS-03, INV-ACCESS-04, INV-ACCESS-05, INV-ACCESS-06, INV-ACCESS-07, INV-ACCESS-08, INV-ACCESS-09, ADR-PROD-002, naming.md#aggregate-identifiers]
 ---
@@ -113,7 +113,7 @@ flowchart TD
 | Preconditions | The company is not known to be founded. |
 | Inputs | The founding request. |
 | Rules | When no submission of the request is under way and none was ever left without an answer (TSK-2), it is abandoned at once, connected or not. Otherwise it is not submitted any more, and the platform first finds out whether the company exists. If it does, the founder enters it. If it is not found, the request is abandoned, and the founder is told that the company will appear if it was founded all the same: a submission still on its way can found it later. While this cannot be known, the founder is told so, the platform keeps looking, and the founder may resume the request or close the page. Giving up never frees the reference (rule BP001-R8): a founding asked afterwards founds the old name or the new one, never both. |
-| Outputs | The description is gone, and the founder is back where they are invited to found a company; or the company, which the founder can enter. |
+| Outputs | The description is gone, and the founder is back where they are invited to found a company, or, when their companies could not be read, told so there and invited once they are; or the company, which the founder can enter. |
 | Errors | The platform cannot be reached: nothing is concluded. |
 | Event | Founding request abandoned. |
 
@@ -199,16 +199,22 @@ the same reference, finds that company instead of founding a second one.
 
 - A person with no company is invited to found one, and told that, if their company already uses
   Rocelis, they must not found it again but turn to the person in charge of it.
-- A person who has a workspace is first offered to open it. Founding another company comes second.
-- When the person's companies could not be read, they are told so, never that they have none.
+- A person who has one company arrives in it, without a choice to make. Founding another company is
+  offered to them where their companies are listed.
+- A person who has several companies is first offered to open each of them, and none is chosen for
+  them. Founding another company comes second.
+- When the person's companies could not be read, they are told so, never that they have none, and they
+  are neither led into one nor invited to found one.
 - While the request waits for a connection or an answer, the founder is told that it goes again by
   itself. They are not asked to check anything.
 - Once founded: « Votre entreprise est créée sur Rocelis. » No text calls the company « déclarée »:
-  in French, it reads as a filing with the administration.
+  in French, it reads as a filing with the administration. The founder reads it in the company they
+  founded.
 - When an earlier request succeeded after another name was typed, the founder is told which company
   exists and which name was not founded.
 - After giving up, the founder is back at the invitation with a short message, without a page of its
-  own.
+  own. When their companies could not be read, the message is there all the same, and the invitation
+  comes once they are read.
 
 ## Decisions of this process
 

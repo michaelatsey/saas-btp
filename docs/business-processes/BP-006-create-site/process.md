@@ -3,7 +3,7 @@ id: BP-006
 title: Create a site
 status: validated
 validated_by: michaelatsey
-validated_on: 2026-12-30
+validated_on: 2026-12-31
 issue: 167
 applies: [INV-SITE-01, INV-SITE-02, INV-SITE-03, INV-ACCESS-05, INV-ACCESS-09, INV-ACCESS-11, INV-ACCESS-12, INV-ACCESS-14, INV-ACCESS-18, BP-001, BP-002, ADR-ARCH-031, ADR-ARCH-095, naming.md#aggregate-identifiers]
 ---
@@ -53,7 +53,7 @@ checked when the site is created (TSK-2), whatever the page offered before.
 
 ```mermaid
 flowchart TD
-  start([Person asks to create a site]) --> name["TSK-1 Name the site,<br/>and say where it goes when there are several places"]
+  start([Person asks to create a site]) --> name["TSK-1 Name the site"]
   name -->|Leaves| none([Left, nothing created])
   name -->|Person presses « Créer »| online{Connected?}
   online -->|No| offline["Told that a connection is needed<br/>and that nothing was created"] --> name
@@ -82,7 +82,7 @@ flowchart TD
 | Trigger | The person asks to create a site. |
 | Performed by | The person. |
 | Preconditions | The person is signed in, and creating is offered to them (rule BP006-R3). |
-| Inputs | The name of the site, the only thing to type; where the site goes, for a person who has several workspaces only (rule BP006-R5). |
+| Inputs | The name of the site, the only thing to type; the company that the person is in, which says where the site goes (rule BP006-R5). |
 | Rules | The name follows rule BP006-R4. The page shows in which company the site will be created (rule BP006-R5). The creation has its **reference** from the start: it is the same each time this creation is sent (rule BP006-R8). The name typed is kept while the page stays open, through a lost connection included, and no longer (rule BP006-R10). |
 | Outputs | A site creation: the name, the place and the reference. |
 | Errors | The name is missing or too long: the person is told which, nothing is created, what they typed is still there. |
@@ -118,13 +118,13 @@ flowchart TD
 
 | | |
 |---|---|
-| Trigger | The person opens « Chantiers », or a site from there. |
+| Trigger | The person opens « Chantiers » in one of their companies, or a site from there. |
 | Performed by | The person, then the platform. |
 | Preconditions | The person is signed in. |
-| Inputs | For one site, the site chosen. |
+| Inputs | The company that the person is in; for one site, the site chosen. |
 | Rules | The list and the page of a site show what rules BP006-R12 and BP006-R13 say. |
-| Outputs | The sites that the person reads, or that there is none yet; the offer to create one, under rule BP006-R3 only, an empty list included; the page of the site chosen. |
-| Errors | The sites, or the site, could not be read: the person is told so and may try again. They are never told that there is no site, nor that a creation failed. The person does not read this site, or it does not exist: the same answer in both cases. |
+| Outputs | The sites of this company that the person reads, or that there is none yet; the offer to create one, under rule BP006-R3 only, an empty list included; the page of the site chosen. |
+| Errors | The sites, or the site, could not be read: the person is told so and may try again. They are never told that there is no site, nor that a creation failed. The person does not read this site, or it does not exist, or it is opened in a company that is not its own: the same answer in every case, which does not name the right company. When the platform could not read which company the site belongs to, a site that the person reads is shown, and they are told that its company could not be verified. |
 | Event | None. |
 
 ## States of a site creation
@@ -192,13 +192,16 @@ Those of the site are in `docs/domain/site.md`.
   never shortened. Nothing else is asked, and nothing is invented for the site or presented as
   missing from it.
 - **BP006-R5** — The creation always shows in which company the site will be created, and the site
-  is created there and nowhere else. A person who has one workspace is asked nothing. A person who
-  has several chooses among those where they may create a site, and none is chosen in advance. The
+  is created there and nowhere else. It is the company that the person is in when they ask to create
+  a site: they are asked nothing, however many companies they have, and what another page shows
+  changes nothing of it. To create a site in another company, they go to that company first. The
   company is enough to say where a site goes, or where it is, as long as a company has one
   workspace: BP-007, which adds others, says how they are told apart. When two companies of a person
   have the same name, the name of their workspace is shown beside it wherever the two must be told
   apart; when these are the same too, the date of creation is added, « Créée le 30/12/2026 à 14:05 »,
-  in the browser's time zone, without the word « espace ».
+  in the browser's time zone, without the word « espace »; when they still cannot be told apart, or
+  when that name or that date is missing, « Réf. » and the end of the company's own reference, or the
+  whole of it if the ends are the same too.
 - **BP006-R6** — Two sites of a workspace may have the same name. When the person reads a site of
   the workspace that already has the name they give, they are warned before anything is created:
   they open that site, confirm that they want another one, change the name, or leave. Without a
@@ -235,21 +238,24 @@ Those of the site are in `docs/domain/site.md`.
 - **BP006-R10** — A creation belongs to the person who began it. It is never sent under another
   person. The name typed is gone when they leave the page, when their session ends or when somebody
   else signs in on the same browser. Neither that name nor the answer to the creation is given
-  to the next person. The list of the next person follows rule BP006-R12: it holds every site that
-  they read themselves, one that both people read included, and no other.
+  to the next person. The list of the next person follows rule BP006-R12: it holds every site of
+  the company they are in that they read themselves, one that both people read included, and no other.
 - **BP006-R11** — « Nothing was created » is said only when it is certain. Once a sending got no
   answer, the person is told that the result is not known, and no later loss of connection nor
   refusal is presented as proof that no site exists. While a sending is under way or has no answer,
-  its name and its place cannot be changed on the page: to use another name, the person leaves and
+  its name cannot be changed on the page: to use another name, the person leaves and
   starts a new creation, which is a separate one. They may leave at any time. They are told that the
   site may still appear in the list, and nothing calls the creation cancelled.
 
 ### What is shown
 
-- **BP006-R12** — « Chantiers » is one page. It holds every site that the person reads
-  (INV-ACCESS-18), whatever its state, grouped by company when they have several, so that they can
-  tell where each site belongs. Each site is shown with its name and the day and time of its
-  creation, which tells apart two sites of the same name.
+- **BP006-R12** — « Chantiers » is a page of one company, the one that the person is in. It holds
+  every site of this company that the person reads (INV-ACCESS-18), whatever its state, and no site of
+  another. Each site is shown with its name and the day and time of its creation, which tells apart
+  two sites of the same name. When the platform could not read which company the sites belong to, the
+  page still shows every site that the person reads, those of each workspace together, and says that
+  it cannot tell which ones are of this company; the page of a site that they read is then shown in the
+  same way, saying that its company could not be verified.
 - **BP006-R13** — The page of a site shows its name, its state and the date of its creation, with
   « par vous » for the person who created it. To anybody else it shows the date alone: no phone number
   nor e-mail address of the creator is shown.
@@ -272,8 +278,8 @@ Those of the site are in `docs/domain/site.md`.
   by a person who is online.
 - **BP006-D4 — The company declares nothing more before its first site.** This answers the first
   open question of BP-001. A process that needs a fact about the company asks for it.
-- **BP006-D5 — One page for all the companies, in the first version.** When the menu lets a person
-  enter one company and change it, the list and the creation follow the company they are in.
+- **BP006-D5 — The list and the creation follow the company that the person is in.** A person who has
+  several companies goes from one to another without signing out, and each has its own « Chantiers ».
 
 ## Left to the contract
 
