@@ -17,8 +17,11 @@ export type Opening =
   | { kind: "ended" }
   | { kind: "failed" };
 
-/** The companies shown to an account. */
-export type ShownTo = { author: string; ids: string[] };
+/** The companies shown to an account by the founding page; without an `author`, by the page that the person comes from. */
+export type ShownTo = { author?: string; ids: string[] };
+
+/** Whether they count for this account, as far as the page knows. */
+export const countsFor = (author: string, shown: ShownTo): boolean => shown.author === undefined || shown.author === author;
 
 export type NameField = "organizationName" | "workspaceName";
 export type FoundingRequest = { author: string; organizationId: string } & Record<NameField, string>;
@@ -89,23 +92,23 @@ function companiesOf(value: unknown): Company[] | undefined {
   return companies.every((company): company is Company => isText(company.id) && isText(company.name)) ? companies : undefined;
 }
 
-/**
- * Who is signed in, then what they may found with: asked whole each time, so that a change of person is seen. `shown`
- * counts for the account it was shown to alone.
- */
+/** What an opening says of the companies shown. */
+const toldShown = (author: string, shown: ShownTo | undefined) => ({ shown: shown && countsFor(author, shown) ? shown.ids : [] });
+
+/** Who is signed in, then what they may found with: asked whole each time, so that a change of person is seen. */
 export async function askOpening(signal: AbortSignal, shown?: ShownTo): Promise<Opening> {
   const who = await ask("/bff/founding/author", OPENING_LIMIT_MS, signal);
   if (who?.status === 401) return { kind: "ended" };
   const author = who?.status === 200 ? who.body.author : undefined;
   if (!isText(author)) return { kind: "failed" };
-  const opened = await ask("/bff/founding/opening", OPENING_LIMIT_MS, signal, { author, shown: shown?.author === author ? shown.ids : [] });
+  const opened = await ask("/bff/founding/opening", OPENING_LIMIT_MS, signal, { author, ...toldShown(author, shown) });
   return openingOf(opened, author);
 }
 
 /** The opening after a 409 on `refused`: the next reference, for the request's own author, or the companies not among `shown`. */
-export async function askNext(refused: FoundingRequest, shown: string[], signal: AbortSignal): Promise<Opening | { kind: "another" }> {
+export async function askNext(refused: FoundingRequest, shown: ShownTo | undefined, signal: AbortSignal): Promise<Opening | { kind: "another" }> {
   const { author, organizationId: follows } = refused;
-  const opened = await ask("/bff/founding/opening", OPENING_LIMIT_MS, signal, { author, shown, follows });
+  const opened = await ask("/bff/founding/opening", OPENING_LIMIT_MS, signal, { author, ...toldShown(author, shown), follows });
   return opened?.status === 412 ? { kind: "another" } : openingOf(opened, author);
 }
 

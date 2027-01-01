@@ -17,6 +17,10 @@ const NONE = "Vous n'avez pas encore d'entreprise sur Rocelis.";
 const NOT_READ = "Vos informations n'ont pas pu être lues";
 const ENDED = "Votre session est terminée. Connectez-vous à nouveau.";
 const HOME = "Vue d'ensemble";
+/** The title of `/`, which is no company's. */
+const ARRIVAL = "Accueil";
+const ANOTHER = "Créer une autre entreprise";
+const CREATE_OWN = "Créer mon entreprise";
 /** The first thing to do, in the site header of that page. */
 const CREATE = "Nouveau chantier";
 const NEXT = ["Aucun chantier pour le moment.", "Vos chantiers et vos contrôles sécurité s'afficheront ici."];
@@ -63,7 +67,7 @@ type Screen = {
   sentence?: string;
   /** The product's layout: its menu, with the company's name there, then the workspace's when it differs, and its initials. */
   product?: { company: string[]; initials: string } | { company?: undefined };
-  /** The companies that the page leads to, as it names them. */
+  /** The links of the page. */
   ways?: string[];
   /** What the account's menu holds; without it, the header holds the product alone. */
   menu?: { connected: boolean; items: string[] };
@@ -73,6 +77,9 @@ const ACCOUNT = ["Votre compte"];
 const PAGES = MENU.account.map(({ label }) => label);
 const ACTIONS = ["Se déconnecter", "Déconnecter mes autres appareils"];
 const CONNECTED = { connected: true, items: ACTIONS };
+
+/** One way into each company, all alike, then the founding of another one. */
+const SEVERAL = [...[COMPANY, "Kouadio BTP", "Travaux de la rive sud", `${"Constructions".repeat(15)}Bâtis`].map((name) => `Ouvrir ${name}`), ANOTHER];
 
 const screens: Screen[] = [
   { name: "signed-out", sentence: INVITATION, open: async (page) => void (await page.goto("/")), title: "Bienvenue", primary: ["Se connecter"], others: [] },
@@ -110,24 +117,24 @@ const screens: Screen[] = [
     primary: ["Réessayer"],
     others: ACCOUNT,
   },
-  { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, ways: [COMPANY], texts: NEXT, primary: [], others: [] },
-  { name: "company-same-name", product: { company: ["Kouadio BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, ways: ["Kouadio BTP"], texts: NEXT, primary: [], others: [] },
-  { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, ways: ["Chantier Nord"], texts: NEXT, primary: [], others: [] },
+  { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-same-name", product: { company: ["Kouadio BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
   {
     name: "several", product: {},
     open: (page) => signInAs(page, "several"),
-    title: HOME,
-    ways: [COMPANY, "Kouadio BTP", "Travaux de la rive sud", "Constructions".repeat(8)],
-    texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouadio BTP", "Travaux de la rive sud", ...NEXT],
+    title: ARRIVAL,
+    ways: SEVERAL,
     primary: [],
-    others: [],
+    others: SEVERAL,
   },
   {
     name: "no-company", sentence: INVITATION, menu: CONNECTED,
     open: (page) => signInAs(page, "none"),
     title: NONE,
     texts: ["Si votre entreprise utilise déjà Rocelis, adressez-vous à la personne qui en est responsable."],
-    primary: [],
+    ways: [CREATE_OWN],
+    primary: [CREATE_OWN],
     others: ACCOUNT,
   },
   {
@@ -135,7 +142,7 @@ const screens: Screen[] = [
     open: async (page) => {
       await signInAs(page, "one");
       await setStub({ available: false });
-      await page.reload();
+      await page.goto("/");
     },
     title: NOT_READ,
     message: "Nous ne pouvons pas dire pour l'instant si vous avez une entreprise sur Rocelis. Réessayez dans un instant.",
@@ -175,14 +182,15 @@ for (const { name: size, viewport } of VIEWPORTS) {
     for (const screen of screens) {
       test(`the first page, ${screen.name}, meets the rules`, async ({ page, context }, testInfo) => {
         await screen.open(page, context);
+        const header = screen.title === NOT_READ ? ARRIVAL : screen.title;
         const check = async () => {
-          await expect(title(page)).toHaveText(screen.product ? HOME : screen.title);
+          await expect(title(page)).toHaveText(header);
           if (screen.title === NOT_READ) await expect(notRead(page)).toBeVisible();
           await expect(apiStatus(page)).toBeAttached();
           await page.waitForLoadState("networkidle");
           await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${size}-first-page-${screen.name}.png`, fullPage: true });
 
-          await expect(page.getByRole("banner")).toContainText(screen.product ? HOME : "Rocelis");
+          await expect(page.getByRole("banner")).toContainText(screen.product ? header : "Rocelis");
           for (const text of screen.texts ?? []) await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
           if (screen.product) {
             // No name stays there without one to show; a workspace named as its company is said once.
@@ -203,8 +211,8 @@ for (const { name: size, viewport } of VIEWPORTS) {
             await expect(page.getByRole("main").getByRole("link")).toHaveText([...create, ...(screen.ways ?? [])]);
           } else {
             await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
-            await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);
-            await expect(page.getByRole("link")).toHaveCount(0);
+            await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length - (screen.ways?.length ?? 0));
+            await expect(page.getByRole("link")).toHaveText(screen.ways ?? []);
             await expect(page.getByRole("navigation")).toHaveCount(0);
           }
           // A message by its colour, its icon and its word.
@@ -217,7 +225,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
 
           const text = await page.locator("body").innerText();
           expect(text).not.toMatch(/déclarée|declared/i);
-          if (screen.name !== "several") expect(text).not.toMatch(/espace/i);
+          expect(text).not.toMatch(/espace/i);
           if (screen.title !== NONE) expect(text).not.toContain(NONE);
           if (screen.message) expect(text).not.toContain(COMPANY);
 
@@ -442,7 +450,7 @@ test("a session the API refuses is told over, and the page stops being read", as
   await fetch(`${STUB}/__stub/end-sessions`, { method: "POST" });
   const again: string[] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/" && !request.isNavigationRequest()) again.push(request.url());
+    if (request.headers()["x-page-read"]) again.push(request.url());
   });
   await page.reload();
   await expect(page.getByRole("main").getByText(ENDED)).toBeVisible();
@@ -509,7 +517,8 @@ test("nothing is said of a company, nor of the product, while the companies are 
   await page.goto("/", { waitUntil: "commit" });
   await expect(state(page, "signed-in")).toContainText("Lecture en cours");
   await expect(menuCompany(page)).toHaveCount(0);
-  await expect(menuCompany(page)).toContainText(COMPANY);
+  // Two pages are read, one after the other: « / », then the company's.
+  await expect(menuCompany(page)).toContainText(COMPANY, { timeout: 15_000 });
   for (const sentence of [INVITATION, OWN]) await expect(page.getByText(sentence)).toHaveCount(0);
 });
 
@@ -532,7 +541,7 @@ test("a slow service holds back neither the header nor signing out", async ({ pa
   await setStub({ delayMs: 2500 });
   await page.goto("/", { waitUntil: "commit" });
   await expect(state(page, "signed-in")).toContainText("Lecture en cours");
-  await expect(title(page)).toHaveText(HOME);
+  await expect(title(page)).toHaveText(ARRIVAL);
   await choose(page, "Se déconnecter");
   await expect(state(page, "signed-out")).toBeVisible();
   await expect(title(page)).toHaveText("Bienvenue");

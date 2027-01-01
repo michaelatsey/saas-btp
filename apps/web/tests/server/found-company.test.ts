@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { readCompanyAccess, readCompanyIds, readWorkspaces, readWorkspacesForPage } from "../../src/server/data/found-company";
+import { shownCompanies } from "../../src/lib/founding-page";
+import { readCompanyAccess, readCompanyIds, readWorkspaces, readWorkspacesForPage, type Workspace } from "../../src/server/data/found-company";
 import { closeSessionStore, type SessionData, sessionStore } from "../../src/server/session";
 import { companyOf, workspaceOf } from "../support/fake-identifiers.mjs";
 import { API, IDENTITY, KEYS, WEB } from "../support/sign-in";
@@ -234,6 +235,18 @@ it("the names come with the number of the read that asked for them, which change
   cookie.read = "8";
   expect(await readWorkspacesForPage()).toEqual({ workspaces: "ended", number: 8 });
   cookie.read = null;
+});
+
+it("counts as shown the companies whose name was read, once each, and not one listed without it", async () => {
+  signedIn();
+  answering({
+    "/api/v1/workspaces": () => Response.json([NORD, AUTRE]),
+    [`/api/v1/organizations/${O1}`]: () => Response.json({ id: O1, name: "Entreprise de test" }),
+    [`/api/v1/organizations/${O2}`]: () => new Response(null, { status: 503 }),
+  });
+  const { workspaces } = await readWorkspacesForPage();
+  expect(workspaces).toEqual([{ ...NORD, company: "Entreprise de test" }, AUTRE]);
+  expect(shownCompanies([...(workspaces as Workspace[]), { ...SUD, company: "Entreprise de test" }])).toEqual([O1]);
 });
 
 it("gives the companies of the person once each, and none when they were not read", async () => {

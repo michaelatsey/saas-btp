@@ -1,8 +1,13 @@
+import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 
+import { ActionArrow } from "@/components/action-arrow";
 import { OutsideMenu } from "@/components/outside-menu";
 import { PageTitle } from "@/components/page-title";
 import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
+import { FOUNDING_PATH } from "@/lib/founding-page";
+import { cn } from "@/lib/utils";
 import { readWorkspacesForPage } from "@/server/data/found-company";
 
 import { FoundedMessage } from "./founded-message";
@@ -22,13 +27,16 @@ async function Company({ sessionEnded, children }: Parts) {
     </WorkspacesProvider>
   );
   if (workspaces.length > 0) return page;
-  const none = (
-    <OutsideMenu>
+  return (
+    <WithoutCompany number={number} companyPage={page}>
       <PageTitle step="Entreprise">Vous n&apos;avez pas encore d&apos;entreprise sur Rocelis.</PageTitle>
+      <Link href={FOUNDING_PATH} data-slot="button" className={cn(buttonVariants({ size: "lg" }), "w-full")}>
+        Créer mon entreprise
+        <ActionArrow />
+      </Link>
       <p>Si votre entreprise utilise déjà Rocelis, adressez-vous à la personne qui en est responsable.</p>
-    </OutsideMenu>
+    </WithoutCompany>
   );
-  return <WithoutCompany companyPage={page}>{none}</WithoutCompany>;
 }
 
 /**

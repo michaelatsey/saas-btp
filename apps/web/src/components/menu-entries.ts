@@ -278,9 +278,13 @@ export function entriesOf(menu: Menu): MenuEntry[] {
 /** Whether an item leads to pages of a company: without one, it leads nowhere. */
 export const needsCompany = (item: MenuEntry | MenuFold): boolean => entriesOfItem(item).every(({ path }) => path.startsWith(COMPANY));
 
-/** The entry of an address, whatever its company, or undefined when the list has none there or hides it. `/` still shows « Vue d'ensemble » until issue 604. */
+/** `/`, which leads to the person's companies: in no menu. */
+const HOME: MenuEntry = { label: "Accueil", path: "/", Icon: House, state: "ready" };
+
+/** The entry of an address, whatever its company, or undefined when the list has none there or hides it. */
 export function entryAt(address: string, menu: Menu = MENU): MenuEntry | undefined {
-  const path = address === "/" ? COMPANY : templateOf(address);
+  if (address === HOME.path) return HOME;
+  const path = templateOf(address);
   return entriesOf(menu).find((entry) => entry.path === path && entry.state !== "hidden");
 }
 

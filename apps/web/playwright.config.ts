@@ -9,8 +9,6 @@ import { defineConfig } from "@playwright/test";
 // application served by `next start` (run `pnpm build` first) and a stub of the API and the identity
 // host (e2e/stub-api.mjs). One worker: the tests set the stub's state in turn.
 const WEB_PORT = 3100;
-/** The same application without the founding page, as it is served unless a setting opens it (e2e/founding.spec.ts). */
-const CLOSED_PORT = 3103;
 const STUB_PORT = 4010;
 const stub = `http://127.0.0.1:${STUB_PORT}`;
 const web = `http://127.0.0.1:${WEB_PORT}`;
@@ -29,22 +27,6 @@ const publicKey = createPublicKey(privateKey).export({ type: "spki", format: "pe
 // The BFF's session database (ADR-ARCH-064), a fresh file for each run, whose path the test workers
 // inherit too: a test makes it unreadable (e2e/company.spec.ts).
 const sessions = (process.env.E2E_SESSION_DATABASE_PATH ??= join(mkdtempSync(join(tmpdir(), "saas-btp-web-e2e-")), "sessions.db"));
-
-const server = (port: number, foundingPageOpen: string) => ({
-  command: `next start -p ${port} -H 127.0.0.1`,
-  url: `http://127.0.0.1:${port}/`,
-  env: {
-    API_BASE_URL: stub,
-    IDENTITY_BASE_URL: identity,
-    SESSION_DATABASE_PATH: sessions,
-    WEB_BASE_URL: web,
-    IDENTITY_CLIENT_PRIVATE_KEY: privateKey,
-    // The tests' own connections stand for the reverse proxy's.
-    WEB_KNOWN_PROXY: "127.0.0.1",
-    FOUNDING_PAGE_OPEN: foundingPageOpen,
-  },
-  reuseExistingServer: false,
-});
 
 export default defineConfig({
   testDir: "e2e",
@@ -77,8 +59,19 @@ export default defineConfig({
       },
       reuseExistingServer: false,
     },
-    server(WEB_PORT, "true"),
-    // Empty, and not absent: a developer's own .env.local could otherwise open it.
-    server(CLOSED_PORT, ""),
+    {
+      command: `next start -p ${WEB_PORT} -H 127.0.0.1`,
+      url: `${web}/`,
+      env: {
+        API_BASE_URL: stub,
+        IDENTITY_BASE_URL: identity,
+        SESSION_DATABASE_PATH: sessions,
+        WEB_BASE_URL: web,
+        IDENTITY_CLIENT_PRIVATE_KEY: privateKey,
+        // The tests' own connections stand for the reverse proxy's.
+        WEB_KNOWN_PROXY: "127.0.0.1",
+      },
+      reuseExistingServer: false,
+    },
   ],
 });

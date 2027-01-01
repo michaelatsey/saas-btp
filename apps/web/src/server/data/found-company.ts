@@ -11,7 +11,6 @@ import { holdsToken, sessionTokens } from "../bff/forward";
 import { freshSession } from "../bff/refresh";
 import { tokenEndpoint } from "../bff/token-endpoint";
 import { serverClients } from "../clients";
-import { readFoundingPageOpen } from "../config";
 import { type Session, sessionStore } from "../session";
 import { SESSION_COOKIE } from "../session/cookie";
 import { readPageNumber } from "./access-platform";
@@ -27,12 +26,6 @@ export type Workspace = { id: string; organizationId: string; name: string; comp
  * workspaces, which is not the empty list of a person who has none (BP001-AC-26).
  */
 export type Workspaces = Workspace[] | "ended" | "unreadable";
-
-/** Whether a person may found a company from a page of this server, asked at each request (`FOUNDING_PAGE_OPEN`). */
-export async function foundingPageIsOpen(): Promise<boolean> {
-  await connection();
-  return readFoundingPageOpen();
-}
 
 /** How many companies one page asks the API for at a time, whatever the number of workspaces. */
 const READERS = 5;

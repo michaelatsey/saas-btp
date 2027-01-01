@@ -93,14 +93,13 @@ for (const { size, viewport } of VIEWPORTS) {
     const shot = (page: Page, theme: string, name: string) => page.screenshot({ path: `test-results/screens/${theme}-${size}-menu-${name}.png` });
 
     for (const { name, person, path, unfolded } of [
-      { name: "home", person: "one", path: "/", unfolded: false },
       { name: "several", person: "several", path: "/", unfolded: false },
       { name: "not-ready", person: "one", path: at(CONSTATS), unfolded: true },
       { name: "overview", person: "one", path: at(COMPANY), unfolded: false },
       { name: "overview-of-several", person: "several", path: at(COMPANY, "several"), unfolded: false },
       { name: "settings", person: "one", path: at(`${COMPANY}/settings/information`), unfolded: false },
       { name: "companies", person: "several", path: COMPANIES, unfolded: false },
-      { name: "long-name", person: "long-name", path: "/", unfolded: false },
+      { name: "long-name", person: "long-name", path: at(COMPANY, "long-name"), unfolded: false },
       // Whole there, where the menu ends them by an ellipsis.
       { name: "long-name-whole", person: "long-name", path: COMPANIES, unfolded: false },
     ]) {
@@ -153,7 +152,7 @@ for (const { size, viewport } of VIEWPORTS) {
       await setStub({ available: false });
       await page.goto("/");
       await expect(notRead(page)).toBeVisible();
-      await expect(title(page)).toHaveText(HOME);
+      await expect(title(page)).toHaveText("Accueil");
       await openMenu(page);
       await expect(nav(page).getByRole("link")).toHaveText(OWN_WORK);
       await expect(nav(page).locator("[data-entry-place]")).toHaveCount(0);
@@ -186,7 +185,7 @@ for (const { size, viewport } of VIEWPORTS) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
         // Nothing there to press that would do nothing.
-        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(one.path === COMPANIES ? [NAMES[0]] : []);
+        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(one.path === COMPANIES ? [NAMES[0], "Créer une autre entreprise"] : []);
         // The first thing to do is on the overview only, and leads to an entry's page.
         await expect(main.getByRole("banner").getByRole("link")).toHaveText(one.path === COMPANY ? [menu.create.label] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
@@ -460,7 +459,7 @@ test("choosing the appearance on a phone applies it, and closes the menu", async
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(menuButton(page)).toBeFocused();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL(at(COMPANY));
 });
 
 test("the phone's menu, open when the window becomes wide, leaves the page free", async ({ page }) => {

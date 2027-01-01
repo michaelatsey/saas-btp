@@ -84,7 +84,7 @@ pnpm --filter @saas-btp/web run test:e2e
 - A test never strips or parses HTML with a regular expression, which CodeQL refuses: it reads the DOM
   (`textContent`, a Playwright locator).
 - `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
-  `build` first. It starts `next start` on port 3100, again on port 3103 without the founding page, and a stub of the API and the identity host
+  `build` first. It starts `next start` on port 3100, and a stub of the API and the identity host
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
   another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
   dark to `test-results/screens/`.
@@ -161,8 +161,6 @@ pnpm --filter @saas-btp/web run dev
   every assertion the former key signs, for a sign-in and for a refresh. Sessions are kept: a refused
   assertion ends none. Removing the identity host's settings instead does not cut the former key off,
   since the client's row stays in its store.
-- `FOUNDING_PAGE_OPEN` opens the founding page, `/companies/new`, only when it is exactly `true`: without it
-  the address answers 404, from `src/proxy.ts` and again from the page (`founding-gate.tsx`). Staging does not set it.
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
 

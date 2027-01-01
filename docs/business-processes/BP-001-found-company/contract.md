@@ -279,7 +279,7 @@ proves; what it must show is under the table.
 | BP001-AC-23 | The measure of §2; the 422 of §2, nothing written; the description kept by the open page (§6) | Features, for each of the two names: no write over the limit; the founding at the limit once trimmed; the limit reached with characters that each take two UTF-16 code units; a name over the limit in Unicode scalar values but within it in text elements, made of letters each written with a separate accent, refused; padding with tab, U+00A0 and U+200B, the first two removed and U+200B kept and counted. Integration (each name written trimmed); Host, under ADR-ARCH-038 decision 9 (422 and field); Web |
 | BP001-AC-24 | The founding page and the read of §6; the outstanding reference, which giving up never frees (§2) | Integration, Web (to deliver) |
 | BP001-AC-25 | The unique keys of §5; the operation of §2; the opening of §6 | Integration, Host, Web |
-| BP001-AC-26 | The arrival at `/` and its reads, and `/account/companies` (§6) | Web (to deliver) |
+| BP001-AC-26 | The arrival at `/` and its reads, and `/account/companies` (§6) | Web |
 
 What the proofs to deliver must show. They carry the checks of the design signed for ADR-ARCH-090, named
 in brackets, except V3, which the maintainer's simplification removed, and V4, read without its marker.
