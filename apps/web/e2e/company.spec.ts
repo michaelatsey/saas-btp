@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 
+import { MENU } from "../src/components/menu-entries";
 import { accountButton, apiStatus, axeDefects, choose, closeMenu, companyButton, companyInitials, expectCompany, menuButton, menuCompany, openAccount, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, interactive, itemFocusDefects } from "./rules";
 import { test } from "./test";
@@ -62,12 +63,14 @@ type Screen = {
   sentence?: string;
   /** The product's layout: its menu, with the company's name there, then the workspace's when it differs, and its initials. */
   product?: { company: string[]; initials: string } | { company?: undefined };
+  /** The companies that the page leads to, as it names them. */
+  ways?: string[];
   /** What the account's menu holds; without it, the header holds the product alone. */
   menu?: { connected: boolean; items: string[] };
   sessionsAway?: boolean;
 };
 const ACCOUNT = ["Votre compte"];
-const PAGES = ["Mon profil", "Compte et sécurité", "Préférences"];
+const PAGES = MENU.account.map(({ label }) => label);
 const ACTIONS = ["Se déconnecter", "Déconnecter mes autres appareils"];
 const CONNECTED = { connected: true, items: ACTIONS };
 
@@ -107,13 +110,14 @@ const screens: Screen[] = [
     primary: ["Réessayer"],
     others: ACCOUNT,
   },
-  { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, texts: NEXT, primary: [], others: [] },
-  { name: "company-same-name", product: { company: ["Kouadio BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, texts: NEXT, primary: [], others: [] },
-  { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, texts: NEXT, primary: [], others: [] },
+  { name: "company", product: { company: [COMPANY, "Chantier Nord"], initials: "ET" }, open: (page) => signInAs(page, "one"), title: HOME, ways: [COMPANY], texts: NEXT, primary: [], others: [] },
+  { name: "company-same-name", product: { company: ["Kouadio BTP"], initials: "KB" }, open: (page) => signInAs(page, "same-name"), title: HOME, ways: ["Kouadio BTP"], texts: NEXT, primary: [], others: [] },
+  { name: "company-not-read", product: { company: ["Chantier Nord"], initials: "CN" }, open: (page) => signInAs(page, "company-hidden"), title: HOME, ways: ["Chantier Nord"], texts: NEXT, primary: [], others: [] },
   {
     name: "several", product: {},
     open: (page) => signInAs(page, "several"),
     title: HOME,
+    ways: [COMPANY, "Kouadio BTP", "Travaux de la rive sud", "Constructions".repeat(8)],
     texts: [COMPANY, "Espace de travail : Chantier Nord", "Espace de travail : Kouadio BTP", "Travaux de la rive sud", ...NEXT],
     primary: [],
     others: [],
@@ -190,11 +194,13 @@ for (const { name: size, viewport } of VIEWPORTS) {
             await closeMenu(page);
           }
           const primary = page.locator('[data-slot="button"].bg-primary');
-          await expect(primary).toHaveText([...(screen.product ? [CREATE] : []), ...screen.primary]);
+          // A new site is for one company: with several, or none read, nobody knows which.
+          const create = screen.product?.company ? [CREATE] : [];
+          await expect(primary).toHaveText([...create, ...screen.primary]);
           if (screen.product) {
             await expect(page.getByRole("main").or(page.getByRole("banner")).locator('[data-slot="button"]:not(.bg-primary)')).toHaveText(screen.others);
             await expect(size === "phone" ? menuButton(page) : accountButton(page)).toBeVisible();
-            await expect(page.getByRole("main").getByRole("link")).toHaveText([CREATE]);
+            await expect(page.getByRole("main").getByRole("link")).toHaveText([...create, ...(screen.ways ?? [])]);
           } else {
             await expect(page.locator('[data-slot="button"]:not(.bg-primary), [data-slot="dropdown-menu-trigger"]')).toHaveText(screen.others);
             await expect(page.getByRole("button")).toHaveCount(screen.primary.length + screen.others.length);

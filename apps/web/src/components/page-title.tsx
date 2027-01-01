@@ -6,7 +6,9 @@ import { type ReactNode, useEffect, useRef } from "react";
 export function useTitleFocus() {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+    // A link of the page just left, hidden now, may still have it: the browser takes it away a moment later.
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || !focused.checkVisibility()) title.current?.focus({ preventScroll: true });
   }, []);
   return title;
 }

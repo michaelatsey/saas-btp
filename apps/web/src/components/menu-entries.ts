@@ -1,8 +1,10 @@
 import {
+  Bell,
   BookOpen,
   Building2,
   ChartColumn,
   CircleCheckBig,
+  CreditCard,
   ClipboardCheck,
   FileChartColumn,
   FileText,
@@ -14,7 +16,7 @@ import {
   ListTodo,
   type LucideIcon,
   MessagesSquare,
-  Settings,
+  MonitorSmartphone,
   ShieldCheck,
   SlidersHorizontal,
   TriangleAlert,
@@ -22,6 +24,9 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+
+import { COMPANY, companyIn, templateOf } from "@/lib/company-address";
+import { FOUNDING_PATH } from "@/lib/founding-page";
 
 /**
  * `ready`: the page does what it says. `coming`: it says « En préparation » and what it will be for.
@@ -31,6 +36,7 @@ export type EntryState = "ready" | "coming" | "hidden";
 
 export type MenuEntry = {
   label: string;
+  /** Its address, or its route when it is a page of a company (`@/lib/company-address`). */
   path: string;
   Icon: LucideIcon;
   state: EntryState;
@@ -49,6 +55,8 @@ export type Menu = {
   /** The first thing to do, in the site header of « Vue d'ensemble »: a link to an entry's page, which is not an entry. */
   create: { label: string; path: string };
   groups: MenuGroup[];
+  /** « Réglages »: in no menu until one of its pages is built, and open at their addresses (ADR-ARCH-098 sections 5 and 6). */
+  settings: MenuEntry[];
   /** In the menu that the company's place opens. */
   company: MenuEntry[];
   /** In the menu of « Votre compte », which speaks of the person only. */
@@ -58,14 +66,14 @@ export type Menu = {
 // The one list of the product's menu: the menu and the pages are made from it. To make a
 // capability ready, or to hide one, change its `state` here and nothing else.
 export const MENU: Menu = {
-  create: { label: "Nouveau chantier", path: "/chantiers" },
+  create: { label: "Nouveau chantier", path: `${COMPANY}/sites` },
   groups: [
     {
       items: [
-        { label: "Vue d'ensemble", path: "/", Icon: House, state: "ready" },
+        { label: "Vue d'ensemble", path: COMPANY, Icon: House, state: "ready" },
         {
           label: "Boîte de réception",
-          path: "/boite-de-reception",
+          path: "/inbox",
           Icon: Mail,
           state: "coming",
           sentence: "Ce qui vous est adressé : une action attribuée, une correction à vérifier, un retard.",
@@ -73,7 +81,7 @@ export const MENU: Menu = {
         },
         {
           label: "Mes tâches",
-          path: "/mes-taches",
+          path: "/tasks",
           Icon: ListTodo,
           state: "coming",
           sentence: "Les actions dont vous êtes responsable, les plus urgentes en premier.",
@@ -86,7 +94,7 @@ export const MENU: Menu = {
       items: [
         {
           label: "Chantiers",
-          path: "/chantiers",
+          path: `${COMPANY}/sites`,
           Icon: HardHat,
           state: "coming",
           sentence: "Tous les chantiers de l'entreprise, leur lieu et ce qu'il y reste à traiter.",
@@ -98,7 +106,7 @@ export const MENU: Menu = {
           entries: [
             {
               label: "Constats",
-              path: "/constats",
+              path: `${COMPANY}/safety/constats`,
               Icon: TriangleAlert,
               state: "coming",
               sentence: "Les dangers, les incidents et les accidents relevés sur les chantiers.",
@@ -106,7 +114,7 @@ export const MENU: Menu = {
             },
             {
               label: "Actions correctives",
-              path: "/actions-correctives",
+              path: `${COMPANY}/corrective-actions`,
               Icon: CircleCheckBig,
               state: "coming",
               sentence: "Qui corrige quoi, pour quand, et ce qui a été vérifié.",
@@ -114,7 +122,7 @@ export const MENU: Menu = {
             },
             {
               label: "Audits et inspections",
-              path: "/audits-et-inspections",
+              path: `${COMPANY}/safety/audits`,
               Icon: ClipboardCheck,
               state: "coming",
               sentence: "Les contrôles menés sur les chantiers, point par point, et leur rapport.",
@@ -122,7 +130,7 @@ export const MENU: Menu = {
             },
             {
               label: "Causeries sécurité",
-              path: "/causeries-securite",
+              path: `${COMPANY}/safety/briefings`,
               Icon: MessagesSquare,
               state: "coming",
               sentence: "Les échanges de prévention avec les équipes : le sujet, la date, les présents.",
@@ -132,7 +140,7 @@ export const MENU: Menu = {
         },
         {
           label: "Journal de chantier",
-          path: "/journal-de-chantier",
+          path: `${COMPANY}/site-follow-up/journal`,
           Icon: BookOpen,
           state: "coming",
           sentence: "La vie du chantier jour par jour : effectifs, livraisons, événements.",
@@ -140,7 +148,7 @@ export const MENU: Menu = {
         },
         {
           label: "Documents",
-          path: "/documents",
+          path: `${COMPANY}/documents`,
           Icon: FileText,
           state: "coming",
           sentence: "Les documents du chantier et de l'entreprise, au même endroit.",
@@ -153,7 +161,7 @@ export const MENU: Menu = {
       items: [
         {
           label: "Tableaux de bord",
-          path: "/tableaux-de-bord",
+          path: `${COMPANY}/dashboards`,
           Icon: ChartColumn,
           state: "coming",
           sentence: "La situation de la sécurité, par chantier et pour toute l'entreprise.",
@@ -161,7 +169,7 @@ export const MENU: Menu = {
         },
         {
           label: "Rapports",
-          path: "/rapports",
+          path: `${COMPANY}/reports`,
           Icon: FileChartColumn,
           state: "coming",
           sentence: "Les rapports à partager : audit, journée, période.",
@@ -169,48 +177,46 @@ export const MENU: Menu = {
         },
       ],
     },
+  ],
+  settings: [
     {
-      title: "Organisation",
-      items: [
-        {
-          label: "Informations",
-          path: "/informations",
-          Icon: Info,
-          state: "coming",
-          sentence: "La fiche de l'entreprise, reprise sur les rapports.",
-          lines: ["Corriger le nom, l'adresse et le téléphone.", "Ajouter le logo."],
-        },
-        {
-          label: "Membres et équipes",
-          path: "/membres",
-          Icon: Users,
-          state: "coming",
-          sentence: "Les personnes de l'entreprise et ce à quoi elles ont accès.",
-          lines: ["Inviter une personne.", "Réunir des personnes dans une équipe.", "Retirer l'accès de quelqu'un qui part."],
-        },
-        {
-          label: "Rôles",
-          path: "/roles",
-          Icon: UserCog,
-          state: "coming",
-          sentence: "Ce que chacun peut faire dans l'entreprise.",
-          lines: ["Choisir ce qu'un rôle permet.", "Donner un rôle, pour l'entreprise ou pour un chantier."],
-        },
-        {
-          label: "Réglages",
-          path: "/reglages",
-          Icon: Settings,
-          state: "coming",
-          sentence: "Ce qui vaut pour toute l'entreprise.",
-          lines: ["Tenir les listes de contrôle.", "Lire le journal d'activité.", "Gérer l'abonnement et les factures."],
-        },
-      ],
+      label: "Informations",
+      path: `${COMPANY}/settings/information`,
+      Icon: Info,
+      state: "coming",
+      sentence: "La fiche de l'entreprise, reprise sur les rapports.",
+      // The last two wait here for pages of their own (ADR-ARCH-098 section 5).
+      lines: ["Corriger le nom, l'adresse et le téléphone.", "Ajouter le logo.", "Tenir les listes de contrôle.", "Lire le journal d'activité."],
+    },
+    {
+      label: "Membres et équipes",
+      path: `${COMPANY}/settings/members`,
+      Icon: Users,
+      state: "coming",
+      sentence: "Les personnes de l'entreprise et ce à quoi elles ont accès.",
+      lines: ["Inviter une personne.", "Réunir des personnes dans une équipe.", "Retirer l'accès de quelqu'un qui part."],
+    },
+    {
+      label: "Rôles",
+      path: `${COMPANY}/settings/roles`,
+      Icon: UserCog,
+      state: "coming",
+      sentence: "Ce que chacun peut faire dans l'entreprise.",
+      lines: ["Choisir ce qu'un rôle permet.", "Donner un rôle, pour l'entreprise ou pour un chantier."],
+    },
+    {
+      label: "Abonnement",
+      path: `${COMPANY}/settings/subscription`,
+      Icon: CreditCard,
+      state: "coming",
+      sentence: "Ce qui vaut pour toute l'entreprise.",
+      lines: ["Gérer l'abonnement et les factures."],
     },
   ],
   company: [
     {
       label: "Mes entreprises",
-      path: "/mes-entreprises",
+      path: "/account/companies",
       Icon: Building2,
       state: "ready",
       sentence: "Les entreprises où vous pouvez entrer.",
@@ -219,7 +225,7 @@ export const MENU: Menu = {
   account: [
     {
       label: "Mon profil",
-      path: "/mon-profil",
+      path: "/account/profile",
       Icon: UserRound,
       state: "coming",
       sentence: "Votre nom et votre fonction, tels que vos collègues les voient.",
@@ -227,32 +233,54 @@ export const MENU: Menu = {
     },
     {
       label: "Compte et sécurité",
-      path: "/compte-et-securite",
+      path: "/account/security",
       Icon: KeyRound,
       state: "coming",
-      sentence: "Les adresses et numéros qui vous connectent, et vos appareils.",
-      lines: ["Ajouter ou retirer une adresse e-mail ou un numéro.", "Voir les appareils où vous êtes connecté."],
+      sentence: "Les adresses et numéros qui vous connectent.",
+      lines: ["Ajouter ou retirer une adresse e-mail ou un numéro."],
+    },
+    {
+      label: "Appareils",
+      path: "/account/devices",
+      Icon: MonitorSmartphone,
+      state: "coming",
+      sentence: "Vos appareils.",
+      lines: ["Voir les appareils où vous êtes connecté."],
     },
     {
       label: "Préférences",
-      path: "/preferences",
+      path: "/account/preferences",
       Icon: SlidersHorizontal,
       state: "coming",
       sentence: "Vos réglages, dans toutes vos entreprises.",
-      lines: ["Choisir la langue.", "Choisir ce dont vous voulez être prévenu."],
+      lines: ["Choisir la langue."],
+    },
+    {
+      label: "Notifications",
+      path: "/account/notifications",
+      Icon: Bell,
+      state: "coming",
+      sentence: "Vos réglages, dans toutes vos entreprises.",
+      lines: ["Choisir ce dont vous voulez être prévenu."],
     },
   ],
 };
 
 export const isFold = (item: MenuEntry | MenuFold): item is MenuFold => "entries" in item;
 
+const entriesOfItem = (item: MenuEntry | MenuFold) => (isFold(item) ? item.entries : [item]);
+
 /** Every entry of a list, hidden ones included, in the menu's order. */
 export function entriesOf(menu: Menu): MenuEntry[] {
-  return [...menu.groups.flatMap(({ items }) => items.flatMap((item) => (isFold(item) ? item.entries : [item]))), ...menu.company, ...menu.account];
+  return [...menu.groups.flatMap(({ items }) => items.flatMap(entriesOfItem)), ...menu.settings, ...menu.company, ...menu.account];
 }
 
-/** The entry of an address, or undefined when the list has none there or hides it. */
-export function entryAt(path: string, menu: Menu = MENU): MenuEntry | undefined {
+/** Whether an item leads to pages of a company: without one, it leads nowhere. */
+export const needsCompany = (item: MenuEntry | MenuFold): boolean => entriesOfItem(item).every(({ path }) => path.startsWith(COMPANY));
+
+/** The entry of an address, whatever its company, or undefined when the list has none there or hides it. `/` still shows « Vue d'ensemble » until issue 604. */
+export function entryAt(address: string, menu: Menu = MENU): MenuEntry | undefined {
+  const path = address === "/" ? COMPANY : templateOf(address);
   return entriesOf(menu).find((entry) => entry.path === path && entry.state !== "hidden");
 }
 
@@ -267,5 +295,32 @@ export function shownMenu(menu: Menu = MENU): Menu {
         .filter((item) => (isFold(item) ? item.entries.length > 0 : item.state !== "hidden")),
     }))
     .filter(({ items }) => items.length > 0);
-  return { create: menu.create, groups, company: shown(menu.company), account: shown(menu.account) };
+  return { create: menu.create, groups, settings: shown(menu.settings), company: shown(menu.company), account: shown(menu.account) };
+}
+
+/**
+ * The company that the menu's entries lead to. Under a company's address, that one, once it is known to be the person's:
+ * among `companies`, those of the workspaces they enter, or `shown`, the one that the page says it shows. Otherwise
+ * their only company, and none when they have several or when nothing was read.
+ */
+export function companyForMenu(path: string, companies: string[] | undefined, shown?: string): string | undefined {
+  const asked = companyIn(path);
+  if (asked !== undefined && (asked === shown || companies?.includes(asked))) return asked;
+  return companies?.length === 1 ? companies[0] : undefined;
+}
+
+/** `person`: the account's pages. `none`: the page is drawn without a menu. `back`: where the menu's way back leads. */
+export type MenuPlace = { menu: "main" | "none" } | { menu: "person" | "settings" | "safety"; back: string };
+
+/** Which menu a page has, from its address alone (the table of ADR-ARCH-098 section 5). Issue 653 draws each. */
+export function menuAt(path: string): MenuPlace {
+  const within = (...roots: string[]) => roots.some((root) => path === root || path.startsWith(`${root}/`));
+  if (path === FOUNDING_PATH || within("/sign-in")) return { menu: "none" };
+  if (within("/account")) return { menu: "person", back: "/" };
+  const companyId = companyIn(path);
+  if (companyId === undefined) return { menu: "main" };
+  const company = `/companies/${companyId}`;
+  if (within(`${company}/settings`)) return { menu: "settings", back: company };
+  if (within(`${company}/safety`, `${company}/corrective-actions`)) return { menu: "safety", back: company };
+  return { menu: "main" };
 }

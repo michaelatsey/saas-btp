@@ -92,6 +92,8 @@ pnpm --filter @saas-btp/web run test:e2e
   them see; each session keeps its own. `e2e/company.spec.ts` shows the first page in each state: add there
   a state the page gains. The account's actions are in the account's menu, wherever the layout puts it: open it with
   `openAccount`, act with `choose` (`e2e/checks.ts`). Check a page with its menus closed, then each menu.
+- `e2e/addresses.spec.ts` opens each address, with its company or another's. The identifiers of the stub's companies are made by
+  `tests/support/fake-identifiers.mjs`; a test writes an address with `at` (`e2e/checks.ts`).
 - `e2e/menu.spec.ts` reads the menu's list: a new entry is covered by it. `e2e/tab-return.spec.ts` proves that a
   former person's names are never shown, with two tabs and two persons; one of its tests starts a Chromium with its
   back-forward cache on. `e2e/founding.spec.ts` holds the founding page: its scenarios by their identifiers, its states, the
@@ -159,7 +161,7 @@ pnpm --filter @saas-btp/web run dev
   every assertion the former key signs, for a sign-in and for a refresh. Sessions are kept: a refused
   assertion ends none. Removing the identity host's settings instead does not cut the former key off,
   since the client's row stays in its store.
-- `FOUNDING_PAGE_OPEN` opens the founding page, `/creer-mon-entreprise`, only when it is exactly `true`: without it
+- `FOUNDING_PAGE_OPEN` opens the founding page, `/companies/new`, only when it is exactly `true`: without it
   the address answers 404, from `src/proxy.ts` and again from the page (`founding-gate.tsx`). Staging does not set it.
 - Never prefix a server variable with `NEXT_PUBLIC_`: Next.js would inline it into the browser's
   bundle.
@@ -334,9 +336,19 @@ CSRF header and forwarding are ADR-ARCH-064's.
   arrives, so keep the two alike (ADR-ARCH-092). `src/lib/product.ts` holds the words both show. A page for a
   person who has a company goes in `src/app/(product)/`, whose layout gives it the product's menu (`app-sidebar.tsx`), its title in the site header (`site-header.tsx`), the account,
   and every other state (signed out, session over, no company, not read): it is rendered for that person only.
-- The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. A page there is
-  a route file holding an `EntryPage` for its path. Its `create`, « Nouveau chantier », is the link the site header shows on
-  « Vue d'ensemble » only. The menu folds to its icons: an entry's `label` is then its tooltip, and what has no icon is
+- The addresses are a closed list, ADR-ARCH-098 section 5, which `tests/architecture/routes.test.ts` holds: in English, with
+  the company's identifier for a page of a company, never the name of a company, a workspace or a person. A new page is
+  added to the decision's list, then to the test. `src/lib/company-address.ts` reads a company from an address and makes one.
+- A page of a company is `src/app/(product)/companies/[companyId]/<page>/`: a `CompanyPage`
+  (`src/features/found-company/company-page.tsx`), which awaits `params` under `<Suspense>` and asks `readCompanyAccess`,
+  on each call, whether the company is the person's. No layout, menu nor proxy decides it. A company that is not theirs,
+  does not exist or is malformed is one answer, `HiddenCompany`. What reads the address above such a page is under the layout's
+  own `<Suspense>`, or the build fails: `next build` must show each of them as `◐`.
+- The menu is one list, `src/components/menu-entries.ts`: words, icon, path and state of each entry. Any other page there is
+  a route file holding an `EntryPage` for its path. The path of a company's page is its route: a link to it goes through
+  `ForCompany` (`src/components/for-company.tsx`), which gives the company of the address, or else the person's only one, and
+  draws nothing without one. The pages of « Réglages » are in no menu until one of them is built. Its `create`, « Nouveau chantier », is the link the site header shows on
+  « Vue d'ensemble » only, once a company is known. The menu folds to its icons: an entry's `label` is then its tooltip, and what has no icon is
   not seen, so check a change of the menu open, folded and on a phone. To make a capability ready, or to hide it, change its `state`;
   the content of a ready page is the children of its `EntryPage`.
 - A name the API gives is shown only from a read made since the person arrived on the page or came back to the tab,
@@ -345,7 +357,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
   component asks `useIsFresh`, or `useWorkspaces` in `src/features/found-company/`. Keep its place with `KeptPlace`.
   Never pass a name from a page, and write it with `ShownText` in one: Next.js keeps former pages in the document.
   `guarded-read.ts` makes a refresh that fails try again, since Next.js would leave the page.
-- The founding page is `src/app/(founding)/creer-mon-entreprise/` (BP-001, ADR-ARCH-090): the route joins the account
+- The founding page is `src/app/(founding)/companies/new/` (BP-001, ADR-ARCH-090): the route joins the account
   (`founding-account.tsx`, `founding-session.tsx` in `src/features/access-platform/`) and the page (`founding-page.tsx` and
   what it imports, in `src/features/found-company/`), since a feature imports no other. The names typed are in the state of
   `FoundingPage` and in its fields, nowhere else: no `name` attribute, no storage, no address, no log. They leave with the page
@@ -356,7 +368,8 @@ CSRF header and forwarding are ADR-ARCH-064's.
   A new animation or transition stops under reduced motion (`motion-reduce:`).
 - What the API says of the person is read as `readWorkspaces` does (`src/server/data/found-company.ts`): the
   session's token through `freshSession`, `no-store`, the answer checked, and a read that failed told apart
-  from an empty one. Return names, never a token or an identifier the screen does not use.
+  from an empty one. Return names and the identifiers that an address or a list needs, checked as canonical UUIDs; never a token,
+  nor an identifier the screen does not use.
 - A person who has one workspace never reads « espace » or « espace de travail »: the word is for telling
   several apart.
 

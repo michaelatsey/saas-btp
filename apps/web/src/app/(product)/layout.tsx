@@ -1,5 +1,7 @@
+import { Suspense } from "react";
+
 import { FreshNames } from "@/components/fresh-names";
-import { AccountPage } from "@/features/access-platform/account-page";
+import { AccountPage, AccountPending } from "@/features/access-platform/account-page";
 import { ReadAgain } from "@/features/access-platform/read-again";
 import { SessionEnded } from "@/features/access-platform/session-ended";
 import { CompanyHome } from "@/features/found-company/company-home";
@@ -18,10 +20,14 @@ export default function ProductLayout({ children }: LayoutProps<"/">) {
     </>
   );
   return (
-    <FreshNames>
-      <AccountPage company={<CompanyName />} service={<ServiceStatus />}>
-        <CompanyHome sessionEnded={sessionEnded}>{children}</CompanyHome>
-      </AccountPage>
-    </FreshNames>
+    // The address of a company's page is not known when it is built: what reads it waits here, or the build fails
+    // (ADR-ARCH-098 section 8).
+    <Suspense fallback={<AccountPending />}>
+      <FreshNames>
+        <AccountPage company={<CompanyName />} service={<ServiceStatus />}>
+          <CompanyHome sessionEnded={sessionEnded}>{children}</CompanyHome>
+        </AccountPage>
+      </FreshNames>
+    </Suspense>
   );
 }
