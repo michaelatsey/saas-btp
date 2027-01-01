@@ -96,6 +96,17 @@ pnpm --filter @saas-btp/web run test:e2e
   former person's names are never shown, with two tabs and two persons; one of its tests starts a Chromium with its
   back-forward cache on. `e2e/founding.spec.ts` holds the founding page: its scenarios by their identifiers, its states, the
   design's values, and where the names typed must not be.
+- `e2e/page-weight.spec.ts` weighs the scripts, styles and fonts of three pages against `e2e/page-weight-ceilings.json`, and
+  fails above one. Raise a ceiling in that file only, with the reason in the pull request. To weigh a change by hand, which
+  builds the application and needs Chromium as the screen tests do:
+
+  ```bash
+  { git diff --no-renames --name-only main; git ls-files --others --exclude-standard; } | node apps/web/scripts/measure.mjs
+  ```
+
+  It reads the changed paths, one per line, and prints one line `measure: {...}` per value, or `measure: no-page` when none
+  can change a page. It exits 0 under the ceilings, 1 above one, and 2 when the measure could not be made or no path came.
+  The agents' tooling reads these lines: keep their form (`scripts/page-weight.mjs`).
 - `e2e/identity-pages.spec.ts` applies the same rules to the identity host's pages, from the files of
   `e2e/identity-pages/`. Never edit those by hand: a test of `apps/api` writes them (`apps/api/CLAUDE.md`,
   ADR-ARCH-091).
