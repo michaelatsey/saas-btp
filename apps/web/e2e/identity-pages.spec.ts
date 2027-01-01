@@ -153,7 +153,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
     test.use({ viewport });
 
     for (const [name, expected] of Object.entries(EXPECTED)) {
-      test(`the identity host's page ${name} meets the rules, ${size}`, async ({ page }, testInfo) => {
+      test(`the identity host's page ${name} meets the rules, ${size}`, { tag: "@dark" }, async ({ page }, testInfo) => {
         const scheme = testInfo.project.name as "light" | "dark";
         const requests = await open(page, name);
         await page.waitForLoadState("load");
@@ -212,7 +212,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
     }
 
     for (const { answer: outcome, status, over } of OUTCOMES) {
-      test(`the stop page meets the rules once answered ${outcome.outcome}, ${size}`, async ({ page }, testInfo) => {
+      test(`the stop page meets the rules once answered ${outcome.outcome}, ${size}`, { tag: "@dark" }, async ({ page }, testInfo) => {
         const scheme = testInfo.project.name as "light" | "dark";
         // A refusal is shown first, so that nothing of it may stay beside the answer.
         const refused = answer("wrong_code", "Le code est incorrect. Saisissez-le à nouveau.");
@@ -241,7 +241,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
     }
 
     for (const factor of [false, true]) {
-      test(`the stop page of a pending recovery meets the rules, ${factor ? "with" : "without"} a factor, ${size}`, async ({ page }, testInfo) => {
+      test(`the stop page of a pending recovery meets the rules, ${factor ? "with" : "without"} a factor, ${size}`, { tag: "@dark" }, async ({ page }, testInfo) => {
         const requests = await open(page, "stop", () => ({ ...PENDING, acceptsFactorCode: factor }));
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(STOP);
         await expect(page.locator("#stop-lead")).toBeVisible();
@@ -251,7 +251,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
       });
     }
 
-    test(`a wrong code of the factor is told under its own field, ${size}`, async ({ page }, testInfo) => {
+    test(`a wrong code of the factor is told under its own field, ${size}`, { tag: "@dark" }, async ({ page }, testInfo) => {
       const refused = answer("wrong_code", "Le code est incorrect. Saisissez-le à nouveau.");
       const answers: (Answer | null)[] = [{ ...PENDING, acceptsFactorCode: true }, refused, null, refused];
       await open(page, "stop", () => answers.shift() ?? null);
@@ -269,7 +269,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
       await expectFieldError(page, vars, "stop-code", refused.text);
     });
 
-    test(`the stop page meets the rules while it opens, then without an answer, ${size}`, async ({ page }, testInfo) => {
+    test(`the stop page meets the rules while it opens, then without an answer, ${size}`, { tag: "@dark" }, async ({ page }, testInfo) => {
       const scheme = testInfo.project.name as "light" | "dark";
       const opening = /^Ouverture en cours\. /;
       const waiting: Array<(value: Answer | null) => void> = [];

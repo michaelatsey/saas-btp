@@ -3,23 +3,18 @@ name: CI web
 # The web application, apps/web (ADR-ARCH-059 decisions 1 and 3, ADR-ARCH-063): its lint, type
 # check and unit tests (the theme's contrast and single source among them), the check that its
 # stylesheet is what `shadcn add` installs from the theme's registry item, its production build,
-# and the screens in light and dark against the interface rules, in four parallel parts, each with its own
-# server and session database, their screenshots kept as the run's artefacts. The job web-check tells the
-# result of them all.
+# and the whole suite of screen tests, in light, and in dark for the tests tagged @dark, in four parallel
+# parts, each with its own server and session database, their screenshots kept as the run's artefacts.
+# The job web-check tells the result of them all.
+#
+# It starts on every pull request, and the job changes says whether there is something to check: a required
+# check must come, and a workflow that its path filter skips leaves its checks pending for ever
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). Keep the paths of
+# that job and those of the push in step.
 on:
   pull_request:
     branches:
       - main
-    paths:
-      - 'apps/web/**'
-      - 'design/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.mcp.json'
-      - 'scripts/ci/check-web-theme.sh'
-      - '.github/workflows/ci-web.yml'
   push:
     branches:
       - main
@@ -38,8 +33,44 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: web-changes
+    # A versioned label (ADR-ARCH-036).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.paths.outputs.web }}
+    steps:
+      # On a pull request, its merge commit, whose first parent is the base branch.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Say whether the change touches what this workflow checks
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          web=true
+          if [ "$EVENT" = pull_request ]; then
+            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            found=0
+            grep -qE '^(apps/web/|design/|packages/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.mcp\.json|scripts/ci/check-web-theme\.sh|\.github/workflows/ci-web\.yml)$)' "$RUNNER_TEMP/changed" || found=$?
+            case "$found" in
+              0) ;;
+              1) web=false ;;
+              *) exit 1 ;;
+            esac
+          fi
+          echo "web: $web"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+
   code:
     name: web-code
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     # A versioned label (ADR-ARCH-036).
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -81,6 +112,8 @@ jobs:
 
   screens:
     name: web-screens (${{ matrix.part }}/4)
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     strategy:
       # Each part says all that fails in it.
       fail-fast: false
@@ -114,7 +147,7 @@ jobs:
       - name: Install Chromium for the screen tests
         run: pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
 
-      - name: Screen tests, light and dark
+      - name: Screen tests, in light, and in dark those tagged @dark
         run: pnpm --filter @saas-btp/web exec playwright test --fully-parallel --shard=${{ matrix.part }}/4
         env:
           CI: 'true'
@@ -130,18 +163,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The one check a pull request waits for: a part that failed, was cancelled or was skipped fails it.
+  # The one check a pull request waits for: a part that failed, was cancelled or was skipped fails it, unless
+  # the change touches nothing that this workflow checks.
   web-check:
     name: web-check
-    needs: [code, screens]
+    needs: [changes, code, screens]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Every part succeeded
+      - name: Every part succeeded, or there was nothing to check
         env:
+          CHANGES: ${{ needs.changes.result }}
+          WEB: ${{ needs.changes.outputs.web }}
           CODE: ${{ needs.code.result }}
           SCREENS: ${{ needs.screens.result }}
         run: |
-          echo "code: $CODE, screens: $SCREENS"
-          [ "$CODE" = success ] && [ "$SCREENS" = success ]
+          echo "changes: $CHANGES, web: $WEB, code: $CODE, screens: $SCREENS"
+          [ "$CHANGES" = success ]
+          if [ "$WEB" = false ]; then exit 0; fi
+          [ "$WEB" = true ] && [ "$CODE" = success ] && [ "$SCREENS" = success ]

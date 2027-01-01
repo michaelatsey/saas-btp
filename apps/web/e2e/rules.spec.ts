@@ -4,7 +4,8 @@ import { ruleDefects } from "./checks";
 import { boundaryRatio, clippedText, focusIndicatorRatio, interactive, itemFocusDefects, lineLengths, statusIconRatios, targetSizes, textSizes } from "./rules";
 
 // The rules' measurements on small fixed pages, so that each one is shown to find what it must find
-// and to leave alone what it must leave alone. Run in both projects; the theme does not matter here.
+// and to leave alone what it must leave alone. The theme does not matter here: the
+// tag `@dark` is only what `ruleDefects` asks of every test that calls it (./checks.ts).
 
 test("a fixed-position control is measured like any other", async ({ page }) => {
   await page.setContent(`<html lang="fr"><body>
@@ -213,7 +214,7 @@ test("a line of more than 75 characters fails", async ({ page }) => {
 });
 
 // What may be drawn without an edge, a menu's items and the side menu's entries, and only while it is so drawn (rule 2).
-test("a control without a visible edge fails, unless it is a menu's entry drawn as one", async ({ page }) => {
+test("a control without a visible edge fails, unless it is a menu's entry drawn as one", { tag: "@dark" }, async ({ page }) => {
   const screen = (inside: string) => `<html lang="fr"><head><style>
     :root { --accent: #e8e6e0; --sidebar-accent: #e9e7e1 }
     body { background: #faf9f6; margin: 0; padding: 60px } nav, [role=menu] { display: flex; flex-direction: column; gap: 20px }
@@ -336,7 +337,7 @@ test("an item's focus drawn by its background is seen, in the theme's colour, wi
 const icon = (colour: string) => `<svg data-status-icon="" width="24" height="24" style="color: ${colour}"></svg>`;
 
 // React removes a former message an instant after the new one is there: an icon can go at any point of the measurement.
-test("the status icons are measured each time on a page that adds and removes one without end", async ({ page }) => {
+test("the status icons are measured each time on a page that adds and removes one without end", { tag: "@dark" }, async ({ page }) => {
   await page.setContent(`<html lang="fr"><body style="background: #ffffff"><p>${icon("#111111")}</p><p>${icon("#cccccc")}</p></body></html>`);
   await page.evaluate(() => {
     const [message] = Array.from(document.querySelectorAll("p"));
@@ -353,7 +354,7 @@ test("the status icons are measured each time on a page that adds and removes on
   }
 });
 
-test("a status icon below 3:1 on the surface right behind it is a defect, and one from 3:1 is not", async ({ page }) => {
+test("a status icon below 3:1 on the surface right behind it is a defect, and one from 3:1 is not", { tag: "@dark" }, async ({ page }) => {
   const on = (surface: string, colour: string) => `<p style="background: ${surface}">${icon(colour)}</p>`;
   await page.setContent(`<html lang="fr"><body style="background: #000000">${on("#ffffff", "#000000")}${on("#ffffff", "#949494")}${on("transparent", "#ffffff")}</body></html>`);
   expect(await ruleDefects(page)).toEqual([]);

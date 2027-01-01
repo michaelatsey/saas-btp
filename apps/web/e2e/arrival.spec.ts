@@ -159,7 +159,7 @@ test("BP001_AC_26_one_the_person_arrives_in_their_company_without_a_press", asyn
 });
 
 for (const [size, viewport] of [["phone", PHONE], ["desktop", DESKTOP]] as const) {
-  test(`BP001_AC_26_several_each_company_has_its_way_in_and_none_is_chosen: ${size}`, async ({ page }, { project }) => {
+  test(`BP001_AC_26_several_each_company_has_its_way_in_and_none_is_chosen: ${size}`, { tag: "@dark" }, async ({ page }, { project }) => {
     await page.setViewportSize(viewport);
     const addresses = taken(page);
     // Two workspaces of one company are one line.
@@ -280,7 +280,7 @@ type Moved = { at: number; menu?: string; frame: boolean; what: string };
 
 for (const [size, viewport] of [["phone", PHONE], ["desktop", DESKTOP]] as const) {
   for (const [person, arrived] of [["none", invitation], ["several", another]] as const) {
-    test(`from the waiting state on, nothing that stays in view moves: ${person}, ${size}`, async ({ page }, { project }) => {
+    test(`from the waiting state on, nothing that stays in view moves: ${person}, ${size}`, { tag: "@dark" }, async ({ page }, { project }) => {
       await page.setViewportSize(viewport);
       await signIn(page, person);
       // Every shift from the first image on, none set aside: what moved, and whether it is only what holds the page's content.

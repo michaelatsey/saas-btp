@@ -180,7 +180,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
     test.use({ viewport });
 
     for (const screen of screens) {
-      test(`the first page, ${screen.name}, meets the rules`, async ({ page, context }, testInfo) => {
+      test(`the first page, ${screen.name}, meets the rules`, { tag: "@dark" }, async ({ page, context }, testInfo) => {
         await screen.open(page, context);
         const header = screen.title === NOT_READ ? ARRIVAL : screen.title;
         const check = async () => {

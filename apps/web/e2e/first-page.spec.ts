@@ -38,7 +38,7 @@ async function open(page: Page, expected: "available" | "unavailable") {
 }
 
 for (const state of ["available", "unavailable"] as const) {
-  test(`the first page meets the rules, API ${state}`, async ({ page, baseURL }, testInfo) => {
+  test(`the first page meets the rules, API ${state}`, { tag: "@dark" }, async ({ page, baseURL }, testInfo) => {
     const scheme = testInfo.project.name as "light" | "dark";
     await setApi(state === "available");
     const requests = await open(page, state);
@@ -88,7 +88,7 @@ for (const state of ["available", "unavailable"] as const) {
   });
 }
 
-test("the focus ring stands apart from the button it surrounds", async ({ page }) => {
+test("the focus ring stands apart from the button it surrounds", { tag: "@dark" }, async ({ page }) => {
   await setApi(true);
   await open(page, "available");
   const button = page.getByRole("button", { name: "Se connecter" });
@@ -113,7 +113,7 @@ test("the focus ring stands apart from the button it surrounds", async ({ page }
   expect(contrast(ring, gap), `ring ${ring} on ${gap}`).toBeGreaterThanOrEqual(3);
 });
 
-test("the page while the API is being read meets the rules", async ({ page, baseURL }, testInfo) => {
+test("the page while the API is being read meets the rules", { tag: "@dark" }, async ({ page, baseURL }, testInfo) => {
   const scheme = testInfo.project.name as "light" | "dark";
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
@@ -145,7 +145,7 @@ test("the page while the API is being read meets the rules", async ({ page, base
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
 
-test("the service is read again on request, through the web application's server only", async ({ page, baseURL }) => {
+test("the service is read again on request, through the web application's server only", { tag: "@dark" }, async ({ page, baseURL }) => {
   await setApi(false);
   const requests = await open(page, "unavailable");
   await setApi(true, SLOW_MS);
@@ -166,7 +166,7 @@ test("the service is read again on request, through the web application's server
   expect(offOrigin(requests, baseURL)).toEqual([]);
 });
 
-test("a control boundary below 3:1 fails the rules", async ({ page }) => {
+test("a control boundary below 3:1 fails the rules", { tag: "@dark" }, async ({ page }) => {
   await setApi(true);
   await open(page, "available");
   // The button drawn in the page's own colour, with no border: no visible edge.

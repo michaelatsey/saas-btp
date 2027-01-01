@@ -188,7 +188,7 @@ test("the answer that opens a company's overview holds nothing of the person's o
   }
 });
 
-test("each company is entered from « / » and from « Mes entreprises »", async ({ page }) => {
+test("each company is entered from « / » and from « Mes entreprises »", { tag: "@dark" }, async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await signIn(page, "two-companies");
   for (const path of ["/", "/account/companies"]) {
@@ -257,7 +257,7 @@ for (const person of ["one", "two-companies", "none", "owner"]) {
 
 for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", DESKTOP]] as const) {
   for (const person of ["one", "none"]) {
-    test(`the hidden company's page meets the rules: ${size}, ${person}`, async ({ page }, testInfo) => {
+    test(`the hidden company's page meets the rules: ${size}, ${person}`, { tag: "@dark" }, async ({ page }, testInfo) => {
       await page.setViewportSize(viewport);
       await signIn(page, person);
       await settledAt(page, at(COMPANY, "port"));

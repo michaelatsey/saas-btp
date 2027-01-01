@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { addressOf } from "../src/lib/company-address";
 import { companyOf } from "../tests/support/fake-identifiers.mjs";
@@ -9,8 +9,14 @@ import { boundaryRatio, clippedText, drawnWithoutEdge, horizontalOverflow, inter
 
 // The checks every screen's test makes, from the measurements of ./rules.ts.
 
+/** A test that checks colours runs in dark too, which only the tag `@dark` gives it (playwright.config.ts): without it, it fails. */
+function runsInDark() {
+  if (!test.info().tags.includes("@dark")) throw new Error('This test checks what the theme changes: give it { tag: "@dark" }.');
+}
+
 /** axe-core on the page as it stands, or on what `within` names: its violations, and the colour contrasts it could not decide. */
 export async function axeDefects(page: Page, within = "html") {
+  runsInDark();
   await settled(page);
   const axe = await new AxeBuilder({ page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   return { violations: axe.violations, undecidedContrast: axe.incomplete.filter((r) => r.id === "color-contrast") };
@@ -18,6 +24,7 @@ export async function axeDefects(page: Page, within = "html") {
 
 /** Every rule a tool can check, on the page as it stands. */
 export async function ruleDefects(page: Page): Promise<string[]> {
+  runsInDark();
   const defects = [
     ...(await horizontalOverflow(page)),
     ...(await clippedText(page)),

@@ -103,7 +103,7 @@ for (const { name: size, viewport } of VIEWPORTS) {
   test.describe(size, () => {
     test.use({ viewport });
 
-    test(`both hosts draw the same header, columns, title and controls, ${size}`, async ({ page, context }) => {
+    test(`both hosts draw the same header, columns, title and controls, ${size}`, { tag: "@dark" }, async ({ page, context }) => {
       const other = await context.newPage();
       await HOSTS.web.open(page);
       await HOSTS.identity.open(other);
@@ -219,7 +219,7 @@ for (const host of ["web", "identity"] as const) {
     expect(loaded).toEqual(Array(2).fill(host === "web" ? new URL(baseURL!).origin : ORIGIN));
   });
 
-  test(`a page whose fonts never come is read and used in the system's, ${host}`, async ({ page }) => {
+  test(`a page whose fonts never come is read and used in the system's, ${host}`, { tag: "@dark" }, async ({ page }) => {
     if (host === "web") {
       await page.route("**/*.woff2", (route) => route.abort());
       await HOSTS.web.open(page);
@@ -229,7 +229,7 @@ for (const host of ["web", "identity"] as const) {
     expect(await axeDefects(page)).toEqual({ violations: [], undecidedContrast: [] });
   });
 
-  test(`the browser's own parts follow the device's scheme, ${host}`, async ({ page }, testInfo) => {
+  test(`the browser's own parts follow the device's scheme, ${host}`, { tag: "@dark" }, async ({ page }, testInfo) => {
     await HOSTS[host].open(page);
     const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
     // The identity host accepts both and lets the device choose; the web application's theme names the one chosen.

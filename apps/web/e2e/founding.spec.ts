@@ -143,7 +143,7 @@ async function expectNotKept(page: Page) {
   }
 }
 
-test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enters_it", async ({ page }) => {
+test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enters_it", { tag: "@dark" }, async ({ page }) => {
   await openForm(page);
   const before = (await foundings()).length;
   await typeBoth(page);
@@ -183,7 +183,7 @@ test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enter
   await expect(page.getByText(FOUNDED)).toHaveCount(0);
 });
 
-test("the opening of the company is announced, once, while its first page is awaited", async ({ page }, { project }) => {
+test("the opening of the company is announced, once, while its first page is awaited", { tag: "@dark" }, async ({ page }, { project }) => {
   await openForm(page);
   await typeBoth(page);
   const region = page.locator("[data-founding] main > [role=status]");
@@ -851,7 +851,7 @@ test("a refusal whose body is lost on the way is told and not sent again", async
   await expectLocked(page);
 });
 
-test("the company that the person has is the main action, and another one comes second", async ({ page }) => {
+test("the company that the person has is the main action, and another one comes second", { tag: "@dark" }, async ({ page }) => {
   await signIn(page);
   await foundByCall(page, COMPANY);
   await page.goto(PATH);
@@ -1486,7 +1486,7 @@ const screens: Screen[] = [
 ];
 for (const { size, viewport } of VIEWPORTS) {
   for (const { name, open, title: heading, held: waits } of screens) {
-    test(`the founding page meets the rules, ${name}, ${size}`, async ({ page, context }, testInfo) => {
+    test(`the founding page meets the rules, ${name}, ${size}`, { tag: "@dark" }, async ({ page, context }, testInfo) => {
       await page.setViewportSize(viewport);
       await open(page, context);
       if (heading) await expect(title(page)).toHaveText(heading);
@@ -1498,7 +1498,7 @@ for (const { size, viewport } of VIEWPORTS) {
     });
   }
 
-  test(`the design's words and values are on the page, ${size}`, async ({ page }) => {
+  test(`the design's words and values are on the page, ${size}`, { tag: "@dark" }, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openForm(page);
     const phone = size === "phone";
