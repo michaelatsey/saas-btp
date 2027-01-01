@@ -59,7 +59,7 @@ for (const { size, viewport } of VIEWPORTS) {
 
     test("nothing leads to the example from the product seen beside the founding form", async ({ page }) => {
       await signInAs(page, "none");
-      await page.goto("/creer-mon-entreprise");
+      await page.goto("/companies/new");
       await expect(page.getByLabel("Nom de l'entreprise", { exact: true })).toBeEditable();
       const seen = page.locator("[data-seen-product]");
       // On a phone too, the first page is in the document there, whether or not the screen reaches it.

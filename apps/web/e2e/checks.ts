@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 
+import { addressOf } from "../src/lib/company-address";
+import { companyOf } from "../tests/support/fake-identifiers.mjs";
 import { boundaryRatio, clippedText, drawnWithoutEdge, horizontalOverflow, interactive, lineLengths, PRODUCT, settled, statusIconRatios, targetSizes, textSizes } from "./rules";
 
 // The checks every screen's test makes, from the measurements of ./rules.ts.
@@ -58,6 +60,13 @@ export const state = (page: Page, value: string) => page.locator(`[data-sign-in-
 /** What the page says of the service, in the state given or in any that is known. */
 export const apiStatus = (page: Page, value?: string) =>
   page.locator((value ? `[data-api-status="${value}"]` : '[data-api-status]:not([data-api-status="pending"])') + IN_PLACE);
+
+/** The address that an entry of the menu has for a company of one of the stub's people (stub-api.mjs). */
+export const at = (path: string, person = "one", index = 0) => addressOf(path, companyOf(person, index));
+
+/** Goes to an address without loading the document again, as a link does. */
+export const push = (page: Page, path: string) =>
+  page.evaluate((to) => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push(to), path);
 
 /** The company's name in the menu: on a phone, once the menu is open. */
 export const menuCompany = (page: Page) => page.locator("[data-side-menu] [data-menu-company]");

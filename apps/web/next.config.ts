@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
   // public site is another application (ADR-ARCH-059). No robots.txt that forbids crawling: a crawler must
   // read this header.
   headers: () => [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
+  // The entrances that have no page of their own (ADR-ARCH-098 section 5): 307, since a page may take their place.
+  // No former address is there: it answers 404.
+  redirects: () => [
+    { source: "/companies", destination: "/account/companies", permanent: false },
+    { source: "/account", destination: "/account/profile", permanent: false },
+    { source: "/companies/:companyId/safety", destination: "/companies/:companyId/safety/constats", permanent: false },
+    { source: "/companies/:companyId/settings", destination: "/companies/:companyId/settings/information", permanent: false },
+  ],
   // The client packages export TypeScript source; Turbopack transpiles workspace packages by itself,
   // so no `transpilePackages` (Next.js docs, transpilePackages).
   turbopack: {

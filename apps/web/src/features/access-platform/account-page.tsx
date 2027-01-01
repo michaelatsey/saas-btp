@@ -8,6 +8,7 @@ import { RefreshButton } from "@/components/refresh-button";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
 import { readPageNumber, readSignInState, type SignInState } from "@/server/data/access-platform";
+import { readCompanyIds } from "@/server/data/found-company";
 
 import { AccountFrame } from "./account-frame";
 import { SessionEnded } from "./session-ended";
@@ -52,8 +53,10 @@ async function Account({ company, service, children }: Parts) {
   if (state === "unknown") return <AccountPending />;
   // The cookie in which shadcn/ui's sidebar keeps whether it is folded away.
   const menuOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+  // Not awaited: the frame is there first, and its links come with the read (ADR-ARCH-098 section 8).
+  const companies = state === "signed-in" ? readCompanyIds() : Promise.resolve(undefined);
   return (
-    <AccountFrame state={state} menuOpen={menuOpen} company={state === "signed-in" && company} service={service}>
+    <AccountFrame state={state} menuOpen={menuOpen} companies={companies} company={state === "signed-in" && company} service={service}>
       <ReadFor number={await readPageNumber()} />
       {state === "signed-in" && children}
       <NotSignedIn state={state} />

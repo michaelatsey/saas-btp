@@ -83,4 +83,3 @@ is never listed here: it is reported as `SECURITY.md` says.
 | WEB-R4 | A founding page left open is not told that another person signed in | #601 |
 | WEB-R5 | No `deploymentId`, and the founding page does not say that what was typed goes with a reload | #625 |
 | WEB-R6 | A founding without an answer goes again only when the person asks, against ADR-ARCH-090 point 4 | #602 |
-| WEB-A2 | The addresses of the menu and of the founding page are in French | #619 |

@@ -6,7 +6,7 @@ export const generateMetadata = () => entryMetadata("/");
 export default function HomePage() {
   return (
     <EntryPage path="/">
-      <HomeContent path="/" />
+      <HomeContent />
     </EntryPage>
   );
 }

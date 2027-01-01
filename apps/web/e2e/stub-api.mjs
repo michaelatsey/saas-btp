@@ -5,7 +5,7 @@
 // (default "none"), one of PEOPLE, is who signs in from then on: each session keeps its own, so two
 // browsers can be two persons. `tokenSeconds` (default 600) is how long the next access tokens last;
 // under 30 s, the application refreshes them before each use. `available` and `delayMs` also hold for
-// the API's two reads, GET /api/v1/workspaces and GET /api/v1/organizations/{id}.
+// the API's two reads; `organizationAvailable` (default true; false, "ended" or "late") for the company of OWNED alone. The reads are GET /api/v1/workspaces and GET /api/v1/organizations/{id}.
 // The identity host's sign-in is tests/support/fake-identity-host.mjs's: its authorization endpoint
 // signs the person in at once, in place of the sign-in pages. POST /__stub/end-sessions ends every
 // session it began. GET /__stub/person-requests lists the person requests it received, with the
@@ -27,6 +27,7 @@ import { createServer } from "node:http";
 
 import { createFakeFoundingReferences } from "../tests/support/fake-founding-references.mjs";
 import { accountOf, createFakeIdentityHost } from "../tests/support/fake-identity-host.mjs";
+import { companyOf, identifierOf, workspaceOf } from "../tests/support/fake-identifiers.mjs";
 
 const port = Number(process.env.STUB_PORT ?? 4010);
 // The longest wait a test needs is 2.5s, under readApiStatus's 3s timeout; 5s leaves room to test
@@ -40,6 +41,8 @@ let delayMs = 0;
 let person = "none";
 let tokenSeconds = 600;
 let foundingRefused = false;
+/** What the API answers for the company of OWNED alone: true, false (503), "ended" (401), or "late", the company after 2 s. */
+let organizationAvailable = true;
 let contactConfirmed = true;
 let othersNext = 0;
 /** The bodies of the foundings received, refused ones included. */
@@ -65,7 +68,10 @@ function nameRefusal(body) {
   return { status: 422, body: { type: "https://tools.ietf.org/html/rfc4918#section-11.2", title: "One or more validation errors occurred.", status: 422, errors } };
 }
 
-/** What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. */
+/**
+ * What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. Each is in a
+ * company of its own, unless `of` is the place of the one whose company it shares. Identifiers: tests/support/fake-identifiers.mjs.
+ */
 const PEOPLE = {
   none: [],
   one: [{ name: "Chantier Nord", company: "Entreprise de test" }],
@@ -79,6 +85,17 @@ const PEOPLE = {
     { name: "Réhabilitation", company: "Constructions".repeat(8) },
   ],
   "long-name": [{ name: "Réhabilitation du groupe scolaire de la rive sud", company: `Société ${"Constructions".repeat(9)}` }],
+  // Two workspaces of one company, and another company.
+  "two-companies": [
+    { name: "Chantier Nord", company: "Entreprise de test" },
+    { name: "Chantier Sud", company: "Entreprise de test", of: 0 },
+    { name: "Kouadio BTP", company: "Kouadio BTP" },
+  ],
+  // They also own a company whose workspaces they do not enter (OWNED).
+  owner: [{ name: "Chantier Nord", company: "Entreprise de test" }],
+  "owner-alone": [],
+  // A company that bears a person's whole name.
+  "own-name": [{ name: "Aïcha N'Guessan", company: "Aïcha N'Guessan" }],
   // An initial whose capitals are three letters, beside one of the widest.
   "wide-initials": [{ name: "Wagram ﬃ", company: "Wagram ﬃ" }],
   "company-hidden": [{ name: "Chantier Nord", company: null }],
@@ -88,6 +105,9 @@ const PEOPLE = {
   "token-in-workspace": [{ name: "TOKEN", company: "Entreprise de test" }],
   "token-in-company": [{ name: "Chantier Nord", company: "Chez TOKEN" }],
 };
+
+/** The company that a person owns without entering one of its workspaces: the API gives it by its identifier, `companyOf(person, 9)`. */
+const OWNED = { owner: "Société de la lagune", "owner-alone": "Société de la lagune" };
 
 /** The state a request body sets, or null when it is not one the tests need. */
 function parseState(body) {
@@ -104,11 +124,13 @@ function parseState(body) {
   const nextPerson = state.person ?? "none";
   const nextSeconds = state.tokenSeconds ?? 600;
   const nextRefused = state.foundingRefused ?? false;
+  const nextOrganization = state.organizationAvailable ?? true;
+  if (![true, false, "ended", "late"].includes(nextOrganization)) return null;
   if (typeof nextAvailable !== "boolean" || typeof nextIdentity !== "boolean" || typeof nextRefused !== "boolean") return null;
   if (!Number.isSafeInteger(nextDelay) || nextDelay < 0 || nextDelay > MAX_DELAY_MS) return null;
   if (typeof nextPerson !== "string" || !Object.hasOwn(PEOPLE, nextPerson)) return null;
   if (!Number.isSafeInteger(nextSeconds) || nextSeconds < 1 || nextSeconds > 600) return null;
-  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity, person: nextPerson, tokenSeconds: nextSeconds, foundingRefused: nextRefused };
+  return { available: nextAvailable, delayMs: nextDelay, identityAvailable: nextIdentity, person: nextPerson, tokenSeconds: nextSeconds, foundingRefused: nextRefused, organizationAvailable: nextOrganization };
 }
 
 const identityHost = createFakeIdentityHost({
@@ -126,16 +148,20 @@ function readOfApi(path, headers) {
   if (caller === undefined) return { status: 401 };
   const token = (headers.get("authorization") ?? "").replace(/^Bearer /, "");
   const shown = (name) => name.replace("TOKEN", token);
-  const id = (index) => `${caller}-${index}`;
+  const organizationId = ({ of }, index) => companyOf(caller, of ?? index);
   if (path === "/api/v1/workspaces") {
-    const founded = foundedWorkspaces.filter(({ founder }) => founder === caller).map(({ organizationId, name }) => ({ id: `${organizationId}-1`, name, organizationId }));
-    return { status: 200, body: [...PEOPLE[caller].map(({ name }, index) => ({ id: id(index), name: shown(name), organizationId: id(index) })), ...founded] };
+    const founded = foundedWorkspaces.filter(({ founder }) => founder === caller).map(({ organizationId, name }) => ({ id: identifierOf(`first workspace of ${organizationId}`), name, organizationId }));
+    return { status: 200, body: [...PEOPLE[caller].map((one, index) => ({ id: workspaceOf(caller, index), name: shown(one.name), organizationId: organizationId(one, index) })), ...founded] };
   }
-  const founded = references.read(caller, path.split("/").at(-1));
+  const asked = path.split("/").at(-1);
+  if (organizationAvailable === false && asked === companyOf(caller, 9)) return { status: 503 };
+  if (organizationAvailable === "ended" && asked === companyOf(caller, 9)) return { status: 401 };
+  if (OWNED[caller] && asked === companyOf(caller, 9)) return { status: 200, body: { id: asked, name: OWNED[caller], status: "declared" } };
+  const founded = references.read(caller, asked);
   if (founded.status === 200) return founded;
-  const found = PEOPLE[caller].find((_, index) => path === `/api/v1/organizations/${id(index)}`);
+  const found = PEOPLE[caller].find((one, index) => asked === organizationId(one, index));
   if (found?.company === 401) return { status: 401 };
-  return found?.company ? { status: 200, body: { id: path.split("/").at(-1), name: shown(found.company), status: "declared" } } : { status: 404 };
+  return found?.company ? { status: 200, body: { id: asked, name: shown(found.company), status: "declared" } } : { status: 404 };
 }
 
 async function jsonOf(req) {
@@ -223,7 +249,7 @@ createServer((req, res) => {
         res.writeHead(400).end();
         return;
       }
-      ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused } = state);
+      ({ available, delayMs, identityAvailable, person, tokenSeconds, foundingRefused, organizationAvailable } = state);
       references.clear();
       contactConfirmed = true;
       othersNext = 0;
@@ -285,7 +311,7 @@ createServer((req, res) => {
     setTimeout(() => {
       const { status, body } = readOfApi(req.url, new Headers(req.headers));
       res.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body));
-    }, delayMs);
+    }, organizationAvailable === "late" && Object.keys(OWNED).some((owner) => req.url.endsWith(companyOf(owner, 9))) ? 2000 : delayMs);
     return;
   }
   if (!identityAvailable) {

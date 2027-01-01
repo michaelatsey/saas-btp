@@ -11,7 +11,7 @@ const WEB = "http://127.0.0.1:3100";
 /** The same server without the setting that opens the page (playwright.config.ts). */
 const CLOSED = "http://127.0.0.1:3103";
 const STUB = "http://127.0.0.1:4010";
-const PATH = "/creer-mon-entreprise";
+const PATH = "/companies/new";
 
 const COMPANY = "Kouadio BTP";
 const WORKSPACE = "Siège Abidjan";
@@ -169,7 +169,7 @@ test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enter
 
   // Said once: neither after another page, nor after a reload.
   await openMenu(page);
-  await page.getByRole("navigation").locator('a[href="/chantiers"]').filter({ visible: true }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Chantiers", exact: true }).click();
   await expect(title(page)).toHaveText("Chantiers");
   await page.goBack();
   await expect(title(page)).toHaveText("Vue d'ensemble");
@@ -1140,8 +1140,8 @@ test("a reload, Back then Forward, and another page of the application and back 
 
   // Next.js keeps the page left in the document, hidden: the names are gone from it as soon as it is left.
   await typeBoth(page);
-  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/mes-entreprises"));
-  await expect(page).toHaveURL("/mes-entreprises");
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/account/companies"));
+  await expect(page).toHaveURL("/account/companies");
   await expect(title(page).filter({ visible: true })).toHaveText(NO_COMPANY);
   await expect(page.locator("[data-founding]"), "the page left is kept, or this shows nothing").toHaveCount(1);
   expect(await held(page)).toEqual([]);
@@ -1170,7 +1170,7 @@ test("the server's answer to a founding, held until the page is left, is not fou
   });
   await create(page).click();
   await expect.poll(() => answered).toBe(503);
-  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/mes-entreprises"));
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/account/companies"));
   await expect(title(page).filter({ visible: true })).toHaveText(NO_COMPANY);
   expect(await held(page)).toEqual([]);
   letGo();
@@ -1194,11 +1194,11 @@ test("an answer that comes once the page is left changes nothing", async ({ page
     await route.continue().catch(() => {});
   });
   await create(page).click();
-  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/mes-entreprises"));
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (path: string) => void } } }).next.router.push("/account/companies"));
   await expect(title(page).filter({ visible: true })).toHaveText(NO_COMPANY);
   letGo();
   await page.waitForLoadState("networkidle");
-  await expect(page).toHaveURL("/mes-entreprises");
+  await expect(page).toHaveURL("/account/companies");
   expect(await held(page)).toEqual([]);
 });
 

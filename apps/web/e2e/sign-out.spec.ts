@@ -265,6 +265,10 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
       await context.setOffline(true);
       await signOut(page);
       await expect(status(page)).toContainText(NO_CONNECTION);
+      // The walk by the keyboard below leaves the page and comes back to it: from then on, until the connection is there, no
+      // company is named, and no link leads to one. The screen is checked in that state from the start.
+      await page.evaluate(() => void window.dispatchEvent(new Event("focus")));
+      await expect(page.getByText("La connexion manque. Cette page sera relue dès son retour.")).toBeVisible({ timeout: 10_000 });
     },
   },
 ];
