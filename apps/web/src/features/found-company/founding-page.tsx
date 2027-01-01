@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronRight, Plus, RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { Plus, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -13,15 +12,17 @@ import { PageTitle } from "@/components/page-title";
 import { ShownText } from "@/components/shown-text";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { addressOf, COMPANY } from "@/lib/company-address";
 import { measureName, sameName } from "@/lib/declared-name";
 import { PRODUCT_NAME } from "@/lib/product";
-import { cn } from "@/lib/utils";
 
 import { tellFounded } from "./founded-message";
-import { askNext, askOpening, type Company, type FoundingRequest, type Opening, sendFounding, type ShownTo } from "./founding-calls";
+import { askNext, askOpening, type Company, countsFor, type FoundingRequest, type Opening, sendFounding, type ShownTo } from "./founding-calls";
 import { type FormState, FoundingForm, nameError, type NameErrors, type Names, NO_NAMES } from "./founding-form";
+import { OpenCompany } from "./open-company";
 import { SeenProduct } from "./seen-product";
+import { takeShown } from "./shown-companies";
 
 const ENTERING = "Ouverture de votre entreprise";
 
@@ -87,7 +88,7 @@ export function FoundingPage({ signOut, account, message, seenAccount, sessionEn
   const sent = useRef<FoundingRequest>(undefined);
   /** Whether that request was refused by a 409: its next reference is asked before anything is sent. */
   const inUse = useRef(false);
-  /** The companies shown before the person chose to found another. */
+  /** The companies shown before the person chose to found another, here or on the page they come from. */
   const chosen = useRef<ShownTo>(undefined);
   /** Whose the names are that are kept while companies are shown. */
   const typist = useRef<string>(undefined);
@@ -125,20 +126,25 @@ export function FoundingPage({ signOut, account, message, seenAccount, sessionEn
 
   useEffect(() => {
     const left = (asking.current = new AbortController());
+    const carried = takeShown();
+    if (carried) chosen.current ??= { ids: carried };
     const open = async () => {
       for (let failures = 0; ; ) {
         const opening = await askOpening(left.signal, chosen.current);
         if (left.signal.aborted) return;
-        if (opening.kind === "companies" && opening.author === chosen.current?.author) {
+        if (opening.kind === "companies" && chosen.current && countsFor(opening.author, chosen.current)) {
           // Founded since the choice: every company is shown, those already shown included, and the choice is made again.
           chosen.current = undefined;
           continue;
         }
         if (opening.kind === "form" || opening.kind === "companies") {
           if (opening.author !== typist.current) setNames(NO_NAMES);
-          if (opening.author !== chosen.current?.author) chosen.current = undefined;
+          // From here on, they are this account's.
+          if (chosen.current) chosen.current = countsFor(opening.author, chosen.current) ? { author: opening.author, ids: chosen.current.ids } : undefined;
           return setShown(told(opening, earlier.current));
         }
+        // What another page showed is for one opening: the next one may be somebody else's.
+        if (chosen.current?.author === undefined) chosen.current = undefined;
         // Once the session is known to be over, an opening that fails says nothing more.
         setShown((now) => (opening.kind === "ended" || now.kind === "ended" ? { kind: "ended" } : { kind: "opening", failed: true, trying: false }));
         const wait = (pause.current = new AbortController());
@@ -205,7 +211,7 @@ export function FoundingPage({ signOut, account, message, seenAccount, sessionEn
         if (answer.kind !== "in-use") return { request, answer };
         inUse.current = true;
       }
-      const next = await askNext(request, chosen.current?.ids ?? [], signal);
+      const next = await askNext(request, chosen.current, signal);
       if (signal.aborted) return;
       const interrupted = { request, answer: { kind: "interrupted" } } as const;
       if (next.kind === "failed") return interrupted;
@@ -256,8 +262,9 @@ export function FoundingPage({ signOut, account, message, seenAccount, sessionEn
       return reopen();
     }
     setShown({ kind: "entering" });
-    tellFounded();
-    router.replace("/");
+    const address = addressOf(COMPANY, request.organizationId.toLowerCase());
+    tellFounded(address);
+    router.replace(address);
   }
 
   /** Says what is wrong with the names. A workspace that takes the company's name has no fault of its own, unless it alone was refused. */
@@ -344,18 +351,6 @@ function NotOpened({ failed, trying, onAgain }: { failed: boolean; trying: boole
   );
 }
 
-/** The one entrance of the product, whatever the company: no address opens one of several. `main`: the page's primary action. */
-function Enter({ company, main }: { company: string; main: boolean }) {
-  return (
-    <Link href="/" prefetch={false} data-slot="button" className={cn(buttonVariants({ variant: main ? "default" : "outline", size: "lg" }), "h-auto min-h-9 w-full justify-between py-2 text-left whitespace-normal")}>
-      <span className="min-w-0 wrap-anywhere">
-        Ouvrir <ShownText>{company}</ShownText>
-      </span>
-      <ChevronRight aria-hidden="true" data-icon="inline-end" />
-    </Link>
-  );
-}
-
 type CompaniesProps = { companies: Company[]; onAnother: () => void };
 
 /** The companies the account has, each with the way in, then the choice to found another; `children`, what is to be said of one of them. */
@@ -367,7 +362,7 @@ function Companies({ companies, onAnother, children }: CompaniesProps & { childr
       <ul className="flex flex-col gap-2">
         {companies.map(({ id, name }) => (
           <li key={id}>
-            <Enter company={name} main={companies.length === 1} />
+            <OpenCompany companyId={id} name={name} main={companies.length === 1} prefetch={false} />
           </li>
         ))}
       </ul>

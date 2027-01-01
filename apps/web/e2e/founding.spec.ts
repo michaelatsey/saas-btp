@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
-import { axeDefects, closeMenu, menuCompany, namesHeld, openMenu, ruleDefects, state } from "./checks";
+import { axeDefects, closeMenu, foundByCall, menuCompany, namesHeld, openMenu, ruleDefects, state } from "./checks";
 import { send, skipProxy } from "./raw";
 import { clippedText, compose, contrast, focusIndicatorRatio, horizontalOverflow, interactive, lineLengths, settled, statusIconRatios, surfaceBehind, targetSizes, textSizes } from "./rules";
 import { fromEdge, test } from "./test";
@@ -8,8 +11,6 @@ import { fromEdge, test } from "./test";
 // The page where a person founds their company, on the built server (issue #599, BP-001 TSK-1 and TSK-2,
 // ADR-ARCH-090). Each test named after an identifier shows that scenario of acceptance.md.
 const WEB = "http://127.0.0.1:3100";
-/** The same server without the setting that opens the page (playwright.config.ts). */
-const CLOSED = "http://127.0.0.1:3103";
 const STUB = "http://127.0.0.1:4010";
 const PATH = "/companies/new";
 
@@ -76,6 +77,9 @@ test.afterEach(() => setStub());
 
 type Body = { organizationId: string; organizationName: string; workspaceName: string };
 const foundings = async () => (await (await fetch(`${STUB}/__stub/foundings`)).json()) as Body[];
+
+/** The person is at the address of the company that the last founding sent names. */
+const expectEntered = async (page: Page) => expect(page).toHaveURL(`/companies/${(await foundings()).at(-1)!.organizationId}`);
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -157,8 +161,8 @@ test("BP001_AC_01_the_company_is_founded_with_its_workspace_and_the_person_enter
   }, FOUNDED);
   await create(page).click();
 
-  await expect(page).toHaveURL("/");
   await expect(page.getByText(FOUNDED, { exact: true })).toBeVisible();
+  await expectEntered(page);
   expect(await page.evaluate(() => (window as unknown as { __said: boolean[] }).__said)).toEqual([true]);
   await expect(noSite(page)).toBeVisible();
   await expectCompany(page, COMPANY);
@@ -186,7 +190,7 @@ test("the opening of the company is announced, once, while its first page is awa
   const badge = page.locator("[data-founding] main").getByText(ENTERING, { exact: true }).last();
   let letGo!: () => void;
   const opened = new Promise<void>((resolve) => (letGo = resolve));
-  await page.route((url) => url.origin === WEB && url.pathname === "/", async (route) => {
+  await page.route((url) => url.origin === WEB && url.pathname.startsWith("/companies/") && url.pathname !== PATH, async (route) => {
     await opened;
     await route.continue();
   });
@@ -205,8 +209,8 @@ test("the opening of the company is announced, once, while its first page is awa
   await expect(page).toHaveURL(PATH);
 
   letGo();
-  await expect(page).toHaveURL("/");
   await expect(page.getByText(FOUNDED, { exact: true })).toBeVisible();
+  await expectEntered(page);
 });
 
 test("BP001_AC_02_the_workspace_takes_the_company_name_until_it_is_changed", async ({ page }) => {
@@ -518,12 +522,14 @@ test("a company founded before under another name is told as it is, without a co
   const links = page.getByRole("main").getByRole("link");
   await expect(links).toHaveCount(2);
   expect((await links.allTextContents()).sort()).toEqual(["Ouvrir Travaux de la rive sud", "Ouvrir Yao Bâtiment"]);
-  for (const link of await links.all()) await expect(link).toHaveAttribute("href", "/");
+  await expect(links.filter({ hasText: "Yao Bâtiment" })).toHaveAttribute("href", /^\/companies\/[0-9a-f-]{36}$/);
+  await expect(links.filter({ hasText: "Travaux de la rive sud" })).toHaveAttribute("href", `/companies/${(await foundings()).at(-1)!.organizationId}`);
+  const yao = (await links.filter({ hasText: "Yao Bâtiment" }).getAttribute("href"))!;
   await expect(page.getByText("Une demande précédente a créé Yao Bâtiment. Kouadio BTP n'a pas été créée.")).toBeVisible();
   await expect(page.locator("main input")).toHaveCount(0);
   await links.filter({ hasText: "Yao Bâtiment" }).click();
-  await expect(page).toHaveURL("/");
-  await expect(signedIn(page)).toBeVisible();
+  await expect(page).toHaveURL(yao);
+  await expect(page.getByRole("main").getByText("Yao Bâtiment", { exact: true })).toBeVisible();
   await expect(page.getByText(FOUNDED)).toHaveCount(0);
 });
 
@@ -533,7 +539,7 @@ test("a company founded before under the same name, but for the white space arou
   await foundElsewhere(context, COMPANY);
   await create(page).click();
   await expect(page.getByText(FOUNDED)).toBeVisible();
-  await expect(page).toHaveURL("/");
+  await expectEntered(page);
 });
 
 /** The reference that the person's open form has. */
@@ -606,8 +612,8 @@ test("BP001_AC_25_a_name_that_differs_by_its_white_space_only_is_not_told", asyn
   await companyField(page).fill(`\u3000${COMPANY} `);
   await foundElsewhere(context, COMPANY);
   await create(page).click();
-  await expect(page).toHaveURL("/");
   await expect(page.getByText(FOUNDED)).toBeVisible();
+  await expectEntered(page);
   await expect(page.getByText("Une demande précédente")).toHaveCount(0);
 });
 
@@ -826,8 +832,8 @@ test("BP001_AC_21_a_409_after_the_choice_to_found_another_shows_the_same_company
   const opened = page.waitForRequest(`${WEB}/bff/founding/opening`);
   await create(page).click();
   expect((await opened).postDataJSON()).toMatchObject({ shown: shown.ids, follows: shown.reference });
-  await expect(page).toHaveURL("/");
   await expect(page.getByText(FOUNDED)).toBeVisible();
+  await expectEntered(page);
   expect((await foundings()).at(-1)).toMatchObject({ organizationName: COMPANY, workspaceName: WORKSPACE });
 });
 
@@ -1060,17 +1066,6 @@ test("the opening is asked again in a browser without AbortSignal.any", async ({
   await expect(companyField(page)).toBeEditable({ timeout: 3500 });
 });
 
-/** Founds a company by the web application's own routes, after those already shown. */
-const foundByCall = (page: Page, name: string) =>
-  page.evaluate(async (organizationName) => {
-    const post = async (path: string, body: object) =>
-      (await (await fetch(path, { method: "POST", headers: { "X-CSRF": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) })).json()) as Record<string, never>;
-    const { author } = (await (await fetch("/bff/founding/author")).json()) as { author: string };
-    let opening = await post("/bff/founding/opening", { author, shown: [] });
-    if (opening.organizations) opening = await post("/bff/founding/opening", { author, shown: (opening.organizations as { id: string }[]).map(({ id }) => id) });
-    await post("/bff/founding", { author, organizationId: opening.reference, organizationName, workspaceName: organizationName });
-  }, name);
-
 test("the companies of the account come before any form, with the way in, and only from a read made since the return", async ({ page }) => {
   await signIn(page);
   await foundByCall(page, COMPANY);
@@ -1085,36 +1080,26 @@ test("the companies of the account come before any form, with the way in, and on
   await expect(title(page)).toHaveText("Vous avez déjà des entreprises sur Rocelis.");
   await expect(links).toHaveText([/^Ouvrir /, /^Ouvrir /]);
   expect((await links.allTextContents()).sort()).toEqual([`Ouvrir ${COMPANY}`, "Ouvrir Yao Bâtiment"]);
-  for (const link of await links.all()) await expect(link).toHaveAttribute("href", "/");
+  const own = (await links.filter({ hasText: COMPANY }).getAttribute("href"))!;
+  await expect(links.filter({ hasText: "Yao Bâtiment" })).toHaveAttribute("href", `/companies/${(await foundings()).at(-1)!.organizationId}`);
 
   // The person leaves the tab, and comes back.
   expect(await leaveAndReturn(page)).toEqual([[], []]);
   await expect(links).toHaveCount(2);
 
-  await links.first().click();
-  await expect(page).toHaveURL("/");
-  await expect(signedIn(page)).toBeVisible();
+  // Each opens its own company.
+  await links.filter({ hasText: COMPANY }).click();
+  await expect(page).toHaveURL(own);
+  await expect(page.getByRole("main").getByText(COMPANY, { exact: true })).toBeVisible();
 });
 
-test("without its setting the page is not found, by the proxy and by the page itself", async ({ page }) => {
-  for (const path of [PATH, `${PATH}?x=1`]) {
-    const answer = await fetch(`${CLOSED}${path}`);
-    expect(answer.status, path).toBe(404);
-    expect(await answer.text()).not.toContain("Comment s'appelle");
-  }
-  await page.goto(`${CLOSED}${PATH}`);
-  const closed = await page.locator("body").innerText();
-  await page.goto(`${CLOSED}/une-adresse-inconnue`);
-  expect(closed).toBe(await page.locator("body").innerText());
-
-  // A request that skipped the proxy: the page answers the same by itself.
-  await page.setExtraHTTPHeaders(skipProxy());
-  await page.goto(`${CLOSED}${PATH}`);
-  await expect(page.locator("body")).toContainText("404");
-  await expect(page.locator("[data-founding], input")).toHaveCount(0);
-
-  // The server of the other tests, whose setting opens it.
-  expect((await send({ path: PATH })).status).toBe(200);
+test("the founding page answers without any setting, and the server knows none for it", async () => {
+  // Nothing in playwright.config.ts opens it, and a request that skips the proxy meets the same page.
+  for (const headers of [{}, skipProxy()]) expect((await send({ path: PATH, headers })).status).toBe(200);
+  const sources = readdirSync("src", { recursive: true, withFileTypes: true }).filter((file) => file.isFile());
+  expect(sources.length).toBeGreaterThan(100);
+  const naming = [...sources.map((file) => join(file.parentPath, file.name)), ".env.example", "playwright.config.ts"].filter((file) => readFileSync(file, "utf8").includes(["FOUNDING", "PAGE", "OPEN"].join("_")));
+  expect(naming).toEqual([]);
 });
 
 test("a reload, Back then Forward, and another page of the application and back bring neither name back", async ({ page }) => {
@@ -1123,7 +1108,7 @@ test("a reload, Back then Forward, and another page of the application and back 
     await expect(companyField(page), how).toBeEditable();
     await expect(companyField(page), how).toHaveValue("");
     expect(await held(page), how).toEqual([]);
-    await expect(seenName(page), how).toHaveText("Votre entreprise");
+    await expect(seenName(page).filter({ visible: true }), how).toHaveText("Votre entreprise");
     await expectNotKept(page);
   };
   await typeBoth(page);

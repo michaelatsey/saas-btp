@@ -9,12 +9,11 @@ import { fromEdge, test } from "./test";
 // The addresses of the pages (ADR-ARCH-098), in the built application: each one opens, with the company that it names, and only
 // for a person whose company it is. That no other page exists is tests/architecture/routes.test.ts's.
 const WEB = "http://127.0.0.1:3100";
-/** The same server without the setting that opens the founding page (playwright.config.ts). */
-const CLOSED = "http://127.0.0.1:3103";
 const STUB = "http://127.0.0.1:4010";
 const HIDDEN = "Cette page n'existe pas, ou vous n'y avez pas accès";
 const NOT_READ = "Vos informations n'ont pas pu être lues";
 const HOME = "Vue d'ensemble";
+const ARRIVAL = "Accueil";
 const DESKTOP = { width: 1280, height: 800 };
 const SETTINGS = `${COMPANY}/settings/members`;
 const SITES = `${COMPANY}/sites`;
@@ -87,16 +86,17 @@ test.describe("each address", () => {
   }
 
   test("`/` opens directly and by a reload, under the product's name alone", async ({ page }) => {
-    await signIn(page);
+    await signIn(page, "two-companies");
     for (const open of [() => page.goto("/"), () => page.reload()]) {
       await open();
-      await expect(title(page)).toHaveText(HOME);
+      await expect(title(page)).toHaveText(ARRIVAL);
+      await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
       await expect(page).toHaveTitle("Rocelis");
       await expect(page).toHaveURL("/");
     }
   });
 
-  test("`/companies/new` opens the founding page, and is not found without its setting", async ({ page }) => {
+  test("`/companies/new` opens the founding page", async ({ page }) => {
     await signIn(page, "none");
     for (const open of [() => page.goto("/companies/new"), () => page.reload()]) {
       await open();
@@ -104,7 +104,6 @@ test.describe("each address", () => {
       await expect(title(page)).toHaveText("Comment s'appelle votre entreprise ?");
       await expect(page).toHaveURL("/companies/new");
     }
-    expect((await page.request.get(`${CLOSED}/companies/new`)).status()).toBe(404);
   });
 
   test("the four entrances without a page lead to one, for now", async ({ page }) => {
@@ -197,7 +196,8 @@ test("each company is entered from « / » and from « Mes entreprises »", asyn
     // None is chosen for the person: the menu leads to none of them.
     await expect(nav(page).getByRole("link")).toHaveText(["Boîte de réception", "Mes tâches"]);
     await expect(page.getByRole("link", { name: "Nouveau chantier" })).toHaveCount(0);
-    expect(await ways(page)).toEqual(["/inbox", "/tasks", ...[0, 0, 2].map((index) => at(COMPANY, "two-companies", index))]);
+    // One line per company on « / », one per workspace on « Mes entreprises »; then the founding of another one.
+    expect(await ways(page)).toEqual(["/inbox", "/tasks", ...(path === "/" ? [0, 2] : [0, 0, 2]).map((index) => at(COMPANY, "two-companies", index)), "/companies/new"]);
     await page.getByRole("main").getByRole("link", { name: "Kouadio BTP" }).click();
     await expect(page).toHaveURL(at(COMPANY, "two-companies", 2));
     await expect(nav(page).getByRole("link", { name: HOME })).toHaveAttribute("aria-current", "page");
@@ -249,8 +249,9 @@ for (const person of ["one", "two-companies", "none", "owner"]) {
       expect(JSON.parse([...seen][0])[0]).toBe(200);
     }
     await page.getByRole("link", { name: "Revenir à l'accueil" }).click();
-    await expect(page).toHaveURL("/");
-    await expect(title(page)).toHaveText(person === "none" ? "Vous n'avez pas encore d'entreprise sur Rocelis." : HOME);
+    // A person's only company is opened (BP001-AC-26).
+    await expect(page).toHaveURL(person === "one" || person === "owner" ? at(COMPANY, person) : "/");
+    await expect(title(page)).toHaveText({ none: "Vous n'avez pas encore d'entreprise sur Rocelis.", "two-companies": ARRIVAL }[person] ?? HOME);
   });
 }
 
@@ -444,8 +445,15 @@ test("no address holds the name of a company, of a workspace or of a person, nor
   await page.goto("/companies/new");
   await page.getByLabel("Nom de l'entreprise", { exact: true }).fill("Aïcha N'Guessan");
   await page.getByRole("button", { name: "Créer mon entreprise", exact: true }).click();
-  await expect(page).toHaveURL("/");
-  await page.getByRole("main").getByRole("link", { name: "Aïcha N'Guessan" }).click();
+  await expect(page).toHaveURL(/\/companies\/[0-9a-f-]{36}$/);
+  // A second one, from « Mes entreprises », with what that page showed; then the way into each, from « / ».
+  await settledAt(page, "/account/companies");
+  await page.getByRole("link", { name: "Créer une autre entreprise" }).click();
+  await page.getByLabel("Nom de l'entreprise", { exact: true }).fill("Kouadio BTP");
+  await page.getByRole("button", { name: "Créer mon entreprise", exact: true }).click();
+  await expect(page).toHaveURL(/\/companies\/[0-9a-f-]{36}$/);
+  await settledAt(page, "/");
+  await page.getByRole("link", { name: "Ouvrir Aïcha N'Guessan" }).click();
   await expect(page).toHaveURL(/\/companies\/[0-9a-f-]{36}$/);
 
   expect(addresses.length).toBeGreaterThan(100);
@@ -462,8 +470,8 @@ test("what an address adds after the page chooses nothing", async ({ page }) => 
   await page.setViewportSize(DESKTOP);
   await signIn(page, "two-companies");
   await settledAt(page, `/?workspace=${workspaceOf("two-companies", 2)}`);
-  await expect(page.locator("main li").filter({ visible: true })).toHaveCount(3);
-  expect(new Set(await companiesLed(page))).toEqual(new Set([0, 2].map((index) => companyOf("two-companies", index))));
+  await expect(page.locator("main li").filter({ visible: true })).toHaveCount(2);
+  expect(new Set(await companiesLed(page))).toEqual(new Set([...[0, 2].map((index) => companyOf("two-companies", index)), "new"]));
 });
 
 // Design check V16 of issue 656: "`next build` keeps a static part under `C`, read held back shows frame and title first".
@@ -515,7 +523,7 @@ test.describe("while a page of a company is read", () => {
       const asked = new Map<string, Request>();
       const note = (request: Request) => {
         const headers = request.headers();
-        if (!headers["next-router-prefetch"] || !/^\/companies\/[^/]+$/.test(new URL(request.url()).pathname)) return;
+        if (!headers["next-router-prefetch"] || !/^\/companies\/(?!new$)[^/]+$/.test(new URL(request.url()).pathname)) return;
         const part = headers["next-router-segment-prefetch"] ?? "the page";
         if (!asked.has(part)) asked.set(part, request);
       };

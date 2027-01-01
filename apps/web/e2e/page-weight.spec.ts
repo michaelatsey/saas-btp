@@ -7,7 +7,7 @@ import { type Browser, type BrowserContext, expect, type Page, type Request, typ
 import { answer, ANNOTATION, type Measure, measuresOf, overCeiling, reachesPage } from "../scripts/page-weight.mjs";
 import { entriesOf, MENU } from "../src/components/menu-entries";
 import { FOUNDING_PATH } from "../src/lib/founding-page";
-import { expectCompany, state } from "./checks";
+import { at, expectCompany, state } from "./checks";
 import ceilings from "./page-weight-ceilings.json" with { type: "json" };
 import { fromEdge, test } from "./test";
 
@@ -33,7 +33,7 @@ async function setStub(data: { person?: string } = {}) {
 }
 test.afterEach(() => setStub());
 
-/** Signs a person in from another browser, whose cache is not the measured one, and gives `context` their session. Returns where they arrived. */
+/** Signs a person in from another browser, whose cache is not the measured one, and gives `context` their session. */
 async function signedIn(browser: Browser, context: BrowserContext, person: string) {
   await setStub({ person });
   const other = await browser.newContext({ baseURL: WEB, locale: "fr-FR", extraHTTPHeaders: fromEdge(test.info().testId) });
@@ -42,10 +42,8 @@ async function signedIn(browser: Browser, context: BrowserContext, person: strin
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(state(page, "signed-in")).toBeVisible();
   const { value } = (await other.cookies()).find(({ name }) => name === SESSION)!;
-  const arrival = new URL(page.url()).pathname;
   await other.close();
   await context.addCookies([{ name: SESSION, value, url: "https://127.0.0.1/", secure: true, httpOnly: true, sameSite: "Strict" }]);
-  return arrival;
 }
 
 /** The scripts, styles and fonts that a page never opened before receives, with the bytes of each. */
@@ -106,12 +104,13 @@ test("the sign-in page weighs no more than its ceilings", { tag: "@measure" }, a
 });
 
 test("the first page signed in weighs no more than its ceilings", { tag: "@measure" }, async ({ page, context, browser }, info) => {
-  // Where the application takes a person of one company, whatever the address: it must be the company's overview.
+  // From `/`, where a sign-in arrives, to the overview of the person's only company, where it leads: both parts count.
   const overview = entriesOf(MENU).find(({ label }) => label === "Vue d'ensemble")!;
-  const arrival = await signedIn(browser, context, "one");
-  await weigh(info, "first page signed in", page, arrival, async () => {
+  await signedIn(browser, context, "one");
+  await weigh(info, "first page signed in", page, "/", async () => {
     await expect(state(page, "signed-in")).toBeVisible();
     await expect(title(page)).toHaveText(overview.label);
+    await expect(page).toHaveURL(at(overview.path));
     await expect(page.getByRole("main").getByText("Aucun chantier pour le moment.").filter({ visible: true })).toBeVisible();
   });
   await expectCompany(page, COMPANY);

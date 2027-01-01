@@ -204,8 +204,9 @@ test("what a sign-out leaves unconfirmed is shown before the page is read again"
   await setStub({ identityAvailable: false });
   // The page read again never comes.
   let asked = false;
+  const shown = new URL(page.url()).pathname;
   await page.route(
-    (url) => url.pathname === "/",
+    (url) => url.pathname === shown,
     () => {
       asked = true;
     },
@@ -262,6 +263,9 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
   {
     name: "sign-out-no-connection",
     open: async (page, context) => {
+      // A page that says what it waits for, which the overview of a person's only company has nothing to say of.
+      await page.goto("/account/companies");
+      await page.waitForLoadState("networkidle");
       await context.setOffline(true);
       await signOut(page);
       await expect(status(page)).toContainText(NO_CONNECTION);
@@ -287,8 +291,8 @@ for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) =>
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}${suffix}.png`, fullPage: true });
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    // Signing in is the primary action of a person signed out; a person signed in has the first page's own, in the site header.
-    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText([name === "signed-out-unconfirmed" ? "Se connecter" : "Nouveau chantier"]);
+    // Signing in is the primary action of a person signed out; a person signed in has the overview's own, in the site header.
+    await expect(page.locator('[data-slot="button"].bg-primary')).toHaveText({ "signed-out-unconfirmed": ["Se connecter"], "sign-out-no-connection": [] }[name] ?? ["Nouveau chantier"]);
     await expect(page.locator("[data-status-message]").filter({ visible: true }).locator("[data-status-icon]")).toHaveCount(1);
     if (size === "desktop") {
       const message = (await page.locator("[data-status-message]").filter({ visible: true }).boundingBox())!;

@@ -54,6 +54,12 @@ describe("the opening", () => {
     expect([calls[1], calls[3]].map(({ init }) => init.body)).toEqual([JSON.stringify({ author: AUTHOR, shown: [REFERENCE] }), JSON.stringify({ author: "b".repeat(43), shown: [] })]);
   });
 
+  it("gives the companies that the page before showed", async () => {
+    answering({ "/bff/founding/author": author(), "/bff/founding/opening": Response.json({ organizations: [COMPANY] }) });
+    await askOpening(never(), { ids: [REFERENCE] });
+    expect(calls[1].init.body).toBe(JSON.stringify({ author: AUTHOR, shown: [REFERENCE] }));
+  });
+
   it.each(["/bff/founding/author", "/bff/founding/opening"])("a 401 of %s: the session is over", async (path) => {
     answering({ "/bff/founding/author": author(), "/bff/founding/opening": status(502), [path]: status(401) });
     expect(await askOpening(never())).toEqual({ kind: "ended" });
@@ -94,9 +100,15 @@ describe("the opening after a 409", () => {
 
   it("asks for the reference that follows, for the request's own author", async () => {
     answering({ "/bff/founding/opening": Response.json({ reference: NEXT, author: AUTHOR }) });
-    expect(await askNext(REQUEST, ["a"], never())).toEqual({ kind: "form", reference: NEXT, author: AUTHOR });
+    const next = { kind: "form", reference: NEXT, author: AUTHOR };
+    expect(await askNext(REQUEST, { author: AUTHOR, ids: ["a"] }, never())).toEqual(next);
     expect(calls.map(({ path }) => path)).toEqual(["/bff/founding/opening"]);
     expect(calls[0].init.body).toBe(JSON.stringify({ author: AUTHOR, shown: ["a"], follows: REFERENCE }));
+    // Shown by another page, or to somebody else.
+    await askNext(REQUEST, { ids: ["a"] }, never());
+    expect(calls[1].init.body).toBe(JSON.stringify({ author: AUTHOR, shown: ["a"], follows: REFERENCE }));
+    await askNext(REQUEST, { author: "b".repeat(43), ids: ["a"] }, never());
+    expect(calls[2].init.body).toBe(JSON.stringify({ author: AUTHOR, shown: [], follows: REFERENCE }));
   });
 
   it.each<[string, Answer, object]>([
@@ -107,7 +119,7 @@ describe("the opening after a 409", () => {
     ["no connection", "refused", { kind: "failed" }],
   ])("tells %s", async (_, answer, told) => {
     answering({ "/bff/founding/opening": answer });
-    expect(await askNext(REQUEST, [], never())).toEqual(told);
+    expect(await askNext(REQUEST, undefined, never())).toEqual(told);
   });
 });
 

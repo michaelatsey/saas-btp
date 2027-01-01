@@ -3,6 +3,7 @@
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 
 import { useIsFresh } from "@/components/fresh-names";
+import { shownCompanies } from "@/lib/founding-page";
 import type { Workspace } from "@/server/data/found-company";
 
 type Read = { workspaces: Workspace[]; number: number };
@@ -15,10 +16,28 @@ export function WorkspacesProvider({ workspaces, number, children }: Read & { ch
   return <WorkspacesContext value={read}>{children}</WorkspacesContext>;
 }
 
-/** For the page `path`: whether there are several workspaces, and the workspaces themselves while they may be shown there. */
-export function useWorkspaces(path: string): { several: boolean; workspaces?: Workspace[] } {
+type Shown = {
+  several: boolean;
+  /** While they may be shown there. */
+  workspaces?: Workspace[];
+  /** The companies of these workspaces, once each. */
+  companies?: string[];
+  /** Those of them that the page names. */
+  shown?: string[];
+};
+
+/** For the page `path`: whether there are several workspaces, then what it may show of them. */
+export function useWorkspaces(path: string): Shown {
   const read = useContext(WorkspacesContext);
   if (!read) throw new Error("WorkspacesProvider is missing above");
   const fresh = useIsFresh(read.number, path);
-  return { several: read.workspaces.length > 1, workspaces: fresh ? read.workspaces : undefined };
+  const given = useMemo(
+    () => ({
+      workspaces: read.workspaces,
+      companies: [...new Set(read.workspaces.map(({ organizationId }) => organizationId))],
+      shown: shownCompanies(read.workspaces),
+    }),
+    [read],
+  );
+  return { several: read.workspaces.length > 1, ...(fresh && given) };
 }

@@ -163,6 +163,18 @@ export function namesHeld(names: string[]): string[] {
   return found;
 }
 
+/** Founds a company by the web application's own routes, after those the account has; gives its identifier. */
+export const foundByCall = (page: Page, name: string) =>
+  page.evaluate(async (organizationName) => {
+    const post = async (path: string, body: object) =>
+      (await (await fetch(path, { method: "POST", headers: { "X-CSRF": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) })).json()) as Record<string, never>;
+    const { author } = (await (await fetch("/bff/founding/author")).json()) as { author: string };
+    let opening = await post("/bff/founding/opening", { author, shown: [] });
+    if (opening.organizations) opening = await post("/bff/founding/opening", { author, shown: (opening.organizations as { id: string }[]).map(({ id }) => id) });
+    await post("/bff/founding", { author, organizationId: opening.reference, organizationName, workspaceName: organizationName });
+    return opening.reference as string;
+  }, name);
+
 /** Holds what awaits `opened` until `open` is called. */
 export function gate() {
   let open!: () => void;

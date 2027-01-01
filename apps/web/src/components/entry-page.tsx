@@ -11,7 +11,7 @@ function shownEntry(path: string): MenuEntry {
   return entryAt(path) ?? notFound();
 }
 
-/** The document's title of an entry's page: the product's name alone for the first one. */
+/** The document's title of an entry's page: the product's name alone for `/`. */
 export function entryMetadata(path: string): Metadata {
   const { label } = shownEntry(path);
   return { title: path === "/" ? PRODUCT_NAME : `${label} - ${PRODUCT_NAME}` };

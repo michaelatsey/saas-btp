@@ -13,6 +13,5 @@ export type ShownMenu = {
 /** The product's menu, as drawn at an address. */
 export function shownMenuAt(path: string): ShownMenu {
   const { groups, account, create } = shownMenu();
-  const first = path === "/" || templateOf(path) === COMPANY;
-  return { groups, account, title: entryAt(path)?.label ?? "", create: first ? create : undefined };
+  return { groups, account, title: entryAt(path)?.label ?? "", create: templateOf(path) === COMPANY ? create : undefined };
 }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EntryPage, entryMetadata } from "../../src/components/entry-page";
 import { companyForMenu, entriesOf, entryAt, isFold, MENU, menuAt, needsCompany, type EntryState, shownMenu } from "../../src/components/menu-entries";
+import { shownMenuAt } from "../../src/components/shown-menu";
 import { AppSidebar } from "../../src/components/app-sidebar";
 import { FixedCompany } from "../../src/components/for-company";
 import { SidebarProvider } from "../../src/components/ui/sidebar";
@@ -107,6 +108,14 @@ it("keeps, where the pages were split, every line that the former ones had", () 
     ["Choisir la langue."],
     ["Choisir ce dont vous voulez être prévenu."],
   ]);
+});
+
+it("gives `/` a title of its own, which no menu lists, and the first thing to do to a company's first page alone", () => {
+  expect(shownMenuAt("/")).toMatchObject({ title: "Accueil", create: undefined });
+  expect(entries.map(({ path }) => path)).not.toContain("/");
+  expect(entryMetadata("/")).toEqual({ title: "Rocelis" });
+  expect(shownMenuAt(`/companies/${ID}`)).toMatchObject({ title: "Vue d'ensemble", create: MENU.create });
+  expect(shownMenuAt(`/companies/${ID}/sites`).create).toBeUndefined();
 });
 
 describe("the company of the menu", () => {

@@ -269,7 +269,7 @@ const screens: { name: string; open: (page: Page, context: BrowserContext) => Pr
   },
   {
     name: "first-page-signed-in",
-    primary: [],
+    primary: ["Créer mon entreprise"],
     open: async (page) => {
       await page.goto("/");
       await signInButton(page).click();

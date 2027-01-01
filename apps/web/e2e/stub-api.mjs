@@ -17,7 +17,8 @@
 // with its workspace.
 // POST /__stub/founding changes what the next foundings meet and forgets nothing: `contactConfirmed` (false: the API's
 // 403), `othersCompany`, the reference under which someone else's company now is, and `othersNext` (0 to 10), how many of
-// the references that the next 409s record are someone else's too.
+// the references that the next 409s record are someone else's too. `person` is who signs in next, and `sharedWith` one of
+// PEOPLE who from then on enters the workspaces of every company founded so far.
 // POST /__stub/cut is a 422 whose body is lost on the way.
 // Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
@@ -81,8 +82,8 @@ const PEOPLE = {
     { name: "Chantier Nord", company: "Entreprise de test" },
     { name: "Kouadio BTP", company: "Kouadio BTP" },
     { name: "Travaux de la rive sud", company: null },
-    // As long as a name can be made, with no place to break it.
-    { name: "Réhabilitation", company: "Constructions".repeat(8) },
+    // As long as BP001-R7 allows, 200 characters, with no place to break it.
+    { name: "Réhabilitation", company: `${"Constructions".repeat(15)}Bâtis` },
   ],
   "long-name": [{ name: "Réhabilitation du groupe scolaire de la rive sud", company: `Société ${"Constructions".repeat(9)}` }],
   // Two workspaces of one company, and another company.
@@ -157,7 +158,8 @@ function readOfApi(path, headers) {
   if (organizationAvailable === false && asked === companyOf(caller, 9)) return { status: 503 };
   if (organizationAvailable === "ended" && asked === companyOf(caller, 9)) return { status: 401 };
   if (OWNED[caller] && asked === companyOf(caller, 9)) return { status: 200, body: { id: asked, name: OWNED[caller], status: "declared" } };
-  const founded = references.read(caller, asked);
+  const entered = foundedWorkspaces.find(({ founder, organizationId }) => founder === caller && organizationId === asked);
+  const founded = references.read(entered?.of ?? caller, asked);
   if (founded.status === 200) return founded;
   const found = PEOPLE[caller].find((one, index) => asked === organizationId(one, index));
   if (found?.company === 401) return { status: 401 };
@@ -214,6 +216,9 @@ async function setFounding(req) {
   if (typeof confirmed !== "boolean" || !["undefined", "string"].includes(typeof body.othersCompany)) return 400;
   const next = body.othersNext ?? othersNext;
   if (!Number.isSafeInteger(next) || next < 0 || next > 10) return 400;
+  if ([body.person, body.sharedWith].some((who) => who !== undefined && !Object.hasOwn(PEOPLE, who))) return 400;
+  person = body.person ?? person;
+  if (body.sharedWith) foundedWorkspaces.push(...foundedWorkspaces.map((workspace) => ({ ...workspace, founder: body.sharedWith, of: workspace.founder })));
   contactConfirmed = confirmed;
   othersNext = next;
   if (body.othersCompany) references.commit("someone else", body.othersCompany, "Société d'une autre personne");

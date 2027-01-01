@@ -43,6 +43,9 @@ async function signIn(page: Page, person: string) {
 async function anotherSignsIn(context: BrowserContext, person: string) {
   const tab = await context.newPage();
   await tab.goto("/");
+  // Where the account's menu is depends on the answer: a person without a company has no product's menu.
+  await expect(state(tab, "signed-in")).toBeVisible();
+  await tab.waitForLoadState("networkidle");
   await choose(tab, "Se déconnecter");
   await expect(state(tab, "signed-out")).toBeVisible();
   await signIn(tab, person);
@@ -62,7 +65,10 @@ async function visitCompanies(page: Page) {
   await page.waitForLoadState("networkidle");
 }
 
-/** The first page again, which no entry of the menu leads to. */
+/** Who stays on that page: a person's only company is opened. Both hold the names of FIRST. */
+const personOn = (path: string) => (path === "/" ? "two-companies" : "one");
+
+/** `/` again, which no entry of the menu leads to. */
 async function home(page: Page) {
   await push(page, "/");
   await expect(page).toHaveURL("/");
@@ -155,8 +161,7 @@ const mark = (page: Page) => page.evaluate(() => void ((window as { __same?: boo
 const same = (page: Page) => page.evaluate(() => (window as { __same?: boolean }).__same === true);
 
 const PAGES = [
-  { name: "Vue d'ensemble", at: "/", open: async (page: Page) => { await visitCompanies(page); await home(page); } },
-  { name: "Vue d'ensemble", at: "the company's", open: async (page: Page) => { await visitCompanies(page); await visit(page, at(COMPANY)); } },
+  { name: "Vue d'ensemble", open: async (page: Page) => { await visitCompanies(page); await visit(page, at(COMPANY)); } },
   { name: "Mes entreprises", open: visitCompanies },
   { name: "Constats", open: async (page: Page) => { await visitCompanies(page); await openMenu(page); await fold(page).click(); await visit(page, at(`${COMPANY}/safety/constats`)); } },
 ];
@@ -166,8 +171,8 @@ for (const { size, viewport } of VIEWPORTS) {
     test.use({ viewport });
 
     for (const how of RETURNS) {
-      for (const { name, at: where, open } of PAGES) {
-        test(`on ${name}${where ? ` (${where})` : ""}, ${how}: the former names leave at once, nothing moves, and only the new person's come`, async ({ page, context }) => {
+      for (const { name, open } of PAGES) {
+        test(`on ${name}, ${how}: the former names leave at once, nothing moves, and only the new person's come`, async ({ page, context }) => {
           await signIn(page, "one");
           await open(page);
           await expect(title(page)).toHaveText(name);
@@ -261,7 +266,8 @@ for (const { size, viewport } of VIEWPORTS) {
       ["one", async (page: Page) => { await expect(menuCompany(page)).toContainText(FIRST[0]); }],
     ] as [string, (page: Page) => Promise<void>][]) {
       test(`the new read decides what is shown, the ${opener}'s menu open: ${person}`, async ({ page, context }) => {
-        await signIn(page, "one");
+        // « / » tells these two apart; a person with one company is on its page.
+        await signIn(page, person === "several" || person === "none" ? "two-companies" : "one");
         await anotherSignsIn(context, person);
         const menu = await open(page);
         expect(await comeBack(page, "focus")).toEqual([]);
@@ -318,7 +324,7 @@ for (const kind of ["refused", "gateway", "forbidden", "cut", "all-gateway"] as 
 
     const unchanged = async () => {
       expect(await same(page)).toBe(true);
-      expect(page.url()).toBe(`${WEB}/`);
+      expect(page.url()).toBe(`${WEB}${at(COMPANY)}`);
       await expect(menu).toBeVisible();
       await expect(item).toBeFocused();
       await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
@@ -343,13 +349,16 @@ test("the application says itself that a page is gone, in the form the router re
 test("with no connection for a while, the page says so in the place of the names", async ({ page, context }) => {
   await signIn(page, "several");
   await context.setOffline(true);
-  const next = page.getByText("Aucun chantier pour le moment.");
-  const before = await next.boundingBox();
+  const [list, another] = [page.locator("main [data-kept-place]"), page.getByRole("link", { name: "Créer une autre entreprise" })];
+  const before = [await list.boundingBox(), await another.boundingBox()];
   await comeBack(page, "focus");
   await expect(page.getByText("La connexion manque. Cette page sera relue dès son retour.")).toBeVisible({ timeout: 10_000 });
-  expect(await next.boundingBox()).toEqual(before);
+  expect(await list.boundingBox()).toEqual(before[0]);
+  // Nothing says any more what the person was shown.
+  await expect(another).toHaveCount(0);
   await context.setOffline(false);
   await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(4);
+  expect([await list.boundingBox(), await another.boundingBox()]).toEqual(before);
 });
 
 for (const first of ["refused", "held"] as const) {
@@ -378,7 +387,7 @@ for (const first of ["refused", "held"] as const) {
     await expect.poll(() => replaced).toBeGreaterThan(1);
     const unchanged = async () => {
       expect(await same(page)).toBe(true);
-      expect(page.url()).toBe(`${WEB}/`);
+      expect(page.url()).toBe(`${WEB}${at(COMPANY)}`);
       await expect(menu).toBeVisible();
       await expect(item).toBeFocused();
       await expect(message).toHaveText("Vos autres appareils sont déconnectés.");
@@ -402,7 +411,7 @@ for (const [asker, on] of [
 ] as const) {
   test(`names read before the return are never shown, asked by ${asker} on ${on}`, async ({ page, context }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await signIn(page, "one");
+    await signIn(page, personOn(on));
     // Both pages that show names are in the document, one of them kept hidden.
     await visitCompanies(page);
     if (on === "/") await home(page);
@@ -456,7 +465,7 @@ for (const [asker, on] of [
 for (const on of ["/account/companies", "/"]) {
   test(`names whose layout comes first wait for their own read, on ${on}`, async ({ page, context }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await signIn(page, "one");
+    await signIn(page, personOn(on));
     await visitCompanies(page);
     if (on === "/") await home(page);
     await anotherSignsIn(context, "same-name");
@@ -467,7 +476,8 @@ for (const on of ["/account/companies", "/"]) {
     await watchNames(page);
     await answered;
     expect(await held(page, [...FIRST, SECOND])).toEqual([]);
-    await expect(menuCompany(page)).toHaveText(SECOND);
+    // From « / », the new person's company is opened, and its page is read in turn.
+    await expect(menuCompany(page)).toHaveText(SECOND, { timeout: 15_000 });
     await noneSeen(page);
   });
 }
@@ -482,7 +492,7 @@ for (const how of ["told by its event", "that nothing told"] as const) {
       await route.continue().catch(() => {});
     });
     await page.goto("/", { waitUntil: "commit" });
-    await expect(title(page)).toHaveText("Vue d'ensemble");
+    await expect(title(page)).toHaveText("Accueil");
     await watchNames(page);
     expect(await held(page)).toEqual([]);
     await anotherSignsIn(context, "same-name");
@@ -493,7 +503,7 @@ for (const how of ["told by its event", "that nothing told"] as const) {
   });
 }
 
-for (const [person, heading] of [["one", "Vue d'ensemble"], ["none", NO_COMPANY], [undefined, "Bienvenue"]] as const) {
+for (const [person, heading, path] of [["one", "Vue d'ensemble", at(COMPANY)], ["two-companies", "Accueil", "/"], ["none", NO_COMPANY, "/"], [undefined, "Bienvenue", "/"]] as const) {
   test(`a page is read once when it opens, and once for a return: ${person ?? "signed out"}`, async ({ page }) => {
     if (person) await signIn(page, person);
     const reads = await readsOf(page, () => "real");
@@ -504,7 +514,7 @@ for (const [person, heading] of [["one", "Vue d'ensemble"], ["none", NO_COMPANY]
       expect(reads).toHaveLength(count);
       await expect(title(page)).toHaveText(heading);
     };
-    await page.goto("/");
+    await page.goto(path);
     await settledAt(1);
     await comeBack(page, "focus");
     await settledAt(2);
@@ -520,6 +530,10 @@ test("a return is seen on the page of a person without a company, and after each
     await tab.close();
     await comeBack(page, "focus");
     if (person === "none") {
+      // On the former person's company, which says nothing of it; then on « / ».
+      await expect(title(page)).toHaveText("Cette page n'existe pas, ou vous n'y avez pas accès");
+      expect(await held(page)).toEqual([]);
+      await home(page);
       await expect(title(page)).toHaveText(NO_COMPANY);
       expect(await held(page)).toEqual([]);
     } else await expectCompany(page, person === "one" ? FIRST[0] : SECOND);
@@ -599,7 +613,7 @@ test("a return loses nothing of an account action under way for a person without
 for (const [kind, on] of [["refused", "/account/companies"], ["gateway", "/"], ["held", "/account/companies"], ["held", "/"]] as const) {
   test(`after signing out, the names leave even when the page read again does not come: ${kind}, on ${on}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await signIn(page, "one");
+    await signIn(page, personOn(on));
     await visitCompanies(page);
     if (on === "/") await home(page);
     let failing = true;
@@ -629,9 +643,53 @@ for (const [kind, on] of [["refused", "/account/companies"], ["gateway", "/"], [
   });
 }
 
+test("on `/`, a company's link keeps the focus through a return", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "two-companies");
+  const ways = page.getByRole("main").getByRole("listitem").getByRole("link");
+  await expect(ways).toHaveCount(2);
+  await ways.nth(1).focus();
+  const { open: release, opened } = gate();
+  await readsOf(page, () => opened.then(() => "real" as const));
+  await comeBack(page, "focus");
+  await expect(ways).toHaveCount(0);
+  release();
+  await expect(ways.nth(1)).toBeFocused();
+});
+
+for (const { size, viewport } of VIEWPORTS) {
+  for (const how of RETURNS) {
+    test(`on « / », ${how}, ${size}: the former names leave at once, nothing moves, and only the new person's company opens`, async ({ page, context }) => {
+      await page.setViewportSize(viewport);
+      await signIn(page, "two-companies");
+      const names = [...FIRST, "Kouadio BTP"];
+      await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
+      await mark(page);
+      await anotherSignsIn(context, "port");
+      expect(await held(page, names)).not.toEqual([]);
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      const before = await places(page);
+      expect(await comeBack(page, how, names)).toEqual([]);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      expect(await held(page, names)).toEqual([]);
+      expect(await places(page)).toEqual(before);
+      await expect(page).toHaveURL("/");
+      release();
+      await expect(page).toHaveURL(at(COMPANY, "port"));
+      await expectCompany(page, "Société du Port", { whole: true });
+      expect(await held(page, names)).toEqual([]);
+      expect(await same(page)).toBe(true);
+    });
+  }
+}
+
 test("a company's link keeps the focus through a return, and another person's list takes none", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, "two-companies");
+  await visitCompanies(page);
+  // The menu that was closed gives the focus back to its button, a moment later.
+  await expect(companyButton(page)).toBeFocused();
   const ways = page.getByRole("main").getByRole("listitem").getByRole("link");
   await expect(ways).toHaveCount(3);
   await ways.nth(2).focus();
@@ -720,7 +778,7 @@ test("the browser's own history restores a page that is already without the name
     const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, locale: "fr-FR", extraHTTPHeaders: fromEdge(test.info().testId) });
     const page = await context.newPage();
     // Chromium does not keep a `no-store` page of this kind: this test alone takes that header off the document.
-    await context.route(`${WEB}/`, async (route) => {
+    await context.route(`${WEB}${at(COMPANY)}`, async (route) => {
       if (!route.request().isNavigationRequest()) return route.fallback();
       const response = await route.fetch({ maxRedirects: 0 });
       await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "private, max-age=0" } });
