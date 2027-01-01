@@ -58,11 +58,12 @@ pnpm --filter @saas-btp/web run test
 scripts/ci/check-web-theme.sh
 pnpm --filter @saas-btp/web run build
 pnpm --filter @saas-btp/web exec playwright install --with-deps chromium
-pnpm --filter @saas-btp/web run test:e2e
+pnpm --filter @saas-btp/web exec playwright test --project=light <the files of the next section>
 ```
 
-- These are the commands of `.github/workflows/ci-web.yml`, which runs the screen tests in four parallel parts
+- `.github/workflows/ci-web.yml` runs these commands, but the last: it runs every screen test, in four parallel parts
   (`--shard`). Keep the two in step. A screen test imports `test` from `e2e/test.ts`, which gives its browser an address.
+- Never run the whole screen suite on a computer: the pull request's CI runs it, and its check `web-check` tells the result.
 - `typecheck` runs `next typegen` first: on a fresh checkout the route types do not exist yet.
 - `test` runs the unit tests, `tests/**` (Vitest): the theme's contrast and single source, the
   hard-coded colours, the server's configuration and clients, and the BFF's session store, cookie,
@@ -83,11 +84,14 @@ pnpm --filter @saas-btp/web run test:e2e
   The key pair is made by each run, never committed.
 - A test never strips or parses HTML with a regular expression, which CodeQL refuses: it reads the DOM
   (`textContent`, a Playwright locator).
-- `test:e2e` runs the screen tests, `e2e/**` (Playwright), against the built application: run
-  `build` first. It starts `next start` on port 3100, and a stub of the API and the identity host
+- The screen tests, `e2e/**` (Playwright), run against the built application: run
+  `build` first. Playwright starts `next start` on port 3100, and a stub of the API and the identity host
   (`e2e/stub-api.mjs`) on port 4010, the identity host under the name `localhost` so that it is
-  another site than the application's `127.0.0.1`, and writes a screenshot of each screen in light and
-  dark to `test-results/screens/`.
+  another site than the application's `127.0.0.1`, and the tests write a screenshot of each screen in each theme
+  they run in to `test-results/screens/`.
+- Every test runs in light; in dark, only those tagged `{ tag: "@dark" }`. Tag a test that checks or photographs what the
+  theme changes: a colour, a contrast, a focus indicator, the choice of the appearance. `ruleDefects` and `axeDefects` fail in
+  a test without the tag. A few journeys from end to end have it too; no other test needs it.
 - The stub's `person` (`e2e/stub-api.mjs`, PEOPLE) is who signs in next, with the companies the API lets
   them see; each session keeps its own. `e2e/company.spec.ts` shows the first page in each state: add there
   a state the page gains. The account's actions are in the account's menu, wherever the layout puts it: open it with
@@ -125,6 +129,31 @@ pnpm --filter @saas-btp/web run test:e2e
   ```
 
 - `scripts/ci/check-web-theme.sh` compares `apps/web` with the git index: stage your changes first.
+
+## Which screen tests to run before the pull request
+
+In light, the files of `e2e/` that the change reaches, and no others. After a correction, those that the correction reaches.
+
+1. The test files changed, and those that import a changed file of `e2e/`, `tests/support/` or `src/`, which this lists:
+   `pnpm --filter @saas-btp/web exec playwright test --project=light --only-changed=origin/main --list`. When
+   `e2e/checks.ts`, `e2e/rules.ts` or `e2e/stub-api.mjs` changed, keep the files whose tests use what changed in it.
+2. The files that open what the change draws or answers, which Playwright cannot know since the tests read the built application:
+
+   | Changed, or imported by a file that changed | Files of `e2e/` |
+   |---|---|
+   | A page, a layout or an address of `src/app/`, `src/lib/company-address.ts` | `addresses`, and the page's own file |
+   | The menu and the header: `src/components/menu-entries.ts`, `app-sidebar.tsx`, `company-place.tsx`, `site-header.tsx` | `menu`, `addresses` |
+   | `src/features/found-company/`: the founding, its routes | `founding`, `arrival`; its server, `bff` too |
+   | `src/features/found-company/`: the company's pages and its menu | `company`, `arrival`, `addresses`, `menu` |
+   | `src/features/access-platform/`, `src/server/bff/sign-*.ts`, `src/server/session/` | `sign-in`, `sign-out`, `company` |
+   | Names read again on a return: `fresh-names.tsx`, `guarded-read.ts`, `use-return.ts`, `kept-place.tsx`, `shown-*.tsx` | `tab-return` |
+   | `e2e/identity-pages/`, written by a test of `apps/api` | `identity-pages`, `hosts-alike` |
+   | `src/proxy.ts`, `src/server/browser-address.ts`, the rest of `src/server/bff/` | `bff`, `browser-address`, `sign-in-limit`, `sign-in` |
+
+3. Wider when the change is shared, `src/components/ui/`, `src/app/layout.tsx`, `globals.css`, the fonts, `next.config.ts` or a
+   dependency: also every test of the appearance, `--grep @dark`. When the theme's values changed, run these in both projects.
+
+Say in the pull request which files ran and why these. What is red on the pull request alone is corrected before the merge.
 
 ## Run
 

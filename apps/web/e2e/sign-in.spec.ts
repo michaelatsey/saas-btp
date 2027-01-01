@@ -100,7 +100,7 @@ test("a server that cannot start the sign-in is told apart from no connection", 
   await expect(status(page)).toHaveText("La connexion n'a pas pu commencer. Réessayez dans un instant.");
 });
 
-test("a sign-in round trip ends signed in, in the same tab, the cookies as ADR-ARCH-059 decides", async ({ page, context }) => {
+test("a sign-in round trip ends signed in, in the same tab, the cookies as ADR-ARCH-059 decides", { tag: "@dark" }, async ({ page, context }) => {
   const navigations: string[] = [];
   const loginCookies: Awaited<ReturnType<typeof cookie>>[] = [];
   page.on("request", (request) => request.isNavigationRequest() && navigations.push(request.url().split("?")[0]));
@@ -285,7 +285,7 @@ const sizes = [
 ];
 
 for (const { name, open, primary, size, suffix, viewport } of screens.flatMap((screen) => sizes.map((at) => ({ ...screen, ...at })))) {
-  test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
+  test(`the screen ${name} meets the rules, ${size}`, { tag: "@dark" }, async ({ page, context }, testInfo) => {
     await page.setViewportSize(viewport);
     await fetch(`${STUB}/__stub/state`, { method: "POST", body: JSON.stringify({ available: true }) });
     await open(page, context);

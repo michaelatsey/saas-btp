@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
-// The screens at 390px wide, in light and dark (design/field-interface-rules.md), against the built
+// The screens at 390px wide (design/field-interface-rules.md), every test in light, and in dark those tagged `@dark`:
+// what the theme changes, and a few journeys from end to end. Against the built
 // application served by `next start` (run `pnpm build` first) and a stub of the API and the identity
 // host (e2e/stub-api.mjs). One worker: the tests set the stub's state in turn.
 const WEB_PORT = 3100;
@@ -45,7 +46,7 @@ export default defineConfig({
   },
   projects: [
     { name: "light", use: { colorScheme: "light" } },
-    { name: "dark", use: { colorScheme: "dark" } },
+    { name: "dark", grep: /@dark/, use: { colorScheme: "dark" } },
   ],
   webServer: [
     {

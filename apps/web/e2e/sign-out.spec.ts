@@ -49,7 +49,7 @@ async function otherDevice(browser: Browser) {
   return { context, page };
 }
 
-test("signing out shows the person signed out, and the former cookie reaches no session", async ({ page, context, browser }) => {
+test("signing out shows the person signed out, and the former cookie reaches no session", { tag: "@dark" }, async ({ page, context, browser }) => {
   const other = await otherDevice(browser);
   await signIn(page);
   const former = (await sessionCookie(context))!;
@@ -283,7 +283,7 @@ const sizes = [
 ];
 
 for (const { name, open, size, suffix, viewport } of screens.flatMap((screen) => sizes.map((at) => ({ ...screen, ...at })))) {
-  test(`the screen ${name} meets the rules, ${size}`, async ({ page, context }, testInfo) => {
+  test(`the screen ${name} meets the rules, ${size}`, { tag: "@dark" }, async ({ page, context }, testInfo) => {
     await page.setViewportSize(viewport);
     await signIn(page);
     await expect(apiStatus(page, "available")).toBeAttached();

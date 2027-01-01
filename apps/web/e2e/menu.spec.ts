@@ -103,7 +103,7 @@ for (const { size, viewport } of VIEWPORTS) {
       // Whole there, where the menu ends them by an ellipsis.
       { name: "long-name-whole", person: "long-name", path: COMPANIES, unfolded: false },
     ]) {
-      test(`the screen ${name} meets the rules, the menu closed and open`, async ({ page }, testInfo) => {
+      test(`the screen ${name} meets the rules, the menu closed and open`, { tag: "@dark" }, async ({ page }, testInfo) => {
         await signIn(page, person);
         await page.goto(path);
         await expect(title(page)).toHaveText(entry(path).label);
@@ -125,7 +125,7 @@ for (const { size, viewport } of VIEWPORTS) {
       });
     }
 
-    test("while the companies are read, and when they cannot be, the menu is there without a name", async ({ page }, testInfo) => {
+    test("while the companies are read, and when they cannot be, the menu is there without a name", { tag: "@dark" }, async ({ page }, testInfo) => {
       await signIn(page);
       await setStub({ delayMs: 4000 });
       const reading = 'main[data-sign-in-state="signed-in"] [data-columns] .animate-spin:not([hidden] *)';
@@ -206,7 +206,7 @@ for (const { size, viewport } of VIEWPORTS) {
       await expect(title(page)).toHaveText("Chantiers");
     });
 
-    test("the company's place opens « Mes entreprises » by the keyboard, and its menu meets the rules", async ({ page }, testInfo) => {
+    test("the company's place opens « Mes entreprises » by the keyboard, and its menu meets the rules", { tag: "@dark" }, async ({ page }, testInfo) => {
       await signIn(page);
       await openMenu(page);
       await expect(companyInitials(page)).toHaveText("ET");
@@ -288,7 +288,7 @@ for (const { size, viewport } of VIEWPORTS) {
       expect(await held(page)).toEqual([]);
     });
 
-    test("the menu is announced, and works by the keyboard", async ({ page }) => {
+    test("the menu is announced, and works by the keyboard", { tag: "@dark" }, async ({ page }) => {
       await signIn(page);
       await page.goto(at(COMPANY));
       await page.waitForLoadState("networkidle");
@@ -451,7 +451,7 @@ test("the phone's menu is closed by a choice, by Escape and by a press outside i
   await expect(title(page)).toHaveText("Chantiers");
 });
 
-test("choosing the appearance on a phone applies it, and closes the menu", async ({ page }, testInfo) => {
+test("choosing the appearance on a phone applies it, and closes the menu", { tag: "@dark" }, async ({ page }, testInfo) => {
   await signIn(page);
   const [label, wanted] = testInfo.project.name === "light" ? ["Sombre", "dark"] : ["Clair", "light"];
   await (await openAccount(page)).getByRole("menuitemradio", { name: label }).click();
@@ -473,7 +473,7 @@ test("the phone's menu, open when the window becomes wide, leaves the page free"
   await expect(title(page)).toHaveText("Chantiers");
 });
 
-test("the layout has the measures of shadcn/ui's dashboard-01", async ({ page }) => {
+test("the layout has the measures of shadcn/ui's dashboard-01", { tag: "@dark" }, async ({ page }) => {
   const box = async (selector: string) => (await page.locator(selector).filter({ visible: true }).first().boundingBox())!;
   await page.setViewportSize({ width: 1920, height: 800 });
   await signIn(page);
@@ -540,7 +540,7 @@ test("the layout has the measures of shadcn/ui's dashboard-01", async ({ page })
   await expect(nav(page)).toHaveCount(0);
 });
 
-test("« Nouveau chantier » keeps its words where they fit beside the whole title, and its name everywhere", async ({ page }, testInfo) => {
+test("« Nouveau chantier » keeps its words where they fit beside the whole title, and its name everywhere", { tag: "@dark" }, async ({ page }, testInfo) => {
   await signIn(page);
   const create = page.getByRole("banner").getByRole("link", { name: "Nouveau chantier", exact: true });
   for (const [width, words] of [[390, true], [368, true], [360, false], [320, false]] as const) {
@@ -574,7 +574,7 @@ test.describe("folded to its icons", () => {
     ["not-ready", "one", at(CONSTATS), "Sécurité"],
     ["last-of-a-group", "several", at(DOCUMENTS, "several"), "Documents"],
   ]) {
-    test(`it meets the rules, cuts no text and shows where the person is: ${name}`, async ({ page }, testInfo) => {
+    test(`it meets the rules, cuts no text and shows where the person is: ${name}`, { tag: "@dark" }, async ({ page }, testInfo) => {
       await signIn(page, person);
       await page.goto(path);
       await page.waitForLoadState("networkidle");
@@ -605,7 +605,7 @@ test.describe("folded to its icons", () => {
     });
   }
 
-  test("each icon says its name, under the mouse and by the keyboard", async ({ page }, testInfo) => {
+  test("each icon says its name, under the mouse and by the keyboard", { tag: "@dark" }, async ({ page }, testInfo) => {
     await signIn(page);
     await foldMenu(page);
     for (const label of ICONS) {
@@ -632,7 +632,7 @@ test.describe("folded to its icons", () => {
     }
   });
 
-  test("the company's place opens « Mes entreprises »", async ({ page }, testInfo) => {
+  test("the company's place opens « Mes entreprises »", { tag: "@dark" }, async ({ page }, testInfo) => {
     await signIn(page);
     await foldMenu(page);
     const menu = await openCompany(page);
@@ -667,7 +667,7 @@ test.describe("folded to its icons", () => {
     await expect(link(page, "Documents")).toBeVisible();
   });
 
-  test("it works by the keyboard: the shortcut, an entry, the account's menu", async ({ page }, testInfo) => {
+  test("it works by the keyboard: the shortcut, an entry, the account's menu", { tag: "@dark" }, async ({ page }, testInfo) => {
     await signIn(page);
     const state = (value: string) => expect(page.locator(`[data-slot="sidebar"][data-state="${value}"]`)).toHaveCount(1);
     await page.keyboard.press("Control+b");
@@ -708,7 +708,7 @@ test.describe("folded to its icons", () => {
   });
 });
 
-test("the appearance is chosen in the account's menu, and kept on the device without a cookie", async ({ page, context }, testInfo) => {
+test("the appearance is chosen in the account's menu, and kept on the device without a cookie", { tag: "@dark" }, async ({ page, context }, testInfo) => {
   await page.setViewportSize(DESKTOP);
   await signIn(page);
   const cookies = async () => (await context.cookies()).map(({ name }) => name).sort();
