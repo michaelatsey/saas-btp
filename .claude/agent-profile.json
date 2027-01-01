@@ -62,6 +62,9 @@
       "Twilio", "Turnstile", "Coolify", "Cloudflare", "Docker", "Doppler"
     ]
   },
+  "technologies": [
+    { "name": "nextjs", "root": "apps/web", "paths": ["apps/web/**"], "measure": "node apps/web/scripts/measure.mjs" }
+  ],
   "sensitive_areas": [
     { "paths": ["apps/api/src/hosts/**", "apps/api/src/modules/Identity/SaasBtp.*/**"], "stake": "who can sign in, as whom, and for how long" },
     { "paths": ["apps/api/src/modules/Access/SaasBtp.*/**", "apps/api/src/modules/Site/SaasBtp.*/**", "apps/api/database/SaasBtp.Migrations/Scripts/**", "infra/supabase/**"], "stake": "which company's data a person can read or change" },
