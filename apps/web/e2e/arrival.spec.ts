@@ -404,7 +404,7 @@ test("BP001_AC_03_a_person_with_a_company_founds_a_second_one_from_their_compani
   expect(second).not.toBe(`/companies/${first}`);
   await page.waitForLoadState("networkidle");
   await push(page, COMPANIES);
-  await expect(ways(page)).toHaveText(["Kouadio BTP", "Yao Bâtiment"]);
+  await expect(ways(page)).toHaveText(["Kouadio BTPEspace de travail : Kouadio BTP", "Yao BâtimentEspace de travail : Yao Bâtiment"]);
   for (const [place, address] of [[1, second], [0, `/companies/${first}`]] as const) {
     await ways(page).nth(place).click();
     await expect(page).toHaveURL(address);
@@ -515,7 +515,7 @@ async function sharedThenChanged(page: Page, context: BrowserContext) {
   await signInNext(page);
   // « / » would open the only company of the second person by itself: their list is where both can choose.
   await page.goto(COMPANIES);
-  await expect(ways(page)).toHaveText(["Entreprise de test", "Yao Bâtiment"]);
+  await expect(ways(page)).toHaveText(["Entreprise de testEspace de travail : Chantier Nord", "Yao BâtimentEspace de travail : Yao Bâtiment"]);
   await page.waitForLoadState("networkidle");
   await setFounding({ person: "none" });
   const change = async () => {

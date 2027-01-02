@@ -189,7 +189,7 @@ for (const { size, viewport } of VIEWPORTS) {
           await expect(main.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(1);
         }
         // Nothing there to press that would do nothing.
-        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(one.path === COMPANIES ? [NAMES[0], "Créer une autre entreprise"] : []);
+        await expect(content(page).getByRole("button").or(content(page).getByRole("link"))).toHaveText(one.path === COMPANIES ? [NAMES.join(""), "Créer une autre entreprise"] : []);
         // The first thing to do is on the overview only, and leads to an entry's page.
         await expect(main.getByRole("banner").getByRole("link")).toHaveText(one.path === COMPANY ? [menu.create.label] : []);
         expect(await page.locator("body").innerText()).not.toMatch(/espace/i);
