@@ -158,12 +158,19 @@ Say in the pull request which files ran and why these. What is red on the pull r
 ## Run
 
 ```bash
-cp apps/web/.env.example apps/web/.env.local
-pnpm --filter @saas-btp/web run dev
+pnpm --filter @saas-btp/web run preview [person] [--dev]
 ```
 
+- This command is the way to see a page signed in on a computer. It builds the application, starts it with the screen
+  tests' stub and what stands for the reverse proxy, and says the address to open. « Se connecter » signs in `person`, one of
+  the stub's (`e2e/stub-api.mjs`, PEOPLE): without one, a person with three companies; an unknown name lists them all.
+  Ctrl+C stops everything. `--dev` serves it with `next dev`: a change in the code is seen at once.
+- It listens on 127.0.0.1 only, on the ports 3210, 3211 and 4020, and builds into `.next-preview`, never `.next`
+  (`next.config.ts`, `WEB_PREVIEW`): it runs beside the screen tests, in the same clone too.
+- It is `scripts/preview.mjs`; what it and `playwright.config.ts` both give to the application and the stub is in
+  `scripts/local-hosts.mjs` only. It opens no `.env` file (`scripts/hide-env-files.mjs`), and is not in the image.
 - The server reads `API_BASE_URL`, `IDENTITY_BASE_URL` and `SESSION_DATABASE_PATH`
-  (`src/server/config.ts`) where it runs: `.env.local` locally, the deployment's environment in
+  (`src/server/config.ts`) where it runs: from the command above, or the deployment's environment in
   staging and production. `SESSION_DATABASE_PATH` is the absolute path of the BFF's SQLite session
   file (ADR-ARCH-064), its directory created at first use; `.env.example` gives a local one. None is
   a secret. A server started without one logs the variable and answers every request with a 500.
@@ -411,7 +418,7 @@ CSRF header and forwarding are ADR-ARCH-064's.
 - `next.config.ts` turns off `agentRules` and `experimental.agentUpgrade`, so `next dev` writes no
   `AGENTS.md` here: the repository's root `AGENTS.md` holds the reviewer's instructions
   (ADR-ORG-004 section 1).
-- While changing a screen, run `next dev` ("Run"), open the page in a browser, and read `get_errors` and
+- While changing a screen, run `preview --dev` ("Run"), open the page in a browser, and read `get_errors` and
   `get_compilation_issues` through the `next-devtools` MCP server (`.mcp.json`). Check first with
   `get_project_metadata` that the server found is this clone's. It reports no type error; the commands
   of "Build and test" remain the proof.

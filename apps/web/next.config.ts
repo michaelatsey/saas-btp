@@ -26,6 +26,10 @@ const nextConfig: NextConfig = {
     { source: "/companies/:companyId/safety", destination: "/companies/:companyId/safety/constats", permanent: false },
     { source: "/companies/:companyId/settings", destination: "/companies/:companyId/settings/information", permanent: false },
   ],
+  // The command that opens the application on a computer (scripts/preview.mjs) alone sets WEB_PREVIEW: it builds apart, so
+  // that the build that the screen tests serve stays whole while it runs. Next.js writes the types of a build directory
+  // into a tsconfig.json, but not into one that extends another.
+  ...(process.env.WEB_PREVIEW === "1" && { distDir: ".next-preview", typescript: { tsconfigPath: "tsconfig.preview.json" } }),
   // The client packages export TypeScript source; Turbopack transpiles workspace packages by itself,
   // so no `transpilePackages` (Next.js docs, transpilePackages).
   turbopack: {
