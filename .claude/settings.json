@@ -38,7 +38,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "\"${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}\"/cache/atseandco-agents/agent-delivery/1.33.1/hooks/run-record.sh statusline",
+    "command": "\"${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}\"/cache/atseandco-agents/agent-delivery/1.34.0/hooks/run-record.sh statusline",
     "refreshInterval": 30
   },
   "extraKnownMarketplaces": {
@@ -46,7 +46,7 @@
       "source": {
         "source": "github",
         "repo": "atseandco/agent-delivery",
-        "ref": "bc39eb7560c5c3e3251d98f31435b8e8bfe4b23b"
+        "ref": "91da7f1e704d76cab461e5ae89b446adb058cc1d"
       }
     }
   },
