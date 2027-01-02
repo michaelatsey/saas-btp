@@ -23,7 +23,8 @@
 // Every reference and company is forgotten when a test sets the state. GET /__stub/foundings lists the bodies it received, and
 // GET /__stub/secrets what no answer nor log of the application may hold: every token and code issued, and
 // each person's account identifier.
-// Started by playwright.config.ts; never part of the application.
+// GET /__stub/people gives `person` and the names of PEOPLE, for the command that opens the application on a computer.
+// Started by playwright.config.ts and scripts/preview.mjs; never part of the application.
 import { createServer } from "node:http";
 
 import { createFakeFoundingReferences } from "../tests/support/fake-founding-references.mjs";
@@ -310,6 +311,10 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && req.url === "/__stub/foundings") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(foundings));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/__stub/people") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ person, people: Object.keys(PEOPLE) }));
     return;
   }
   if (req.method === "GET" && req.url === "/__stub/secrets") {

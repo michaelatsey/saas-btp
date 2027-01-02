@@ -1096,11 +1096,11 @@ test("the companies of the account come before any form, with the way in, and on
 });
 
 test("the founding page answers without any setting, and the server knows none for it", async () => {
-  // Nothing in playwright.config.ts opens it, and a request that skips the proxy meets the same page.
+  // Nothing that the tests' server is given (playwright.config.ts, scripts/local-hosts.mjs) opens it, and a request that skips the proxy meets the same page.
   for (const headers of [{}, skipProxy()]) expect((await send({ path: PATH, headers })).status).toBe(200);
   const sources = readdirSync("src", { recursive: true, withFileTypes: true }).filter((file) => file.isFile());
   expect(sources.length).toBeGreaterThan(100);
-  const naming = [...sources.map((file) => join(file.parentPath, file.name)), ".env.example", "playwright.config.ts"].filter((file) => readFileSync(file, "utf8").includes(["FOUNDING", "PAGE", "OPEN"].join("_")));
+  const naming = [...sources.map((file) => join(file.parentPath, file.name)), ".env.example", "playwright.config.ts", "scripts/local-hosts.mjs"].filter((file) => readFileSync(file, "utf8").includes(["FOUNDING", "PAGE", "OPEN"].join("_")));
   expect(naming).toEqual([]);
 });
 

@@ -25,6 +25,8 @@ COPY apps/web/package.json apps/web/
 COPY packages/api-client/package.json packages/api-client/
 COPY packages/identity-client/package.json packages/identity-client/
 RUN pnpm install --prod --frozen-lockfile --filter "@saas-btp/web..."
+# This manifest is the final image's: the command that opens the application on a computer is not in it.
+RUN cd apps/web && npm pkg delete scripts.preview
 
 # Built on the stage above rather than beside it: pnpm checks every lockfile entry against the
 # registry on an install, and two at once would double those requests.
