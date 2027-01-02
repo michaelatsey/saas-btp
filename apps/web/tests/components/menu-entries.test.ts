@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EntryPage, entryMetadata } from "../../src/components/entry-page";
-import { companyForMenu, entriesOf, entryAt, isFold, MENU, menuAt, needsCompany, type EntryState, shownMenu } from "../../src/components/menu-entries";
+import { companyDestination, companyForMenu, entriesOf, entryAt, isFold, MENU, menuAt, needsCompany, type EntryState, shownMenu } from "../../src/components/menu-entries";
 import { shownMenuAt } from "../../src/components/shown-menu";
 import { AppSidebar } from "../../src/components/app-sidebar";
 import { FixedCompany } from "../../src/components/for-company";
@@ -160,4 +160,35 @@ it("gives each address its menu, and its way back", () => {
   for (const path of [`${C}/safety/constats`, `${C}/corrective-actions`, `${C}/corrective-actions/1`]) expect(menuAt(path), path).toEqual({ menu: "safety", back: C });
   for (const path of ["/companies/new", "/sign-in", "/sign-in/complete"]) expect(menuAt(path), path).toEqual({ menu: "none" });
   for (const path of ["/", "/inbox", "/tasks", C, `${C}/sites`, `${C}/sites/new`, `${C}/site-follow-up/journal`, `${C}/safety-of-words`, "/accounts"]) expect(menuAt(path), path).toEqual({ menu: "main" });
+});
+
+describe("where a change of company leads (ADR-ARCH-098 section 4)", () => {
+  const C = `/companies/${ID}`;
+  it.each([
+    ["the overview", C, ""],
+    ["a list", `${C}/sites`, "/sites"],
+    ["a page of a module", `${C}/safety/audits`, "/safety/audits"],
+    ["a page of a module whose address is not under it", `${C}/corrective-actions`, "/corrective-actions"],
+    ["a page of « Réglages »", `${C}/settings/members`, "/settings/members"],
+    ["an object", `${C}/sites/${companyOf("port")}`, "/sites"],
+    ["a form", `${C}/sites/new`, "/sites"],
+    ["an object of a module", `${C}/safety/constats/${companyOf("port")}/edit`, "/safety/constats"],
+    ["words that begin as an entry's", `${C}/sites-of-others`, ""],
+    ["an entrance without a page", `${C}/safety`, ""],
+    ["an address of no page", `${C}/unknown/part`, ""],
+    ["a list with its filters", `${C}/sites?state=open&page=3#row`, "/sites"],
+    ["a malformed company", "/companies/x/sites", "/sites"],
+    ["the founding page", "/companies/new", ""],
+    ...["/", "/inbox", "/tasks", "/inbox?from=me", ...["profile", "security", "devices", "preferences", "notifications", "companies"].map((page) => `/account/${page}`)].map((path) => [path, path, ""]),
+  ])("%s", (_name, path, end) => {
+    expect(companyDestination(path, OTHER)).toBe(`/companies/${OTHER}${end}`);
+  });
+
+  it("never leads to a page that the menu hides", () => {
+    const entry = entryAt(`${COMPANY}/documents`)!;
+    const before = entry.state;
+    entry.state = "hidden";
+    expect(companyDestination(`${C}/documents`, OTHER)).toBe(`/companies/${OTHER}`);
+    entry.state = before;
+  });
 });

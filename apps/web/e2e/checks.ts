@@ -78,9 +78,9 @@ export const push = (page: Page, path: string) =>
 /** The company's name in the menu: on a phone, once the menu is open. */
 export const menuCompany = (page: Page) => page.locator("[data-side-menu] [data-menu-company]");
 
-/** The company's place in the menu a person sees, which opens « Mes entreprises », and the initials in its square. */
+/** The company's place in the menu a person sees, which opens their companies, and the initials in its square. */
 export const companyButton = (page: Page) => page.locator(`[data-side-menu] [data-company-place]${IN_PLACE}`).filter({ visible: true });
-export const companyInitials = (page: Page) => page.locator("[data-side-menu] [data-company-initials]");
+export const companyInitials = (page: Page) => page.locator("[data-side-menu] [data-company-place] [data-company-initials]");
 
 /** Opens the product's menu on a phone, where it is closed; gives the menu a person sees. */
 export async function openMenu(page: Page) {
@@ -127,9 +127,12 @@ export async function openAccount(page: Page) {
   return menu;
 }
 
-/** Opens the menu of the company's place, once the page answers. */
+/** What the company's place opens, and not one that is closing. */
+export const companyPanel = (page: Page) => page.locator("[data-company-panel][data-open]");
+
+/** Opens the panel of the company's place, once the page answers. */
 export async function openCompany(page: Page) {
-  const menu = page.locator('[role="menu"][data-open]');
+  const menu = companyPanel(page);
   await expect(async () => {
     if (!(await menu.isVisible())) {
       if (!(await companyButton(page).isVisible())) await openMenu(page);

@@ -9,6 +9,7 @@ import { KeptPlace } from "@/components/kept-place";
 import { ShownText } from "@/components/shown-text";
 import { StatusBadge } from "@/components/status-badge";
 import { addressOf, COMPANY } from "@/lib/company-address";
+import { apartOf, type CompanyLabel } from "@/lib/company-label";
 import type { Workspace } from "@/server/data/found-company";
 
 import { FoundAnother } from "./found-another";
@@ -41,37 +42,56 @@ function useKeptFocus(ids: string[] | undefined) {
   return { list, keep: (id: string) => () => void (focused.current = id) };
 }
 
-type ListParts = { workspaces?: Workspace[]; several: boolean; linked?: boolean };
+type ListParts = { workspaces?: Workspace[]; companies?: CompanyLabel[]; several: boolean; linked?: boolean };
 
 /** The word « espace » is for telling several apart: a person who has one reads the names alone. `linked`: each name opens its company. */
-function List({ workspaces, several, linked = false }: ListParts) {
+function List({ workspaces, companies, several, linked = false }: ListParts) {
   const { list, keep } = useKeptFocus(workspaces?.map(({ id }) => id));
   return (
     <KeptPlace className="max-w-xl" waiting={<Waiting />}>
       {workspaces && (
         <ul ref={list} className="divide-y divide-divider border-y border-divider">
-          {workspaces.map(({ id, organizationId, name, company }) => (
-            <li key={id} className="py-4 wrap-anywhere">
-              <p className="font-semibold">
+          {workspaces.map(({ id, organizationId, name, company }) => {
+            const label = companies?.find((one) => one.id === organizationId);
+            // The workspace's name has a line of its own, or is the one shown.
+            const apart = label && (label.mark === undefined ? undefined : apartOf({ ...label, workspace: undefined }));
+            // A company that could not be read has the same name on each of its lines, its first workspace's.
+            const shown = company ?? label?.name ?? name;
+            const showsWorkspace = name !== shown || label?.workspace !== undefined || (several && company !== undefined);
+            // All of it is in the link, so that two links never sound the same.
+            const lines = (
+              <>
+                <span className={`block font-semibold ${linked ? "underline underline-offset-4" : ""}`}>
+                  <ShownText>{shown}</ShownText>
+                </span>
+                {apart && (
+                  <span className="block">
+                    <ShownText>{apart}</ShownText>
+                  </span>
+                )}
+                {showsWorkspace && (
+                  <span className="block max-w-[50ch]">
+                    <ShownText>{several ? `Espace de travail : ${name}` : name}</ShownText>
+                  </span>
+                )}
+              </>
+            );
+            return (
+              <li key={id} className="py-4 wrap-anywhere">
                 {linked ? (
                   <Link
                     href={addressOf(COMPANY, organizationId)}
                     onFocus={keep(id)}
-                    className="-my-1 inline-block max-w-full rounded-sm py-1 underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="-my-1 inline-block max-w-full rounded-sm py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <ShownText>{company ?? name}</ShownText>
+                    {lines}
                   </Link>
                 ) : (
-                  <ShownText>{company ?? name}</ShownText>
+                  lines
                 )}
-              </p>
-              {company !== undefined && (several || company !== name) && (
-                <p>
-                  <ShownText>{several ? `Espace de travail : ${name}` : name}</ShownText>
-                </p>
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </KeptPlace>
@@ -83,15 +103,15 @@ function List({ workspaces, several, linked = false }: ListParts) {
  * a read made since they arrived here decides: Next.js keeps a former `/`, which may have known one company less.
  */
 export function HomeContent() {
-  const { workspaces, companies, shown } = useWorkspaces("/");
+  const { companies, shown } = useWorkspaces("/");
   const router = useRouter();
-  const only = companies?.length === 1 ? companies[0] : undefined;
+  const only = companies?.length === 1 ? companies[0].id : undefined;
   useEffect(() => {
     if (only) router.replace(addressOf(COMPANY, only));
   }, [only, router]);
 
   const choice = only ? undefined : companies;
-  const { list, keep } = useKeptFocus(choice);
+  const { list, keep } = useKeptFocus(choice?.map(({ id }) => id));
   return (
     <>
       <KeptPlace
@@ -105,14 +125,11 @@ export function HomeContent() {
       >
         {choice && (
           <ul ref={list} className="flex flex-col gap-2">
-            {choice.map((id) => {
-              const { company, name } = workspaces!.find(({ organizationId }) => organizationId === id)!;
-              return (
-                <li key={id}>
-                  <OpenCompany companyId={id} name={company ?? name} onFocus={keep(id)} />
-                </li>
-              );
-            })}
+            {choice.map((label) => (
+              <li key={label.id}>
+                <OpenCompany companyId={label.id} label={label} onFocus={keep(label.id)} />
+              </li>
+            ))}
           </ul>
         )}
       </KeptPlace>
@@ -126,10 +143,10 @@ export function HomeContent() {
  * own read; their names are the layout's, as everywhere. Said when the person has others, to tell which these are.
  */
 export function CompanyContent({ companyId, workspaces: own }: { companyId: string; workspaces: string[] }) {
-  const { several, workspaces } = useWorkspaces(addressOf(COMPANY, companyId));
+  const { several, workspaces, companies } = useWorkspaces(addressOf(COMPANY, companyId));
   return (
     <>
-      {several && <List several workspaces={workspaces?.filter(({ id }) => own.includes(id))} />}
+      {several && <List several companies={companies} workspaces={workspaces?.filter(({ id }) => own.includes(id))} />}
       <NoSite />
     </>
   );
@@ -147,10 +164,10 @@ export function NoSite() {
 
 /** « Mes entreprises »: every company and workspace the person can enter, then the choice to found another. */
 export function CompaniesContent({ path }: { path: string }) {
-  const { several, workspaces, shown } = useWorkspaces(path);
+  const { several, workspaces, companies, shown } = useWorkspaces(path);
   return (
     <>
-      <List several={several} workspaces={workspaces} linked />
+      <List several={several} companies={companies} workspaces={workspaces} linked />
       <FoundAnother shown={shown} />
     </>
   );

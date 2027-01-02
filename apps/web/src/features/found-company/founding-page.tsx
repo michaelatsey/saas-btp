@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { StatusMessage } from "@/components/status-message";
 import { Button } from "@/components/ui/button";
 import { addressOf, COMPANY } from "@/lib/company-address";
+import { apartOf, labelsOf } from "@/lib/company-label";
 import { measureName, sameName } from "@/lib/declared-name";
 import { PRODUCT_NAME } from "@/lib/product";
 
@@ -53,7 +54,9 @@ const NO_ERRORS: NameErrors = {};
 function told(opening: Extract<Opening, { kind: "form" | "companies" }>, earlier: Settled | undefined): Shown {
   if (opening.kind !== "companies" || !earlier) return opening;
   const company = opening.companies.find(({ id }) => id.toLowerCase() === earlier.id.toLowerCase());
-  return company ? { ...opening, kind: "earlier", company: company.name, notFounded: earlier.notFounded } : opening;
+  if (!company) return opening;
+  const label = labelsOf(opening.companies).find(({ id }) => id === company.id)!;
+  return { ...opening, kind: "earlier", company: [label.name, apartOf(label)].filter(Boolean).join(" · "), notFounded: earlier.notFounded };
 }
 
 type Parts = {
@@ -360,9 +363,9 @@ function Companies({ companies, onAnother, children }: CompaniesProps & { childr
       <PageTitle step="Entreprise">{companies.length === 1 ? "Vous avez déjà une entreprise sur Rocelis." : "Vous avez déjà des entreprises sur Rocelis."}</PageTitle>
       {children}
       <ul className="flex flex-col gap-2">
-        {companies.map(({ id, name }) => (
-          <li key={id}>
-            <OpenCompany companyId={id} name={name} main={companies.length === 1} prefetch={false} />
+        {labelsOf(companies).map((label) => (
+          <li key={label.id}>
+            <OpenCompany companyId={label.id} label={label} main={companies.length === 1} prefetch={false} />
           </li>
         ))}
       </ul>

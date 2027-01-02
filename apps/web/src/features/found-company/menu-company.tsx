@@ -1,44 +1,47 @@
 "use client";
 
-import { COMPANIES, CompanySquare } from "@/components/company-place";
-import { useShownCompany } from "@/components/for-company";
-import { useIsFresh, useReadAgain } from "@/components/fresh-names";
+import { COMPANIES, CompanySquare, PlaceText } from "@/components/company-place";
+import { useReadAgain } from "@/components/fresh-names";
 import { KeptPlace } from "@/components/kept-place";
+import { useSidebar } from "@/components/ui/sidebar";
+import { apartOf, type CompanyLabel, type NamedCompany } from "@/lib/company-label";
 import { initialsOf } from "@/lib/initials";
-import type { Workspace } from "@/server/data/found-company";
+
+type Parts = { company: NamedCompany & { label: CompanyLabel; workspaces: string[] }; fresh: boolean };
+
+/** What a screen reader hears of the button when the menu, folded to its icons, hides its words. */
+function FoldedName({ children }: { children: string }) {
+  const { state, isMobile } = useSidebar();
+  return state === "collapsed" && !isMobile && <span className="sr-only">{children}</span>;
+}
 
 /**
- * The one company of the person: its initials and its name, and the workspace's when it differs, for as long as they may
- * be shown. One line each, as shadcn/ui draws them: « Mes entreprises » has the whole names. Not on a page of another company
- * of theirs, which the entries under it lead to.
+ * The company that the person is in: its initials and its name, for as long as they may be shown, and under it what tells
+ * it from another of theirs, or else the name of its one workspace when it differs.
  */
-export function MenuCompany({ workspace: { organizationId, name, company }, number }: { workspace: Workspace; number: number }) {
-  const fresh = useIsFresh(number);
+export function MenuCompany({ company: { label, name, workspaces }, fresh }: Parts) {
   const { unreachable } = useReadAgain();
-  const shown = useShownCompany();
-  if (shown !== undefined && shown !== organizationId) return <MenuCompanies />;
-  const initials = fresh ? initialsOf(company ?? name) : undefined;
+  const initials = fresh ? initialsOf(name) : undefined;
+  const [workspace, ...others] = workspaces;
+  const under = apartOf(label) ?? (others.length === 0 && workspace !== name ? workspace : undefined);
   return (
     <>
       <CompanySquare label="Entreprise">{initials && <span data-company-initials="">{initials}</span>}</CompanySquare>
-      <KeptPlace className="min-w-0 flex-1 text-left text-sm leading-tight" waiting={unreachable && <p>La connexion manque.</p>}>
-        {fresh && (
-          <div data-menu-company="">
-            <p className="truncate font-medium">{company ?? name}</p>
-            {company !== undefined && company !== name && <p className="truncate text-xs">{name}</p>}
-          </div>
-        )}
+      <KeptPlace className="min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden" waiting={unreachable && <p>La connexion manque.</p>}>
+        {fresh && <PlaceText name={name} under={under} />}
       </KeptPlace>
+      {fresh && <FoldedName>{[name, under].filter(Boolean).join(" ")}</FoldedName>}
     </>
   );
 }
 
-/** Several companies, none chosen for the person, or nothing known of them yet. */
+/** Several companies and none of them entered, or nothing known of them yet. */
 export function MenuCompanies() {
   return (
     <>
       <CompanySquare />
-      <span className="truncate font-medium">{COMPANIES.label}</span>
+      <span className="truncate font-medium group-data-[collapsible=icon]:hidden">{COMPANIES.label}</span>
+      <FoldedName>{COMPANIES.label}</FoldedName>
     </>
   );
 }

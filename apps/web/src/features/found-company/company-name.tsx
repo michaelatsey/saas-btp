@@ -1,23 +1,16 @@
-import { Suspense } from "react";
-
 import { readWorkspacesForPage } from "@/server/data/found-company";
 
+import { CompanyInHeader } from "./company-in-header";
 import { CompanyMenu } from "./company-menu";
-import { MenuCompanies, MenuCompany } from "./menu-company";
 
-async function Name() {
-  const { workspaces, number } = await readWorkspacesForPage();
-  // Several: changing from one to another comes later, and none is chosen for the person.
-  return Array.isArray(workspaces) && workspaces.length === 1 ? <MenuCompany workspace={workspaces[0]} number={number} /> : <MenuCompanies />;
+// Neither is awaited: the frame is there first, and the names come with the read, which is one for the whole page.
+
+/** The company's place, under the product's name. */
+export function CompanyName() {
+  return <CompanyMenu read={readWorkspacesForPage()} />;
 }
 
-/** The company's place, under the product's name; no name is there until it is read. */
-export function CompanyName() {
-  return (
-    <CompanyMenu>
-      <Suspense fallback={<MenuCompanies />}>
-        <Name />
-      </Suspense>
-    </CompanyMenu>
-  );
+/** The company of the page, in the site header. */
+export function CompanyOfPage() {
+  return <CompanyInHeader read={readWorkspacesForPage()} />;
 }

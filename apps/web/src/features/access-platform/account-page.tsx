@@ -40,14 +40,14 @@ export function NotSignedIn({ state }: { state: SignInState }) {
   );
 }
 
-type Parts = { company: ReactNode; service: ReactNode; children: ReactNode };
+type Parts = { company: ReactNode; companyOfPage: ReactNode; service: ReactNode; children: ReactNode };
 
 /**
- * The layout with the person's account, and what the page is for them: `children`, `company` in the menu,
+ * The layout with the person's account, and what the page is for them: `children`, `company` in the menu, `companyOfPage` in the header,
  * when they are signed in, rendered in no other state, so nothing is read for a person who is not. A person
  * whose account cannot be read may have a company: nothing suggests that they have none.
  */
-async function Account({ company, service, children }: Parts) {
+async function Account({ company, companyOfPage, service, children }: Parts) {
   const state = await readSignInState();
   // The page is read again as soon as it opens, by a request of this site's, which carries the session's cookie.
   if (state === "unknown") return <AccountPending />;
@@ -56,7 +56,7 @@ async function Account({ company, service, children }: Parts) {
   // Not awaited: the frame is there first, and its links come with the read (ADR-ARCH-098 section 8).
   const companies = state === "signed-in" ? readCompanyIds() : Promise.resolve(undefined);
   return (
-    <AccountFrame state={state} menuOpen={menuOpen} companies={companies} company={state === "signed-in" && company} service={service}>
+    <AccountFrame state={state} menuOpen={menuOpen} companies={companies} company={state === "signed-in" && company} companyOfPage={state === "signed-in" && companyOfPage} service={service}>
       <ReadFor number={await readPageNumber()} />
       {state === "signed-in" && children}
       <NotSignedIn state={state} />

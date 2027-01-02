@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect } from "react";
 
 import { AppSidebar, MEASURES } from "@/components/app-sidebar";
-import { COMPANIES, CompanyPlace, CompanySquare } from "@/components/company-place";
+import { CompanyPlace, CompanySquare, PlaceText } from "@/components/company-place";
 import { FixedCompany } from "@/components/for-company";
 import { shownMenu } from "@/components/menu-entries";
 import { PageColumns } from "@/components/page-layout";
@@ -53,13 +53,11 @@ export function SeenProduct({ company, account }: { company: string; account: Re
               seen
               path={addressOf(COMPANY, NO_COMPANY)}
               company={
-                <div data-seen-company="" className="rounded-md outline-2 outline-offset-2 outline-ring">
-                  <CompanyPlace label={COMPANIES.label} items={null}>
+                <div data-seen-company="" className="rounded-lg outline-2 outline-offset-2 outline-ring">
+                  <CompanyPlace>
                     <CompanySquare>{initials && <span data-company-initials=""><ShownText>{initials}</ShownText></span>}</CompanySquare>
-                    <div data-menu-company="" className="min-w-0 flex-1 text-left text-sm leading-tight">
-                      <p className="font-medium *:block *:truncate">
-                        <ShownText>{name}</ShownText>
-                      </p>
+                    <div className="min-w-0 flex-1 text-left">
+                      <PlaceText name={<ShownText>{name}</ShownText>} />
                     </div>
                   </CompanyPlace>
                 </div>

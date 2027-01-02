@@ -7,8 +7,10 @@ import { blend, formatHex, parse, wcagContrast } from "culori";
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [tabindex]:not([tabindex="-1"])';
 /** What Base UI lays over the page while a modal menu is open: a press anywhere behind it, on the menu's trigger too, does one thing, closing it. */
 const BACKDROP = '[role="presentation"][data-base-ui-inert]:not([inert])';
+/** A menu that is open, the panel of the company's place included: with a search, its field is beside the menu. */
+const OPEN_MENU = ':is([role="menu"], [data-company-panel])[data-open]';
 /** What a person can act on now: every control, or those of an open modal dialog, or the items of an open modal menu. */
-const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), body:not(:has([role="menu"][data-open])) [role="dialog"] :is(${CONTROLS}), [role="menu"] :is(${CONTROLS})`;
+const INTERACTIVE = `body:not(:has(${BACKDROP})) :is(${CONTROLS}), body:not(:has(${OPEN_MENU})) [role="dialog"] :is(${CONTROLS}), :is([role="menu"], [data-company-panel]) :is(${CONTROLS})`;
 
 /** A colour as its hex value, composed over the layers under it (bottom first). */
 export function compose(colour: string, under: string[] = []): string {
@@ -144,8 +146,8 @@ const TRIGGER = '[data-slot="sidebar-trigger"]';
 /** The side menu folded to its icons, which cuts nothing: what it does not show is wholly outside its buttons, or unseen. */
 const FOLDED = '[data-slot="sidebar"][data-collapsible="icon"]';
 
-/** The company's names in the side menu, one line each, ended by an ellipsis when they are long: « Mes entreprises » has them whole. */
-const SHORTENED = "[data-side-menu] [data-menu-company] *";
+/** The company's name in the side menu and the site header, on one line ended by an ellipsis when it is long: « Mes entreprises » has it whole. What tells it from another is never cut. */
+const SHORTENED = "[data-cut-name], [data-cut-name] *";
 
 /** Where a finger is expected: a screen under 64rem wide, or a coarse pointer (rule 1). */
 const TOUCH = "(width < 64rem), (pointer: coarse)";

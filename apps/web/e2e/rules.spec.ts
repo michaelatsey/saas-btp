@@ -309,14 +309,14 @@ test("the menu folded to its icons may leave a text out, never cut one", async (
   expect(await at("", 32)).toEqual([expect.stringContaining("text cut off by an ancestor: Sécurité")]);
 });
 
-test("a long company's name may end by an ellipsis in the side menu, and nowhere else", async ({ page }) => {
+test("a long company's name may end by an ellipsis where it is marked, and no other text", async ({ page }) => {
   const at = async (place: string, style: string) => {
     await page.setContent(`<div ${place}><div data-menu-company><p style="width: 100px; overflow: hidden; white-space: nowrap; ${style}">${"Constructions ".repeat(8)}</p></div></div>`);
     return [...(await clippedText(page)), ...(await lineLengths(page))];
   };
-  expect(await at("data-side-menu", "text-overflow: ellipsis")).toEqual([]);
-  expect(await at("data-side-menu", "")).toHaveLength(2);
-  expect(await at("", "text-overflow: ellipsis")).toHaveLength(2);
+  expect(await at("data-cut-name", "text-overflow: ellipsis")).toEqual([]);
+  expect(await at("data-cut-name", "")).toHaveLength(2);
+  expect(await at("data-side-menu", "text-overflow: ellipsis")).toHaveLength(2);
 });
 
 test("an item's focus drawn by its background is seen, in the theme's colour, with its text readable", async ({ page }) => {

@@ -146,7 +146,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
       {/* Folded, shadcn/ui's label is unseen but lies over the last entry of the group above: it lets the press through. */}
       {title && <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">{title}</SidebarGroupLabel>}
       <SidebarGroupContent>
-        <SidebarMenu>{children}</SidebarMenu>
+        <SidebarMenu className="gap-1">{children}</SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
   );

@@ -17,7 +17,7 @@ import type { SignInState } from "@/server/data/access-platform";
 import { AccountMenu } from "./account-menu";
 import { SessionMenu, useSessionActions } from "./session-actions";
 
-type Parts = { state: SignInState; menuOpen: boolean; companies: Promise<string[] | undefined>; company: ReactNode; service: ReactNode; children: ReactNode };
+type Parts = { state: SignInState; menuOpen: boolean; companies: Promise<string[] | undefined>; company: ReactNode; companyOfPage: ReactNode; service: ReactNode; children: ReactNode };
 
 /**
  * The layout around the content, whatever the account's state: the product's, with its menu, for a signed-in
@@ -25,7 +25,7 @@ type Parts = { state: SignInState; menuOpen: boolean; companies: Promise<string[
  * otherwise. One component for both, so that what the account's actions answered, an open menu and the focus
  * outlive what the page learns.
  */
-export function AccountFrame({ state, menuOpen, companies, company, service, children }: Parts) {
+export function AccountFrame({ state, menuOpen, companies, company, companyOfPage, service, children }: Parts) {
   const path = usePathname();
   const actions = useSessionActions();
   const [outside, setOutside] = useState(false);
@@ -56,7 +56,7 @@ export function AccountFrame({ state, menuOpen, companies, company, service, chi
           <SidebarInset role={inProduct ? undefined : "none"} data-sign-in-state={state}>
             <PageFrame foot={!inProduct && service}>
               <PageHeader
-                bar={inProduct ? <SiteHeader path={path} title={title} create={create} busy={actions.pending} /> : undefined}
+                bar={inProduct ? <SiteHeader path={path} title={title} create={create} company={companyOfPage} busy={actions.pending} /> : undefined}
                 account={<SessionMenu state={state} actions={actions} />}
                 message={actions.message}
                 service={inProduct && service}
