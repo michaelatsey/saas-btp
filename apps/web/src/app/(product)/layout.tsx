@@ -5,7 +5,7 @@ import { AccountPage, AccountPending } from "@/features/access-platform/account-
 import { ReadAgain } from "@/features/access-platform/read-again";
 import { SessionEnded } from "@/features/access-platform/session-ended";
 import { CompanyHome } from "@/features/found-company/company-home";
-import { CompanyName } from "@/features/found-company/company-name";
+import { CompanyName, CompanyOfPage } from "@/features/found-company/company-name";
 import { ServiceStatus } from "@/features/service-status/service-status";
 
 /** The pages of the menu, the first page included: who sees the menu is decided here, for all of them. */
@@ -24,7 +24,7 @@ export default function ProductLayout({ children }: LayoutProps<"/">) {
     // (ADR-ARCH-098 section 8).
     <Suspense fallback={<AccountPending />}>
       <FreshNames>
-        <AccountPage company={<CompanyName />} service={<ServiceStatus />}>
+        <AccountPage company={<CompanyName />} companyOfPage={<CompanyOfPage />} service={<ServiceStatus />}>
           <CompanyHome sessionEnded={sessionEnded}>{children}</CompanyHome>
         </AccountPage>
       </FreshNames>

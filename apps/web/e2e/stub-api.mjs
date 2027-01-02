@@ -69,6 +69,12 @@ function nameRefusal(body) {
   return { status: 422, body: { type: "https://tools.ietf.org/html/rfc4918#section-11.2", title: "One or more validation errors occurred.", status: 422, errors } };
 }
 
+/** The first of twenty companies, each with a name of its own. @param {number} count */
+function some(count) {
+  const names = ["Étanchéité du Littoral", "Kouassi BTP", "Lagune Construction", "Abidjan Travaux", "Façades de l'Ouest", "Charpentes Réunies", "Électricité Moderne"];
+  return Array.from({ length: count }, (_, index) => names[index] ?? `Entreprise générale ${index + 1}`).map((name) => ({ name, company: name }));
+}
+
 /**
  * What the API lets each person see: their workspaces, each with its company's name, or null for one it answers 404. Each is in a
  * company of its own, unless `of` is the place of the one whose company it shares. Identifiers: tests/support/fake-identifiers.mjs.
@@ -91,6 +97,37 @@ const PEOPLE = {
     { name: "Chantier Nord", company: "Entreprise de test" },
     { name: "Chantier Sud", company: "Entreprise de test", of: 0 },
     { name: "Kouadio BTP", company: "Kouadio BTP" },
+  ],
+  three: [
+    { name: "Kouassi BTP", company: "Kouassi BTP" },
+    { name: "Lagune Construction", company: "Lagune Construction" },
+    { name: "Abidjan Travaux", company: "Abidjan Travaux" },
+  ],
+  // As many as the company's panel shows without a search, one more, and more than it shows at once.
+  six: some(6),
+  seven: some(7),
+  twenty: some(20),
+  // One name for three companies: the first one's workspace tells it apart, the two others have one name there too.
+  alike: [
+    { name: "Chantier Nord", company: "Kouassi BTP" },
+    { name: "Chantier Sud", company: "Kouassi BTP" },
+    { name: "Chantier Sud", company: "Kouassi BTP" },
+  ],
+  // The ends of their identifiers are the same too (tests/support/fake-identifiers.mjs).
+  "alike-ends": [
+    { name: "Chantier Sud", company: "Kouassi BTP" },
+    { name: "Chantier Sud", company: "Kouassi BTP" },
+  ],
+  // What tells them apart is longer than a phone is wide.
+  "alike-long": [
+    { name: "Réhabilitation du groupe scolaire de la rive sud et de ses abords, première tranche", company: "Kouassi BTP" },
+    { name: "Réhabilitation du groupe scolaire de la rive sud et de ses abords, deuxième tranche", company: "Kouassi BTP" },
+  ],
+  // Two companies that the API answers 404, the first with two workspaces, one of them named as the other company's.
+  "alike-unread": [
+    { name: "Chantier Nord", company: null },
+    { name: "Chantier Sud", company: null, of: 0 },
+    { name: "Chantier Sud", company: null },
   ],
   // They also own a company whose workspaces they do not enter (OWNED).
   owner: [{ name: "Chantier Nord", company: "Entreprise de test" }],

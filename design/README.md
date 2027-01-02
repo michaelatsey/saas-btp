@@ -86,20 +86,31 @@ shadcn's and are written in no other place.
 
 - **The menu** (`Sidebar`, `icon`, `inset`): at the top the mark and « Rocelis », alone on their line, as the first line of
   `dashboard-01`; under it the company's place; the groups; « Votre compte » last. « Sécurité » unfolds as in `sidebar-07`. On a
-  phone the menu is a sheet.
-- **The company's place** is the team switcher of `sidebar-07`: the company's initials in the square, its name, and a menu that
-  holds « Mes entreprises » and no name. Without one company to name (several, none read), it says « Mes entreprises » and the
-  square has that entry's icon. While the name of one company is read again, on a change of page or a return to the tab, its
-  place is kept empty and the initials give way to the icon. The menu's item has a focus ring.
+  phone the menu is a sheet. Two entries that follow each other are 4px apart (`gap-1`), in every group.
+- **The company's place** is a card at the top of the menu: on `card`, a `border` edge, corners of 10px; the company's initials in
+  a square of 30px on `primary`, its name on one line, under it in `muted-foreground` the name of its only workspace when it
+  differs, then `chevrons-up-down`. Under `/companies/{companyId}` it is that company; elsewhere the person's only one, or
+  « Mes entreprises » with that entry's icon when they have several. While nothing is read, it has no name; while the names are
+  read again, on a return to the tab, their place is kept empty and the initials leave the square.
+- **The company's panel** opens from that place, 300px wide, on `card`, corners of 12px: the person's companies, each a link with
+  its initials and its label, a check on the present one; a line; « Mes entreprises » and « Créer une autre entreprise », always
+  there. Beyond six companies it begins with a search, which has the focus; beyond eight the list alone scrolls. An entry is 40px
+  high at least, on `muted` under the pointer, and with a focus ring too for the keyboard. On a phone the panel comes from the bottom of
+  the screen, 8px from its edges and above the keyboard, with entries of 48px. A change of company opens the same page of the
+  other one (ADR-ARCH-098 section 4).
+- **A company's label** is its name; when the person has another of that name, what tells them apart is under it or after it: the
+  workspace's name, then the date of its creation, or its reference (ADR-ARCH-098 section 2). The name may be cut where room is short,
+  what tells it apart never is.
 - **What concerns the company** is in « Organisation »: « Informations », « Membres et équipes », « Rôles », « Réglages ». **What
   concerns the person** is in « Votre compte »: « Mon profil », « Compte et sécurité », « Préférences », then the appearance and
   the session's two actions.
 - **The menu folded** shows the mark, the company's initials, the entries' icons and the account's icon, each but the mark with its
-  tooltip; the one of the initials is « Mes entreprises ». « Sécurité » is shown as
+  tooltip; the one of the initials is « Mes entreprises », and the company's place has no edge there. « Sécurité » is shown as
   current for the pages under it, and a press on it opens the menu and unfolds it.
 - **The colours of the menu**: `sidebar` has the value of `muted` in light and of `card` in dark, so that the page stands out from
   the menu; `sidebar-accent`, behind the current entry, has the value of `border`.
-- **The site header**: the button that folds the menu, or opens it on a phone, then the page's title. On « Vue d'ensemble » only,
+- **The site header**: the button that folds the menu, or opens it on a phone, then the page's title. Under a company, for a person
+  who has several, its label is before the title, or under it on a phone. On « Vue d'ensemble » only,
   « Nouveau chantier » is on the right; under 23rem its icon alone, with the same accessible name.
 - **A page**: one sentence that says what it is for, then its content. What the account's actions answered, and the
   service's state when something is wrong, are above it.

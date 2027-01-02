@@ -56,6 +56,8 @@ const workspaceField = (page: Page) => page.getByLabel("Vos chantiers seront ran
 const create = (page: Page) => button(page, "Créer mon entreprise");
 const again = (page: Page) => button(page, "Réessayer");
 const another = (page: Page) => button(page, "Créer une autre entreprise");
+/** The page under its site header. */
+const content = (page: Page) => page.locator("main [data-columns]");
 const ways = (page: Page) => page.getByRole("main").getByRole("link");
 const signOut = (page: Page) => button(page, "Se déconnecter").filter({ visible: true });
 const seen = (page: Page) => page.locator("[data-seen-product]");
@@ -529,7 +531,7 @@ test("a company founded before under another name is told as it is, without a co
   await expect(page.locator("main input")).toHaveCount(0);
   await links.filter({ hasText: "Yao Bâtiment" }).click();
   await expect(page).toHaveURL(yao);
-  await expect(page.getByRole("main").getByText("Yao Bâtiment", { exact: true })).toBeVisible();
+  await expect(content(page).getByText("Yao Bâtiment", { exact: true })).toBeVisible();
   await expect(page.getByText(FOUNDED)).toHaveCount(0);
 });
 
@@ -1090,7 +1092,7 @@ test("the companies of the account come before any form, with the way in, and on
   // Each opens its own company.
   await links.filter({ hasText: COMPANY }).click();
   await expect(page).toHaveURL(own);
-  await expect(page.getByRole("main").getByText(COMPANY, { exact: true })).toBeVisible();
+  await expect(content(page).getByText(COMPANY, { exact: true })).toBeVisible();
 });
 
 test("the founding page answers without any setting, and the server knows none for it", async () => {

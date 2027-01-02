@@ -25,7 +25,7 @@ import {
   Users,
 } from "lucide-react";
 
-import { COMPANY, companyIn, templateOf } from "@/lib/company-address";
+import { addressOf, COMPANY, companyIn, templateOf } from "@/lib/company-address";
 import { FOUNDING_PATH } from "@/lib/founding-page";
 
 /**
@@ -311,6 +311,20 @@ export function companyForMenu(path: string, companies: string[] | undefined, sh
   const asked = companyIn(path);
   if (asked !== undefined && (asked === shown || companies?.includes(asked))) return asked;
   return companies?.length === 1 ? companies[0] : undefined;
+}
+
+/**
+ * Where a change to the company `companyId` leads from the address `from` (the table of ADR-ARCH-098 section 4): the same
+ * entry, the list that holds an object or a form, or the company's own page from what is above the companies. Neither the
+ * identifiers nor the query of that address go with it.
+ */
+export function companyDestination(from: string, companyId: string): string {
+  const [path] = from.split(/[?#]/);
+  const route = companyIn(path) === undefined ? COMPANY : templateOf(path);
+  // The company's own page holds every address of it: it is the one left when no entry does.
+  const holding = entriesOf(MENU).filter(({ path: entry, state }) => state !== "hidden" && entry !== COMPANY && (route === entry || route.startsWith(`${entry}/`)));
+  const nearest = holding.sort((one, other) => other.path.length - one.path.length)[0];
+  return addressOf(nearest?.path ?? COMPANY, companyId);
 }
 
 /** `person`: the account's pages. `none`: the page is drawn without a menu. `back`: where the menu's way back leads. */

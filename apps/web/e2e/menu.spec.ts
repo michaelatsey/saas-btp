@@ -2,7 +2,7 @@ import { type Browser, expect, type Page } from "@playwright/test";
 
 import { entriesOf, entryAt, MENU, type MenuEntry, needsCompany, shownMenu } from "../src/components/menu-entries";
 import { COMPANY } from "../src/lib/company-address";
-import { accountButton, at, axeDefects, choose, closeMenu, companyButton, companyInitials, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openCompany, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
+import { accountButton, at, axeDefects, choose, closeMenu, companyButton, companyInitials, companyPanel, frozen, gate, menuButton, menuCompany, namesHeld, openAccount, openCompany, openMenu, ruleDefects, state, withEndedSession, withoutSessions } from "./checks";
 import { focusIndicatorRatio, itemFocusDefects, settled, targetSizes } from "./rules";
 import { fromEdge, test } from "./test";
 
@@ -72,13 +72,17 @@ async function meetsTheRules(page: Page) {
   await page.setViewportSize({ width, height });
 }
 
-/** The texts of the side menu that a person can see, whole or in part, but the company's initials, which are drawn as an icon is. */
+/**
+ * The texts of the side menu that a person can see, whole or in part, but the company's initials, which are drawn as an icon is.
+ * A box of one pixel holds words for a screen reader alone.
+ */
 const seenInMenu = (page: Page) =>
   nav(page).evaluate((menu) =>
     Array.from(menu.querySelectorAll<HTMLElement>("*:not([data-company-initials])"))
       .filter((el) => Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
       .filter((el) => {
-        const { left, right } = el.getBoundingClientRect();
+        const { left, right, width, height } = el.getBoundingClientRect();
+        if (width <= 1 && height <= 1) return false;
         let clip = el.parentElement;
         while (clip && clip !== menu && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
         const box = clip!.getBoundingClientRect();
@@ -221,14 +225,16 @@ for (const { size, viewport } of VIEWPORTS) {
       const place = await focusIndicatorRatio(companyButton(page));
       expect(place.ratio, place.detail).toBeGreaterThanOrEqual(3);
       await page.keyboard.press("Enter");
-      const menu = page.locator('[role="menu"][data-open]');
+      const menu = companyPanel(page);
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem")).toHaveText(["Mes entreprises"]);
+      await expect(menu.getByRole("menuitem")).toHaveText([/Entreprise de test/, "Mes entreprises", "Créer une autre entreprise"]);
       await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowDown");
       const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
       await settled(page);
       await shot(page, testInfo.project.name, "company-place");
+      await page.keyboard.press("Home");
       for (const one of await menu.getByRole("menuitem").all()) {
         await expect(one).toBeFocused();
         const { ratio, detail } = await focusIndicatorRatio(one);
@@ -237,13 +243,14 @@ for (const { size, viewport } of VIEWPORTS) {
         await page.keyboard.press("ArrowDown");
       }
       expect(await ruleDefects(page)).toEqual([]);
-      expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+      expect(await axeDefects(page, "[data-company-panel]")).toEqual({ violations: [], undecidedContrast: [] });
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
       await expect(companyButton(page)).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(item).toBeVisible();
       await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowDown");
       await expect(item).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(title(page)).toHaveText("Mes entreprises");
@@ -473,6 +480,33 @@ test("the phone's menu, open when the window becomes wide, leaves the page free"
   await expect(title(page)).toHaveText("Chantiers");
 });
 
+test("two entries that follow each other are 4px apart, in the menu open, folded and on a phone", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await signIn(page, "one");
+  const gaps = async () => {
+    await settled(page);
+    return page.evaluate(() =>
+      Array.from(document.querySelectorAll("[data-side-menu] ul"))
+        .filter((list) => list.checkVisibility())
+        .flatMap((list) => {
+          const boxes = Array.from(list.children).map((entry) => entry.getBoundingClientRect());
+          return boxes.slice(1).map((box, index) => Math.round((box.top - boxes[index].bottom) * 100) / 100);
+        }),
+    );
+  };
+  const open = await gaps();
+  await menuButton(page).click();
+  await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);
+  const folded = await gaps();
+  await menuButton(page).click();
+  await page.setViewportSize(VIEWPORTS[0].viewport);
+  await openMenu(page);
+  for (const measured of [open, folded, await gaps()]) {
+    expect(measured.length).toBeGreaterThan(3);
+    expect(new Set(measured)).toEqual(new Set([4]));
+  }
+});
+
 test("the layout has the measures of shadcn/ui's dashboard-01", { tag: "@dark" }, async ({ page }) => {
   const box = async (selector: string) => (await page.locator(selector).filter({ visible: true }).first().boundingBox())!;
   await page.setViewportSize({ width: 1920, height: 800 });
@@ -496,9 +530,9 @@ test("the layout has the measures of shadcn/ui's dashboard-01", { tag: "@dark" }
   await expect(current).toHaveCSS("font-weight", "500");
   expect((await current.locator("svg").boundingBox())!.width).toBe(16);
 
-  // The product's line as there, and the company's place as in sidebar-07.
+  // The product's line as there, and the company's place, a card of 52px.
   expect(await box("[data-side-menu] [data-mark]")).toEqual({ x: 22, y: 22, width: 20, height: 20 });
-  expect((await box("[data-company-place]")).height).toBe(48);
+  expect((await box("[data-company-place]")).height).toBe(52);
   // Its third bar in the brand's colour, the others in the text's.
   const fills = await page.locator("[data-side-menu] [data-mark]").evaluate((mark) => {
     const probe = mark.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "rect"));
@@ -582,14 +616,14 @@ test.describe("folded to its icons", () => {
       await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-${name}.png` });
       expect(await seenInMenu(page)).toEqual([]);
       await expect(nav(page).locator("[data-mark]")).toBeInViewport({ ratio: 1 });
-      await expect(companyInitials(page)).toHaveText(person === "several" ? [] : [{ one: "ET", "long-name": "SC", "wide-initials": "WF" }[person]!]);
+      await expect(companyInitials(page)).toHaveText([{ one: "ET", several: "ET", "long-name": "SC", "wide-initials": "WF" }[person]!]);
       // Whole in their square, which cuts what is wider.
       for (const initials of await companyInitials(page).all()) {
         const [text, square] = await initials.evaluate((element) => [element, element.parentElement!].map((one) => one.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
         expect(text.left).toBeGreaterThanOrEqual(square.left);
         expect(text.right).toBeLessThanOrEqual(square.right);
       }
-      await expect(person === "several" ? companyButton(page).locator("svg").first() : companyInitials(page)).toBeInViewport({ ratio: 1 });
+      await expect(companyInitials(page)).toBeInViewport({ ratio: 1 });
       await expect(accountButton(page).locator("svg").first()).toBeInViewport({ ratio: 1 });
       // One entry alone is marked, for the eye and for a screen reader.
       await expect(nav(page).locator("[aria-current]")).toHaveCount(1);
@@ -638,7 +672,7 @@ test.describe("folded to its icons", () => {
     const menu = await openCompany(page);
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-desktop-menu-folded-company.png` });
     expect(await ruleDefects(page)).toEqual([]);
-    expect(await axeDefects(page, '[role="menu"]')).toEqual({ violations: [], undecidedContrast: [] });
+    expect(await axeDefects(page, "[data-company-panel]")).toEqual({ violations: [], undecidedContrast: [] });
     await menu.getByRole("menuitem", { name: "Mes entreprises" }).click();
     await expect(title(page)).toHaveText("Mes entreprises");
     await expect(page.locator('[data-slot="sidebar"][data-collapsible="icon"]')).toHaveCount(1);

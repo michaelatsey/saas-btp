@@ -2,20 +2,20 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-/** Holds `children` and, once they are taken away, the height they had, so that nothing under them moves. */
-export function KeptPlace({ waiting, className, children }: { waiting?: ReactNode; className?: string; children?: ReactNode }) {
+/** Holds `children` and, once they are taken away, the height they had, so that nothing under them moves. `beside`: the width too, for what follows on the line. */
+export function KeptPlace({ waiting, beside = false, className, children }: { waiting?: ReactNode; beside?: boolean; className?: string; children?: ReactNode }) {
   const place = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number>();
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const empty = !children;
   useEffect(() => {
     const element = place.current;
     if (empty || !element) return;
-    const observer = new ResizeObserver(() => setHeight(element.getBoundingClientRect().height));
+    const observer = new ResizeObserver(() => setSize(element.getBoundingClientRect()));
     observer.observe(element);
     return () => observer.disconnect();
   }, [empty]);
   return (
-    <div ref={place} data-kept-place="" className={className} style={empty ? { minHeight: height } : undefined}>
+    <div ref={place} data-kept-place="" className={className} style={empty ? { minHeight: size?.height, minWidth: beside ? size?.width : undefined } : undefined}>
       {empty ? waiting : children}
     </div>
   );

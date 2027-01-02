@@ -1,7 +1,7 @@
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
 import { COMPANY } from "../src/lib/company-address";
-import { accountButton, at, choose, companyButton, companyInitials, expectCompany, gate, menuCompany, namesHeld, openAccount, openCompany, openMenu, push, state } from "./checks";
+import { accountButton, at, choose, companyButton, companyInitials, expectCompany, gate, menuButton, menuCompany, namesHeld, openAccount, openCompany, openMenu, push, state } from "./checks";
 import { fromEdge, test } from "./test";
 
 // A tab is returned to, without any navigation in it, after another person has signed in from another tab of
@@ -234,16 +234,16 @@ for (const { size, viewport } of VIEWPORTS) {
       await expect(item).toBeFocused();
     });
 
-    test("the company's menu stays open, the focus on its item, and holds neither name nor initials", async ({ page, context }) => {
+    test("the company's panel stays open, the focus on its item, and holds neither name nor initials", async ({ page, context }) => {
       await signIn(page, "one");
       await expectCompany(page, FIRST[0]);
       await anotherSignsIn(context, "same-name");
       const menu = await openCompany(page);
       await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowDown");
       const item = menu.getByRole("menuitem", { name: "Mes entreprises" });
       await expect(item).toBeFocused();
       expect(await held(page)).toContain("initials: ET");
-      expect(await menu.evaluate((element) => element.textContent)).toBe("Mes entreprises");
       const { open: release, opened } = gate();
       const reads = await readsOf(page, () => opened.then(() => "real" as const));
       expect(await comeBack(page, "focus")).toEqual([]);
@@ -254,9 +254,110 @@ for (const { size, viewport } of VIEWPORTS) {
       release();
       await expect(menuCompany(page)).toHaveText(SECOND);
       await expect(companyInitials(page)).toHaveText("KB");
-      await expect(menu).toHaveText("Mes entreprises");
+      await expect(menu.getByRole("menuitem").first()).toContainText(SECOND);
       await expect(item).toBeFocused();
       await noneSeen(page);
+    });
+
+    // `alike` has three companies of one name, told apart by a workspace or a reference.
+    for (const next of ["alike", "three", "same-name"]) test(`the panel keeps the focus that a company had, without its name nor what told it apart: then ${next}`, async ({ page, context }) => {
+      await signIn(page, "alike");
+      await anotherSignsIn(context, next);
+      const menu = await openCompany(page);
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
+      const former = ["Kouassi BTP", "Chantier Nord", "Réf."];
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      expect(await comeBack(page, "focus", former)).toEqual([]);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      expect(await held(page, former)).toEqual([]);
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
+      // Without its name it takes no press.
+      const url = page.url();
+      await page.keyboard.press("Enter");
+      await expect(menu).toBeVisible();
+      expect(page.url()).toBe(url);
+      release();
+      await expect(menu.getByRole("group", { name: "Entreprises" }).getByRole("menuitem")).toHaveCount(next === "same-name" ? 1 : 3);
+      await expect(menu.getByRole("group", { name: "Entreprises" }).getByRole("menuitem").first()).toContainText(next === "same-name" ? SECOND : "Kouassi BTP");
+      await expect(menu).toBeVisible();
+      expect(await page.evaluate(() => !!document.activeElement?.closest("[data-company-panel]"))).toBe(true);
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.locator('[role="menuitem"]:focus')).toHaveCount(1);
+    });
+
+    test("the site header keeps the place of the company, and the title does not move", async ({ page, context }) => {
+      await signIn(page, "three");
+      await page.goto(at(SITES, "three"));
+      const label = page.locator("[data-header-company]");
+      await expect(label).toHaveText("Kouassi BTP");
+      await anotherSignsIn(context, "three");
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      const before = [await title(page).boundingBox(), await page.locator("main p").filter({ hasText: "Tous les chantiers" }).first().boundingBox()];
+      expect(await comeBack(page, "focus", ["Kouassi BTP"])).toEqual([]);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      await expect(label).toHaveCount(0);
+      await expect(page.getByRole("banner").getByText("/", { exact: true })).toHaveCount(0);
+      expect([await title(page).boundingBox(), await page.locator("main p").filter({ hasText: "Tous les chantiers" }).first().boundingBox()]).toEqual(before);
+      release();
+      await expect(label).toHaveText("Kouassi BTP");
+      expect(await title(page).boundingBox()).toEqual(before[0]);
+    });
+
+    for (const [first, then, count] of [["three", "seven", 7], ["seven", "three", 3]] as const) test(`the open panel has a search when the companies just read need one: ${first}, then ${then}`, async ({ page, context }) => {
+      await signIn(page, first);
+      await anotherSignsIn(context, then);
+      const menu = await openCompany(page);
+      await expect(menu.getByRole("searchbox")).toHaveCount(first === "seven" ? 1 : 0);
+      expect(await comeBack(page, "focus", ["Kouassi BTP"])).toEqual([]);
+      await expect(menu.getByRole("group", { name: "Entreprises" }).getByRole("menuitem")).toHaveCount(count);
+      await expect(menu).toContainText("Kouassi BTP");
+      await expect(menu.getByRole("searchbox")).toHaveCount(then === "seven" ? 1 : 0);
+      await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest("[data-company-panel]"))).toBe(true);
+      // The arrows go on from there, and Escape gives the focus back to the button.
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.locator("[data-highlighted]")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(companyButton(page)).toBeFocused();
+    });
+
+    test("the button, folded to its icons, says no name while the names are read again", async ({ page, context }) => {
+      test.skip(size === "phone", "a phone has no folded menu");
+      await signIn(page, "one");
+      await menuButton(page).click();
+      await expect(companyButton(page)).toHaveAccessibleName(new RegExp(`^Entreprise .*${FIRST[0]}`));
+      await anotherSignsIn(context, "same-name");
+      const { open: release, opened } = gate();
+      await readsOf(page, () => opened.then(() => "real" as const));
+      expect(await comeBack(page, "focus")).toEqual([]);
+      await expect(companyButton(page)).toHaveAccessibleName("Entreprise");
+      release();
+      await expect(companyButton(page)).toHaveAccessibleName(new RegExp(SECOND));
+    });
+
+    test("a name typed in the search goes with the names, and the focus stays there", async ({ page, context }) => {
+      await signIn(page, "twenty");
+      await anotherSignsIn(context, "seven");
+      const menu = await openCompany(page);
+      const search = menu.getByRole("searchbox");
+      await search.fill("Lagune Construction");
+      await expect(menu.getByRole("status")).toHaveText("1 entreprise trouvée");
+      const { open: release, opened } = gate();
+      const reads = await readsOf(page, () => opened.then(() => "real" as const));
+      expect(await comeBack(page, "focus", ["Lagune Construction", "Étanchéité du Littoral"])).toEqual([]);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      expect(await held(page, ["Lagune Construction", "Étanchéité du Littoral"])).toEqual([]);
+      await expect(search).toHaveValue("");
+      await expect(search).toBeFocused();
+      release();
+      await expect(menu.getByRole("group", { name: "Entreprises" }).getByRole("menuitem")).toHaveCount(7);
+      await expect(menu).toContainText("Lagune Construction");
+      await expect(search).toBeFocused();
     });
 
     for (const [opener, open] of [["account", openAccount], ["company", openCompany]] as const) for (const [person, shown] of [

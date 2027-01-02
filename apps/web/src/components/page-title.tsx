@@ -23,7 +23,7 @@ export function PageTitle({ step, inHeader = false, level: Level = "h1", childre
   const title = useTitleFocus();
   if (inHeader) {
     return (
-      <h1 ref={title} tabIndex={-1} className="truncate text-base font-medium outline-none">
+      <h1 ref={title} tabIndex={-1} className="truncate text-base font-medium outline-none leading-[calc(var(--header-height)-1px)] md:shrink-0">
         {children}
       </h1>
     );
