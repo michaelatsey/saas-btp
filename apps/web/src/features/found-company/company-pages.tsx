@@ -58,30 +58,36 @@ function List({ workspaces, companies, several, linked = false }: ListParts) {
             // A company that could not be read has the same name on each of its lines, its first workspace's.
             const shown = company ?? label?.name ?? name;
             const showsWorkspace = name !== shown || label?.workspace !== undefined || (several && company !== undefined);
-            return (
-              <li key={id} className="py-4 wrap-anywhere">
-                <p className="font-semibold">
-                  {linked ? (
-                    <Link
-                      href={addressOf(COMPANY, organizationId)}
-                      onFocus={keep(id)}
-                      className="-my-1 inline-block max-w-full rounded-sm py-1 underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <ShownText>{shown}</ShownText>
-                    </Link>
-                  ) : (
-                    <ShownText>{shown}</ShownText>
-                  )}
-                </p>
+            // All of it is in the link, so that two links never sound the same.
+            const lines = (
+              <>
+                <span className={`block font-semibold ${linked ? "underline underline-offset-4" : ""}`}>
+                  <ShownText>{shown}</ShownText>
+                </span>
                 {apart && (
-                  <p>
+                  <span className="block">
                     <ShownText>{apart}</ShownText>
-                  </p>
+                  </span>
                 )}
                 {showsWorkspace && (
-                  <p className="max-w-[50ch]">
+                  <span className="block max-w-[50ch]">
                     <ShownText>{several ? `Espace de travail : ${name}` : name}</ShownText>
-                  </p>
+                  </span>
+                )}
+              </>
+            );
+            return (
+              <li key={id} className="py-4 wrap-anywhere">
+                {linked ? (
+                  <Link
+                    href={addressOf(COMPANY, organizationId)}
+                    onFocus={keep(id)}
+                    className="-my-1 inline-block max-w-full rounded-sm py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {lines}
+                  </Link>
+                ) : (
+                  lines
                 )}
               </li>
             );

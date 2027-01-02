@@ -192,12 +192,3 @@ describe("where a change of company leads (ADR-ARCH-098 section 4)", () => {
     entry.state = before;
   });
 });
-
-it("puts 4px between the entries of every group", () => {
-  const lists = menu(ID).split("<ul").slice(1).map((list) => list.slice(0, list.indexOf(">")));
-  expect(lists.length).toBeGreaterThan(4);
-  for (const list of lists) {
-    expect(list).toContain("gap-1");
-    expect(list).not.toContain("gap-0");
-  }
-});

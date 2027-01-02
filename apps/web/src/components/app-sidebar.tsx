@@ -38,9 +38,6 @@ import { WHILE_INSIDE_MENU } from "./outside-menu";
 /** The measures of the menu and of the site header, those of shadcn/ui's `dashboard-01`. */
 export const MEASURES = { "--sidebar-width": "calc(var(--spacing) * 72)", "--header-height": "calc(var(--spacing) * 12)" } as CSSProperties;
 
-/** 4px between two entries that follow each other, as shadcn/ui's own dashboard shows them. */
-const RHYTHM = "gap-1";
-
 /** What a choice in the menu does besides its own effect: it closes the phone's menu. */
 export function useMenuChoice() {
   const { setOpenMobile } = useSidebar();
@@ -149,7 +146,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
       {/* Folded, shadcn/ui's label is unseen but lies over the last entry of the group above: it lets the press through. */}
       {title && <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">{title}</SidebarGroupLabel>}
       <SidebarGroupContent>
-        <SidebarMenu className={RHYTHM}>{children}</SidebarMenu>
+        <SidebarMenu className="gap-1">{children}</SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
   );
@@ -204,7 +201,7 @@ export function AppSidebar({ path, company, account, unfolded, onUnfold, seen = 
     <Sidebar collapsible={seen ? "none" : "icon"} variant="inset" className={WHILE_INSIDE_MENU}>
       <nav aria-label="Menu principal" data-side-menu="" className="flex min-h-0 flex-1 flex-col">
         <SidebarHeader>
-          <SidebarMenu className={RHYTHM}>
+          <SidebarMenu>
             <SidebarMenuItem>
               {/* As `dashboard-01` draws its first line, but no link: it takes no press. */}
               <SidebarMenuButton className="pointer-events-none data-[slot=sidebar-menu-button]:p-1.5!" render={<div />}>

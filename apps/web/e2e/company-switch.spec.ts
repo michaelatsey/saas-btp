@@ -233,6 +233,8 @@ for (const [size, viewport] of SIZES) {
           await page.goto(path);
           await page.waitForLoadState("networkidle");
           for (const [index, text] of apart.entries()) await whole(page.locator("main li").nth(index), text);
+          // Each link alone says which company it opens.
+          for (const [index, text] of apart.entries()) await expect(page.locator("main li").nth(index).getByRole("link")).toHaveAccessibleName(new RegExp(`^(Ouvrir )?Kouassi BTP .*${text}`));
         }
         for (const [index, text] of apart.entries()) {
           await page.goto(at(`${COMPANY}/safety/audits`, person, index));
@@ -408,12 +410,15 @@ for (const [size, viewport] of SIZES) {
         };
         requestAnimationFrame(frame);
       });
-      await setStub({ person: "alike-long", delayMs: 1200 });
-      await page.goto(at(SITES, "alike-long"));
+      await setStub({ person: "alike-long", delayMs: 1800 });
+      await page.goto(at(SITES, "alike-long"), { waitUntil: "commit" });
+      // On a phone the place is in the menu, which has to be open before the label comes.
+      await openMenu(page);
       await expect(inHeader(page)).toContainText("première tranche", { timeout: 10_000 });
       await settled(page);
       const { before, after, shift } = await page.evaluate(() => (window as unknown as { __record: { before: Record<string, number>; after: Record<string, number>; shift: number } }).__record);
       expect(before.text).toBeGreaterThan(0);
+      expect(before.place).toBeGreaterThan(0);
       expect([after.title, after.place]).toEqual([before.title, before.place]);
       expect(after.text - before.text).toBe(size === "desktop" ? 0 : 32);
       // The target of WEB-P9.
